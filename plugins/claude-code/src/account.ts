@@ -4,6 +4,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { turnOff } from "./capture.ts";
+import { type DropResult, dropWaiting } from "./forget.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { deleteLedgers } from "./ledger.ts";
 import { revoke, type SignInOptions, signIn } from "./oauth.ts";
@@ -52,24 +53,48 @@ export async function connectCapture(
 }
 
 /**
- * Turns capture off: the controls say off, every grant found is revoked on the server when it
+ * Turns capture off: the controls say off, the turns sent but not yet saved are taken back
+ * (`dropWaiting`) while the grant still works, every grant found is revoked on the server when it
  * can be reached and deleted here whether or not, then the spool, counts, backoff, session
- * ledgers and the server's off are deleted. The grant goes first, so a file that can't be
- * deleted never leaves it behind. Returns true only when there was a grant and the server
- * confirmed revoking every one found, with nowhere left unread.
+ * ledgers and the server's off are deleted. The grant goes before the files, so a file that can't
+ * be deleted never leaves it behind. `confirmed` is true only when there was a grant and the
+ * server confirmed revoking every one found, with nowhere left unread; `waiting` says what was
+ * taken back, and whether some turns may still be saved.
  */
 export async function disconnectCapture(
   dataDir: string,
-  options: { store?: GrantStore; fetch?: Fetch; now?: () => number } = {},
-): Promise<boolean> {
+  options: {
+    store?: GrantStore;
+    fetch?: Fetch;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<{ confirmed: boolean; waiting: DropResult }> {
   turnOff(dataDir);
   const store = options.store ?? new GrantStore(dataDir);
   let confirmed = false;
+  let waiting: DropResult = { taken: 0, incomplete: true };
+  // Grants a renew made during the drop: a keychain that refused one leaves it known only here.
+  const renewed: Grant[] = [];
   try {
+    try {
+      waiting = await dropWaiting({
+        dataDir,
+        store,
+        onRenewed: (grant) => renewed.push(grant),
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.now ? { now: options.now } : {}),
+        ...(options.sleep ? { sleep: options.sleep } : {}),
+      });
+    } catch {
+      // A ledger or the grant could not be read: the off goes on, and says so.
+    }
     try {
       const all = await store.readAll((options.now ?? Date.now)());
       confirmed = !all.unreadable && all.grants.length > 0;
-      for (const grant of all.grants) {
+      const tokens = new Set(all.grants.map((grant) => grant.refreshToken));
+      const grants = [...all.grants, ...renewed.filter((grant) => !tokens.has(grant.refreshToken))];
+      for (const grant of grants) {
         if (!(await revoke(options.fetch ?? fetch, grant))) confirmed = false;
       }
     } finally {
@@ -80,5 +105,5 @@ export async function disconnectCapture(
     rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
     deleteLedgers(dataDir);
   }
-  return confirmed;
+  return { confirmed, waiting };
 }

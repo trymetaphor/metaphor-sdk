@@ -24,13 +24,13 @@ Capture saves each message you type and Claude's last reply of each turn into yo
 
 Installing the plugin captures nothing. Only you can turn it on, with `/metaphor:capture`:
 
-| Command          | What it does                                                           |
-| ---------------- | ---------------------------------------------------------------------- |
-| `status`         | Whether capture is on, and what waits to be sent.                      |
-| `on`             | What capture sends and where, and how to allow it. It changes nothing. |
-| `allow`          | Signs in, if needed, and turns capture on.                             |
-| `off`            | Turns capture off, signs this machine out and deletes what waits here. |
-| `forget-session` | Forgets what this session captured.                                    |
+| Command          | What it does                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `status`         | Whether capture is on, and what waits to be sent.                                                               |
+| `on`             | What capture sends and where, and how to allow it. It changes nothing.                                          |
+| `allow`          | Signs in, if needed, and turns capture on.                                                                      |
+| `off`            | Turns capture off, takes back turns sent but not yet saved, signs this machine out and deletes what waits here. |
+| `forget-session` | Forgets what this session captured.                                                                             |
 
 Capture signs in on its own, with a grant that allows capture and nothing else. Turning it off revokes that grant and leaves the MCP tools signed in.
 

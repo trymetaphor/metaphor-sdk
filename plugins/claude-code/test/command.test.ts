@@ -1,26 +1,30 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { argsOf, type CommandContext, runCommand, USAGE } from "../src/command.ts";
-import { FORGET_PATH, MAX_FORGET_KEYS } from "../src/forget.ts";
-import { turnKey } from "../src/keys.ts";
-import { countKeys, LEDGER_DIR } from "../src/ledger.ts";
+import { DROP_BUDGET_MS, FORGET_PATH, MAX_DROP_KEYS, MAX_FORGET_KEYS } from "../src/forget.ts";
+import { CAPTURE_NAMESPACE, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
+import { countKeys, LEDGER_DIR, record } from "../src/ledger.ts";
 import { hookInputOf, type SessionId, sessionIdOf } from "../src/payload.ts";
 import { readConfig, signedIn } from "../src/policy.ts";
 import { run } from "../src/run.ts";
 import { runSender, SERVER_OFF_FILE, takeLock } from "../src/sender.ts";
 import { spooled } from "../src/spool.ts";
-import { GRANT_FILE, GrantStore } from "../src/token-store.ts";
+import { GRANT_FILE, GrantNotKeptError, GrantStore } from "../src/token-store.ts";
 import { browser, capture403, type FakeServer, fakeServer } from "./fake-server.ts";
 import { ATTENDED, gitRepo, promptPayload, stopPayload } from "./fixtures.ts";
 
@@ -212,6 +216,207 @@ describe("off", () => {
     expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
     expect(readConfig(dataDir).on).toBe(false);
+  });
+
+  it("takes back the turns sent but not yet saved before it signs out, and forgets nothing", async () => {
+    await allowed();
+    turn(ONE, 1);
+    turn(TWO, 1);
+    expect(await send()).toBe("sent");
+    for (const key of keysOf(ONE, 1)) server.waiting.add(key);
+
+    const text = await command(["off"]);
+    expect(text).toContain("2 turns were still waiting to be saved, and never will be.");
+    expect(text).not.toContain("may still be saved");
+    expect(server.drops.flat().sort()).toEqual([...keysOf(ONE, 1), ...keysOf(TWO, 1)].sort());
+    // What was written stays: nothing is forgotten.
+    expect(server.forgets).toEqual([]);
+    expect(server.kept.size).toBe(4);
+    // Taken back while the grant still worked, then revoked.
+    const forget = server.requests.indexOf("POST /capture/forget");
+    const revoke = server.requests.indexOf("POST /auth/oauth2/revoke");
+    expect(forget).toBeGreaterThan(-1);
+    expect(forget).toBeLessThan(revoke);
+    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+  });
+
+  it("asks nothing of the server when no turn was spooled", async () => {
+    await allowed();
+    const text = await command(["off"]);
+    expect(server.requests).not.toContain("POST /capture/forget");
+    expect(text).not.toContain("may still be saved");
+  });
+
+  it("sends at most 2,000 keys, newest first, and says some may still be saved past them", async () => {
+    await allowed();
+    const keysFor = (name: string, count: number) =>
+      Array.from({ length: count }, (_, n) => {
+        const value = uuidV5(CAPTURE_NAMESPACE, `${name} ${n}`);
+        if (!isTurnKey(value)) throw new Error("not a key");
+        return value;
+      });
+    const older = keysFor("older", 100);
+    const newer = keysFor("newer", MAX_DROP_KEYS - 50);
+    for (const key of older) record(dataDir, session(ONE), key);
+    for (const key of newer) record(dataDir, session(TWO), key);
+    const ledgers = join(dataDir, LEDGER_DIR);
+    const [oldFile] = readdirSync(ledgers).filter((name) =>
+      readFileSync(join(ledgers, name), "utf8").includes(older[0] ?? "-"),
+    );
+    const day = 24 * 60 * 60 * 1000;
+    utimesSync(join(ledgers, oldFile ?? "-"), new Date(clock - 2 * day), new Date(clock - 2 * day));
+
+    const text = await command(["off"]);
+    const sent = server.drops.flat();
+    expect(sent).toHaveLength(MAX_DROP_KEYS);
+    expect(new Set(sent).size).toBe(MAX_DROP_KEYS);
+    expect(server.drops.every((keys) => keys.length <= MAX_FORGET_KEYS)).toBe(true);
+    // Every key of the newer ledger, then the older ledger's last 50 written.
+    expect(new Set(sent)).toEqual(new Set([...newer, ...older.slice(50)]));
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    expect(server.revoked).toHaveLength(1);
+  });
+
+  it("leaves out a ledger not written for 8 days, since none of its turns can still wait", async () => {
+    await allowed();
+    turn(ONE, 1);
+    const ledgers = join(dataDir, LEDGER_DIR);
+    const day = 24 * 60 * 60 * 1000;
+    for (const name of readdirSync(ledgers)) {
+      utimesSync(join(ledgers, name), new Date(clock - 8 * day - 1), new Date(clock - 8 * day - 1));
+    }
+    const text = await command(["off"]);
+    expect(server.requests).not.toContain("POST /capture/forget");
+    expect(text).not.toContain("may still be saved");
+  });
+
+  it("still signs out when an older server refuses the drop, and says some may still be saved", async () => {
+    await allowed();
+    turn(ONE, 1);
+    server.refuseDrops = true;
+    const text = await command(["off"]);
+    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    // Nothing is forgotten in the drop's place.
+    expect(server.forgets).toEqual([]);
+    expect(server.revoked).toHaveLength(1);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+  });
+
+  it("signs in again once when the access token is refused, then takes them back", async () => {
+    await allowed();
+    turn(ONE, 1);
+    server.forgetScript.push(() =>
+      Response.json({ error: { code: "unauthenticated" } }, { status: 401 }),
+    );
+    const text = await command(["off"]);
+    expect(server.drops.flat().sort()).toEqual(keysOf(ONE, 1).sort());
+    expect(server.requests.filter((one) => one === "POST /auth/oauth2/token").length).toBe(2);
+    expect(text).not.toContain("may still be saved");
+  });
+
+  it("revokes a grant it renewed that the keychain refused to keep", async () => {
+    await allowed();
+    for (let n = 0; n < 60; n += 1) turn(ONE, n);
+    for (let n = 0; n < 60; n += 1) for (const key of keysOf(ONE, n)) server.waiting.add(key);
+    // The first drop goes through, the second finds its access token refused.
+    server.forgetScript.push(() => undefined);
+    server.forgetScript.push(() =>
+      Response.json({ error: { code: "unauthenticated" } }, { status: 401 }),
+    );
+    store.write = async () => {
+      throw new GrantNotKeptError();
+    };
+    const text = await command(["off"]);
+    expect(server.issued).toHaveLength(2);
+    // Both refresh tokens: the one kept, now spent, and the one only this off held.
+    expect([...server.revoked].sort()).toEqual(server.issued.map((one) => one.refreshToken).sort());
+    expect(text).toContain("120 turns were still waiting to be saved, and never will be.");
+    expect(text).not.toContain("couldn't confirm");
+  });
+
+  it("keeps the count and revokes the renewed grant when keeping it fails part way", async () => {
+    await allowed();
+    for (let n = 0; n < 60; n += 1) turn(ONE, n);
+    for (let n = 0; n < 60; n += 1) for (const key of keysOf(ONE, n)) server.waiting.add(key);
+    server.forgetScript.push(() => undefined);
+    server.forgetScript.push(() =>
+      Response.json({ error: { code: "unauthenticated" } }, { status: 401 }),
+    );
+    store.write = async () => {
+      throw new Error("The disk is full");
+    };
+    const text = await command(["off"]);
+    const first = server.drops[0]?.length ?? 0;
+    expect(first).toBe(MAX_FORGET_KEYS);
+    expect(text).toContain(`${first} turns were still waiting to be saved, and never will be.`);
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    expect([...server.revoked].sort()).toEqual(server.issued.map((one) => one.refreshToken).sort());
+    expect(signedIn(dataDir)).toBe(false);
+  });
+
+  it("reads no ledger through a link, and says some may still be saved", async () => {
+    await allowed();
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    const key = uuidV5(CAPTURE_NAMESPACE, "outside");
+    writeFileSync(join(outside, "planted.log"), `${key}\n`);
+    symlinkSync(outside, join(dataDir, LEDGER_DIR));
+    const text = await command(["off"]);
+    expect(server.requests).not.toContain("POST /capture/forget");
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    // The link goes with the ledgers; what it pointed to stays.
+    expect(() => lstatSync(join(dataDir, LEDGER_DIR))).toThrow();
+    expect(readFileSync(join(outside, "planted.log"), "utf8")).toBe(`${key}\n`);
+  });
+
+  it("still signs out when the server can't be reached, and says some may still be saved", async () => {
+    await allowed();
+    turn(ONE, 1);
+    server.forgetScript.push(() => new Response("", { status: 503 }));
+    const text = await command(["off"]);
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    expect(server.revoked).toHaveLength(1);
+  });
+
+  it("stops taking back on a slow server in time to sign out, and says some may still be saved", async () => {
+    await allowed();
+    // 200 keys, four drops.
+    for (let n = 0; n < 100; n += 1) turn(ONE, n);
+    // Every drop takes 20 seconds to answer.
+    for (let n = 0; n < 4; n += 1) {
+      server.forgetScript.push(() => {
+        clock += 20_000;
+        return undefined;
+      });
+    }
+    const text = await command(["off"]);
+    expect(server.drops).toHaveLength(Math.ceil(DROP_BUDGET_MS / 20_000));
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    expect(server.revoked).toHaveLength(1);
+  });
+
+  it("says some may still be saved when no grant is left to take them back with", async () => {
+    await allowed();
+    turn(ONE, 1);
+    rmSync(join(dataDir, GRANT_FILE));
+    const text = await command(["off"]);
+    expect(server.requests).not.toContain("POST /capture/forget");
+    expect(text).toContain("Some turns sent before the off may still be saved");
+  });
+
+  it("waits for a send under way, and says some may still be saved when it never ends", async () => {
+    await allowed();
+    turn(ONE, 1);
+    const held = takeLock(dataDir, clock);
+    expect(held).toBeDefined();
+    const text = await command(["off"]);
+    expect(text).toContain("Some turns sent before the off may still be saved");
+    // It still tried, and still signed out.
+    expect(server.drops.flat().sort()).toEqual(keysOf(ONE, 1).sort());
+    expect(server.revoked).toHaveLength(1);
+    held?.release();
   });
 
   it("deletes the server's off", async () => {

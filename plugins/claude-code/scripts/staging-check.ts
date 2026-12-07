@@ -89,8 +89,9 @@ try {
     check(same, `a resend (${answer.kind}) was answered same for every turn`);
   }
 
-  const revoked = await disconnectCapture(dataDir, { store });
-  check(revoked, "turning off revoked the grant on staging");
+  const { confirmed, waiting } = await disconnectCapture(dataDir, { store });
+  check(confirmed, "turning off revoked the grant on staging");
+  check(!waiting.incomplete, "turning off asked staging to take back what still waits");
   check((await store.read(Date.now())) === undefined, "turning off deleted the grant here");
 } finally {
   rmSync(dataDir, { recursive: true, force: true });

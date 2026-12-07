@@ -14,18 +14,32 @@
 
 import type { Fetch } from "./http.ts";
 import { request } from "./http.ts";
-import { forgotten, takeKeys } from "./ledger.ts";
+import { forgotten, recentKeys, takeKeys } from "./ledger.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import type { SessionId } from "./payload.ts";
 import { retryAfterOf } from "./send.ts";
 import { readGrant, renew, takeLock } from "./sender.ts";
 import { dropKeys } from "./spool.ts";
-import type { GrantStore } from "./token-store.ts";
+import type { Grant, GrantStore } from "./token-store.ts";
 
 /** Where the server forgets captured turns, under the MCP host. */
 export const FORGET_PATH = "/capture/forget";
 /** The most keys one forget names (packages/shared/src/mcp-gate.ts, MAX_CAPTURE_FORGET_KEYS). */
 export const MAX_FORGET_KEYS = 50;
+
+/** The most keys an off takes back: 40 requests. */
+export const MAX_DROP_KEYS = 2000;
+/**
+ * How far back an off looks for turns still waiting. A turn waits at most KEY_FAILED_DAYS (7,
+ * open/contract) while the business's model key fails, and a day is added for clocks that differ.
+ */
+export const DROP_MAX_AGE_MS = 8 * 24 * 60 * 60 * 1000;
+/**
+ * How long an off spends taking turns back, lock wait included, before it signs out. The skill's
+ * command has two minutes in all: past this, a request (REQUEST_TIMEOUT_MS) and the revoke still
+ * fit, so a slow server never keeps the sign-in alive.
+ */
+export const DROP_BUDGET_MS = 45_000;
 
 /** How long a forget-session waits for a send under way to finish. */
 const LOCK_WAIT_MS = 10_000;
@@ -114,6 +128,129 @@ function takenOf(json: unknown, keys: readonly string[]): number {
   const sent = new Set(keys);
   return new Set(dropped.filter((key): key is string => typeof key === "string" && sent.has(key)))
     .size;
+}
+
+export interface DropResult {
+  /** Turns the server had kept but not yet saved, and took back: they are never saved. */
+  readonly taken: number;
+  /**
+   * Whether turns sent before the off may still be saved: a send held the lock past its wait,
+   * more keys were spooled than an off sends, no grant was left to send with, or the server did
+   * not take back every batch (a release from before drops refuses them).
+   */
+  readonly incomplete: boolean;
+}
+
+/**
+ * Takes back the turns this machine sent that the server has kept but not yet saved, as capture
+ * is turned off (docs/auto-capture-design.md, section 4). The keys come from every session's
+ * ledger written in the last DROP_MAX_AGE_MS, newest first, at most MAX_DROP_KEYS, and go to POST
+ * /capture/forget with `waiting_only`, MAX_FORGET_KEYS a request. The server takes back only what
+ * still waits: nothing written is forgotten, and no forget is made, so what was kept before the
+ * off stays. A key it never kept, or already wrote, takes nothing.
+ *
+ * It runs once capture is off, so nothing new is spooled, and under the sender lock, so no send
+ * has a turn out: a turn sent before it is kept on the server by the time it asks. A send that
+ * holds the lock past LOCK_WAIT_MS is not waited for, and the drop goes ahead. It sends no request
+ * past DROP_BUDGET_MS, so the off always reaches its revoke. The ledgers are left as they are. A server's answer never makes it throw, and a failure stops at the batch it reached.
+ */
+export async function dropWaiting(options: {
+  readonly dataDir: string;
+  readonly store: GrantStore;
+  readonly fetch?: Fetch;
+  readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** Told of each grant a renew made, so the off revokes it even if it was never kept. */
+  readonly onRenewed?: (grant: Grant) => void;
+}): Promise<DropResult> {
+  const { dataDir, store, onRenewed } = options;
+  const now = options.now ?? Date.now;
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const fetchFn = options.fetch ?? fetch;
+  const started = now();
+
+  let lock = takeLock(dataDir, now());
+  for (let waited = 0; lock === undefined && waited < LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
+    await sleep(LOCK_POLL_MS);
+    lock = takeLock(dataDir, now());
+  }
+  try {
+    const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS);
+    if (keys.length === 0) return { taken: 0, incomplete: more };
+    // Past the lock's wait, a send may still have a turn out that lands after this drop.
+    let incomplete = more || lock === undefined;
+    let taken = 0;
+
+    const kept = await readGrant(store, now());
+    if (kept === "unreadable" || kept === undefined) return { taken, incomplete: true };
+    let origin: string;
+    try {
+      origin = originOf(kept.origin).origin;
+    } catch {
+      return { taken, incomplete: true };
+    }
+    let grant = kept;
+    let refreshed = false;
+    try {
+      for (let done = 0; done < keys.length; ) {
+        if (now() - started >= DROP_BUDGET_MS) return { taken, incomplete: true };
+        lock?.touch(now());
+        if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
+          const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+          if (typeof renewed === "string") return { taken, incomplete: true };
+          grant = renewed.grant;
+          refreshed = true;
+        }
+        const batch = keys.slice(done, done + MAX_FORGET_KEYS);
+        const answer = await dropBatch(fetchFn, origin, grant.accessToken, batch);
+        if (answer === "unauthorized") {
+          // Refreshed once for this batch already: the sign-in is over.
+          if (refreshed) return { taken, incomplete: true };
+          const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+          if (typeof renewed === "string") return { taken, incomplete: true };
+          grant = renewed.grant;
+          refreshed = true;
+          continue;
+        }
+        if (answer === "failed") {
+          incomplete = true;
+          break;
+        }
+        taken += answer;
+        done += batch.length;
+        refreshed = false;
+      }
+    } catch {
+      // A grant that could not be kept, or a ledger gone mid-way: what was taken still counts.
+      return { taken, incomplete: true };
+    }
+    return { taken, incomplete };
+  } finally {
+    lock?.release();
+  }
+}
+
+/** Sends one drop: how many of `keys` were taken back, or why none were. */
+async function dropBatch(
+  fetchFn: Fetch,
+  origin: string,
+  accessToken: string,
+  keys: readonly string[],
+): Promise<number | "unauthorized" | "failed"> {
+  let answer: Awaited<ReturnType<typeof request>>;
+  try {
+    answer = await request(fetchFn, new URL(FORGET_PATH, origin), {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ keys, waiting_only: true }),
+    });
+  } catch {
+    return "failed";
+  }
+  if (answer.status === 200) return takenOf(answer.json, keys);
+  if (answer.status === 401) return "unauthorized";
+  return "failed";
 }
 
 /** Forgets `session`'s captured turns. A server's answer never makes it throw. */

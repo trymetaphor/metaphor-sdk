@@ -184,14 +184,25 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
 
 async function off(context: CommandContext): Promise<string> {
   const hadGrant = signedIn(context.dataDir);
-  const confirmed = await disconnectCapture(context.dataDir, {
+  const { confirmed, waiting } = await disconnectCapture(context.dataDir, {
     store: context.store,
     ...(context.fetch ? { fetch: context.fetch } : {}),
     ...(context.now ? { now: context.now } : {}),
+    ...(context.sleep ? { sleep: context.sleep } : {}),
   });
   const lines = [
     "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out.",
   ];
+  if (waiting.taken > 0) {
+    lines.push(
+      `${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`,
+    );
+  }
+  if (waiting.incomplete) {
+    lines.push(
+      "Some turns sent before the off may still be saved. Once they are, you can forget them in the console.",
+    );
+  }
   if (hadGrant && !confirmed) {
     lines.push(
       "Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.",

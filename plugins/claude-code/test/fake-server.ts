@@ -37,6 +37,10 @@ export interface FakeServer {
   readonly waiting: Set<string>;
   /** What /capture/forget answers next, before anything else, while it has entries. */
   readonly forgetScript: ((request: IncomingMessage) => Response | undefined)[];
+  /** The keys of each drop (`waiting_only`) the server took, one list a request. */
+  readonly drops: string[][];
+  /** Whether /capture/forget refuses `waiting_only`, as a release from before drops does. */
+  refuseDrops: boolean;
   /** The scope the consent page grants: what was asked unless set. */
   grantScope: string | undefined;
   /** Whether the refresh endpoint refuses every refresh token. */
@@ -79,6 +83,8 @@ export async function fakeServer(): Promise<FakeServer> {
     forgets: [],
     waiting: new Set(),
     forgetScript: [],
+    drops: [],
+    refuseDrops: false,
     grantScope: undefined,
     refuseRefresh: false,
     revoked: [],
@@ -205,9 +211,17 @@ export async function fakeServer(): Promise<FakeServer> {
       if (bearer === undefined || !access.has(bearer)) {
         return send(response, 401, { error: { code: "unauthenticated", message: "Sign in" } });
       }
-      const { keys } = JSON.parse(body) as { keys: string[] };
+      const { keys, ...rest } = JSON.parse(body) as { keys: string[]; waiting_only?: unknown };
       if (!Array.isArray(keys) || keys.length === 0 || keys.length > 50) {
         return send(response, 400, { error: { code: "invalid-request" } });
+      }
+      if ("waiting_only" in rest) {
+        // A drop takes back only what still waits, and forgets nothing written.
+        if (state.refuseDrops || rest.waiting_only !== true) {
+          return send(response, 400, { error: { code: "invalid-request" } });
+        }
+        state.drops.push(keys);
+        return send(response, 200, { dropped: keys.filter((key) => state.waiting.delete(key)) });
       }
       state.forgets.push(keys);
       const dropped = keys.filter((key) => state.waiting.delete(key));

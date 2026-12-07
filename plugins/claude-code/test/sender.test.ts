@@ -768,7 +768,7 @@ describe("connecting and disconnecting", () => {
     config({ on: true });
     const grant = await signedIn();
     spoolTurns(2);
-    expect(await disconnectCapture(dataDir, { store, now })).toBe(true);
+    expect((await disconnectCapture(dataDir, { store, now })).confirmed).toBe(true);
     expect(server.revoked).toEqual([grant.refreshToken]);
     expect(await store.read(clock)).toBeUndefined();
     expect(spooled(dataDir)).toHaveLength(0);
@@ -795,7 +795,7 @@ describe("connecting and disconnecting", () => {
     const left = await signIn({ origin: server.origin, open: browser(), now });
     writeFileSync(join(dataDir, GRANT_FILE), JSON.stringify(left), { mode: 0o600 });
 
-    expect(await disconnectCapture(dataDir, { store: kept, now })).toBe(true);
+    expect((await disconnectCapture(dataDir, { store: kept, now })).confirmed).toBe(true);
     expect(server.revoked).toEqual([server.issued[0]?.refreshToken, left.refreshToken]);
     expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
   });
@@ -805,7 +805,7 @@ describe("connecting and disconnecting", () => {
     const kept = new GrantStore(dataDir, { system: backend });
     await connectCapture(dataDir, { origin: server.origin, open: browser(), store: kept, now });
     item.locked = true;
-    expect(await disconnectCapture(dataDir, { store: kept, now })).toBe(false);
+    expect((await disconnectCapture(dataDir, { store: kept, now })).confirmed).toBe(false);
     expect(readConfig(dataDir).on).toBe(false);
   });
 
@@ -815,7 +815,9 @@ describe("connecting and disconnecting", () => {
     const offline: typeof fetch = async () => {
       throw new TypeError("fetch failed");
     };
-    expect(await disconnectCapture(dataDir, { store, now, fetch: offline })).toBe(false);
+    expect((await disconnectCapture(dataDir, { store, now, fetch: offline })).confirmed).toBe(
+      false,
+    );
     expect(await store.read(clock)).toBeUndefined();
   });
 });

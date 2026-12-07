@@ -133,6 +133,52 @@ export function countKeys(dataDir: string, session: SessionId): number {
     .size;
 }
 
+/**
+ * The keys of every ledger written in the last `maxAgeMs`, taken or not, newest first: the
+ * ledgers by when they were last written, and each one's keys from its last line back. At most
+ * `limit`, each once; `more` says keys were left out past it, or that the ledgers' place is not a
+ * directory. Reads only, and follows no link.
+ * Run when capture is turned off, under the sender lock, to take back the turns still waiting.
+ */
+export function recentKeys(
+  dataDir: string,
+  now: number,
+  maxAgeMs: number,
+  limit: number,
+): { keys: TurnKey[]; more: boolean } {
+  const dir = join(dataDir, LEDGER_DIR);
+  let names: string[];
+  try {
+    // A link in the ledgers' place is never followed: no ledger is written through one, so its
+    // keys can't be this machine's, and some turns may wait that it can't name.
+    if (!lstatSync(dir).isDirectory()) return { keys: [], more: true };
+    names = readdirSync(dir);
+  } catch {
+    return { keys: [], more: false };
+  }
+  const ledgers: { path: string; at: number }[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".log") && !name.endsWith(`.log${TAKING_SUFFIX}`)) continue;
+    const path = join(dir, name);
+    try {
+      const stat = lstatSync(path);
+      if (stat.isFile() && now - stat.mtimeMs <= maxAgeMs) ledgers.push({ path, at: stat.mtimeMs });
+    } catch {
+      // Gone already.
+    }
+  }
+  ledgers.sort((a, b) => b.at - a.at);
+  const keys = new Set<TurnKey>();
+  for (const { path } of ledgers) {
+    for (const key of keysIn(path).reverse()) {
+      if (keys.has(key)) continue;
+      if (keys.size === limit) return { keys: [...keys], more: true };
+      keys.add(key);
+    }
+  }
+  return { keys: [...keys], more: false };
+}
+
 /** Deletes every ledger not written for LEDGER_MAX_AGE_MS. */
 export function pruneLedgers(dataDir: string, now: number): void {
   let names: string[];

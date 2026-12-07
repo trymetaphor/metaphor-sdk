@@ -343,6 +343,7 @@ export async function renew(
   grant: Grant,
   now: number,
   origin: string,
+  onRefreshed?: (grant: Grant) => void,
 ): Promise<{ grant: Grant; fresh: boolean } | "signed-out" | "retry"> {
   const kept = await readGrant(store, now);
   if (kept === "unreadable") return "retry";
@@ -353,6 +354,9 @@ export async function renew(
   const result = await refresh(fetchFn, kept, now);
   switch (result.kind) {
     case "refreshed":
+      // Told before it is kept: the old refresh token is spent, and a write that fails leaves
+      // this grant the only one the server still honours.
+      onRefreshed?.(result.grant);
       try {
         await store.write(result.grant);
       } catch (error) {
