@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { connectCapture, disconnectCapture } from "./account.ts";
 import { dataDirOf } from "./capture.ts";
 import { type ForgetResult, forgetSession } from "./forget.ts";
+import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { countKeys } from "./ledger.ts";
 import type { listenLoopback, Opener } from "./loopback.ts";
@@ -49,15 +50,21 @@ export interface CommandContext {
   readonly listen?: typeof listenLoopback;
 }
 
-export const USAGE = [
-  "Usage: /metaphor:capture [status | on | allow | off | forget-session]",
-  "",
-  "  status          Whether capture is on, and what waits to be sent.",
-  "  on              What capture sends, and how to allow it.",
-  "  allow           Sign in if needed, and turn capture on.",
-  "  off             Turn capture off, sign this machine out and delete what waits here.",
-  "  forget-session  Forget what this session captured.",
-].join("\n");
+/** The usage line for a host's command. */
+export function usageOf(command: string): string {
+  return [
+    `Usage: ${command} [status | on | allow | off | forget-session]`,
+    "",
+    "  status          Whether capture is on, and what waits to be sent.",
+    "  on              What capture sends, and how to allow it.",
+    "  allow           Sign in if needed, and turn capture on.",
+    "  off             Turn capture off, sign this machine out and delete what waits here.",
+    "  forget-session  Forget what this session captured.",
+  ].join("\n");
+}
+
+/** Claude Code's usage, as the plugin's own command prints it. */
+export const USAGE = usageOf("/metaphor:capture");
 
 const WHERE: Record<GrantStore["kind"], string> = {
   keychain: "in the macOS keychain",
@@ -65,8 +72,8 @@ const WHERE: Record<GrantStore["kind"], string> = {
   file: "in a file only you can read, as this machine has no keychain",
 };
 
-const SERVER_OFF =
-  "Metaphor turned capture off: you turned it off in the console, or your business's owner turned it off for everyone. Turn it on in the console's Agents & MCP page, then run /metaphor:capture allow.";
+const serverOffText = (): string =>
+  `Metaphor turned capture off: you turned it off in the console, or your business's owner turned it off for everyone. Turn it on in the console's Agents & MCP page, then run ${host().command} allow.`;
 
 const turns = (n: number) => `${n} ${n === 1 ? "turn" : "turns"}`;
 
@@ -88,36 +95,36 @@ function status(context: CommandContext, origin: URL): string {
   if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
   const failures = readState(dataDir).failures;
   if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
-  if (serverOff(dataDir)) lines.push(SERVER_OFF);
+  if (serverOff(dataDir)) lines.push(serverOffText());
   if (context.session !== undefined) {
     const left = countKeys(dataDir, context.session);
     if (left > 0) {
       lines.push(
-        `This session captured ${turns(left)}. /metaphor:capture forget-session forgets them.`,
+        `This session captured ${turns(left)}. ${host().command} forget-session forgets them.`,
       );
     }
   }
   if (!on && !serverOff(dataDir)) {
-    lines.push("", "/metaphor:capture on shows what capture sends, and how to allow it.");
+    lines.push("", `${host().command} on shows what capture sends, and how to allow it.`);
   }
   return lines.join("\n");
 }
 
 function notice(context: CommandContext, origin: URL): string {
   if (readConfig(context.dataDir).on && signedIn(context.dataDir)) {
-    return "Automatic capture is on already. /metaphor:capture status says what waits to be sent.";
+    return `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
   }
   return [
-    "Automatic capture keeps what you and Claude say in your Metaphor memory, so your other agents can recall it.",
+    `Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
     "",
-    "What is sent: each message you type, and Claude's last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.",
+    `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
     `Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
     "Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
     "",
-    "/metaphor:capture off turns it off, deletes anything waiting here and signs this machine out.",
-    "/metaphor:capture forget-session forgets what a session captured.",
+    `${host().command} off turns it off, deletes anything waiting here and signs this machine out.`,
+    `${host().command} forget-session forgets what a session captured.`,
     "",
-    "To allow it, run /metaphor:capture allow. Your browser opens to sign in.",
+    `To allow it, run ${host().command} allow. Your browser opens to sign in.`,
   ].join("\n");
 }
 
@@ -128,16 +135,16 @@ function turnOn(dataDir: string): void {
   rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
 }
 
-const SIGN_IN_FAILED: Record<string, string> = {
-  "sign-in-timed-out": "The sign-in didn't finish in time. Run /metaphor:capture allow again.",
-  "sign-in-closed": "The sign-in didn't finish. Run /metaphor:capture allow again.",
+const signInFailed = (): Record<string, string> => ({
+  "sign-in-timed-out": `The sign-in didn't finish in time. Run ${host().command} allow again.`,
+  "sign-in-closed": `The sign-in didn't finish. Run ${host().command} allow again.`,
   "consent-refused": "You said no in the browser, so capture stays off.",
   "capture-not-granted": "The sign-in didn't allow capture, so it stays off.",
-  "keychain-locked": "Your keychain is locked. Unlock it, then run /metaphor:capture allow again.",
+  "keychain-locked": `Your keychain is locked. Unlock it, then run ${host().command} allow again.`,
   "keychain-refused": "Your keychain didn't keep the sign-in, so capture stays off.",
   network: "Metaphor couldn't be reached. Try again later.",
   "metadata-unavailable": "Metaphor couldn't be reached. Try again later.",
-};
+});
 
 async function allow(context: CommandContext, origin: URL): Promise<string> {
   const { dataDir, store } = context;
@@ -145,7 +152,7 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   const wasOff = serverOff(dataDir);
   const kept = await readGrant(store, now());
   if (kept === "unreadable") {
-    return "Your keychain is locked. Unlock it, then run /metaphor:capture allow again.";
+    return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
   }
   const lines: string[] = [];
   if (kept === undefined || kept.origin !== origin.origin) {
@@ -162,7 +169,7 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
     } catch (error) {
       if (error instanceof CaptureError) {
         return (
-          SIGN_IN_FAILED[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`
+          signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`
         );
       }
       return "The sign-in failed, so capture stays off.";
@@ -171,14 +178,14 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   }
   turnOn(dataDir);
   lines.push(
-    "Automatic capture is on. What you type and Claude's replies are kept in your Metaphor memory from your next message.",
+    `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`,
   );
   if (wasOff) {
     lines.push(
       "Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.",
     );
   }
-  lines.push("/metaphor:capture off turns it off.");
+  lines.push(`${host().command} off turns it off.`);
   return lines.join("\n");
 }
 
@@ -236,7 +243,7 @@ function forgetText(result: ForgetResult): string {
       break;
     case "signed-out":
       lines.push(
-        `${rest}, but this machine isn't signed in. Run /metaphor:capture allow, then try again, or forget them in the console.`,
+        `${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`,
       );
       break;
     case "unreadable":
@@ -263,7 +270,7 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
   const session = named === undefined ? context.session : sessionIdOf(named);
   if (session === undefined) {
     return named === undefined
-      ? "No session to forget: run this inside a Claude Code session."
+      ? `No session to forget: run this inside a ${host().product} session.`
       : "That is not a session ID.";
   }
   const result = await forgetSession({
@@ -303,7 +310,7 @@ export async function runCommand(
       if (rest.length > 1) break;
       return forget(context, origin, rest[0]);
   }
-  return USAGE;
+  return usageOf(host().command);
 }
 
 /** Reads `--data`, `--session` and the person's words after `--` from the command line. */

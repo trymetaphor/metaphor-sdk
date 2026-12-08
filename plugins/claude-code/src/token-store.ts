@@ -49,6 +49,56 @@ export const GRANT_FILE = "grant.json";
 const WARNED_FILE = "grant-file-warned";
 
 /**
+ * Which grant a store keeps. Capture's grant holds the `capture` scope and sends turns. Recall's
+ * holds `memory`, for a plugin that recalls before a prompt, and is kept apart: its own keychain
+ * account, file and marker, so turning capture off never revokes it and signing in for recall
+ * never marks capture signed in.
+ */
+export type Slot = "capture" | "recall";
+
+export const RECALL_GRANT_FILE = "recall-grant.json";
+export const RECALL_SIGNED_IN_FILE = "recall-signed-in";
+const RECALL_WARNED_FILE = "recall-grant-file-warned";
+
+interface SlotPlaces {
+  readonly grantFile: string;
+  readonly signedInFile: string;
+  readonly warnedFile: string;
+  /** Read when the store is made, after the entry point named its host. */
+  readonly account: () => string;
+  readonly label: string;
+  readonly warning: () => string;
+}
+
+const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
+  capture: {
+    grantFile: GRANT_FILE,
+    signedInFile: SIGNED_IN_FILE,
+    warnedFile: WARNED_FILE,
+    account: () => host().keychainAccount,
+    label: "Metaphor capture",
+    warning: () => fileWarningOf(host().command),
+  },
+  recall: {
+    grantFile: RECALL_GRANT_FILE,
+    signedInFile: RECALL_SIGNED_IN_FILE,
+    warnedFile: RECALL_WARNED_FILE,
+    account: () => `${host().keychainAccount}-recall`,
+    label: "Metaphor recall",
+    warning: () => fileWarningOf(host().command, "recall"),
+  },
+};
+
+/** Whether a recall grant is kept, without opening the keychain. */
+export function recallSignedIn(dataDir: string): boolean {
+  try {
+    return lstatSync(join(dataDir, RECALL_SIGNED_IN_FILE)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
  * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
  */
@@ -130,8 +180,11 @@ function isRecord(kept: Kept, record: string): boolean {
 }
 
 /** The macOS login keychain, through /usr/bin/security. */
-export function macKeychain(run: Runner = runFile, security = "/usr/bin/security"): Backend {
-  const account = host().keychainAccount;
+export function macKeychain(
+  run: Runner = runFile,
+  security = "/usr/bin/security",
+  account: string = host().keychainAccount,
+): Backend {
   const read = async (): Promise<Kept> => {
     const found = await run(security, [
       "find-generic-password",
@@ -168,8 +221,12 @@ export function macKeychain(run: Runner = runFile, security = "/usr/bin/security
 }
 
 /** The Secret Service on Linux, through secret-tool, which reads the secret from stdin. */
-export function secretService(run: Runner, secretTool: string): Backend {
-  const account = host().keychainAccount;
+export function secretService(
+  run: Runner,
+  secretTool: string,
+  account: string = host().keychainAccount,
+  label = "Metaphor capture",
+): Backend {
   const attributes = ["service", KEYCHAIN_SERVICE, "account", account];
   const read = async (): Promise<Kept> => {
     const found = await run(secretTool, ["lookup", ...attributes]);
@@ -185,7 +242,7 @@ export function secretService(run: Runner, secretTool: string): Backend {
     kind: "secret-service",
     read,
     async write(record) {
-      await run(secretTool, ["store", "--label=Metaphor capture", ...attributes], record);
+      await run(secretTool, ["store", `--label=${label}`, ...attributes], record);
       return isRecord(await read(), record);
     },
     async remove() {
@@ -194,9 +251,9 @@ export function secretService(run: Runner, secretTool: string): Backend {
   };
 }
 
-/** `grant.json` in the data directory: 0600, written whole. */
-export function grantFile(dataDir: string): Backend {
-  const path = join(dataDir, GRANT_FILE);
+/** `grant.json`, or the slot's own file, in the data directory: 0600, written whole. */
+export function grantFile(dataDir: string, name: string = GRANT_FILE): Backend {
+  const path = join(dataDir, name);
   return {
     kind: "file",
     async read(): Promise<Kept> {
@@ -235,19 +292,32 @@ export function systemBackend(
   platform: NodeJS.Platform = process.platform,
   env: Readonly<Record<string, string | undefined>> = process.env,
   run: Runner = runFile,
+  account: string = host().keychainAccount,
+  label = "Metaphor capture",
 ): Backend | undefined {
-  if (platform === "darwin") return macKeychain(run);
+  // On macOS the item is named by its account alone: `security -i` takes one line split on spaces,
+  // so no label with a space is passed. Recall's account (<account>-recall) tells the two apart.
+  if (platform === "darwin") return macKeychain(run, undefined, account);
   if (platform === "linux") {
     const tool = onPath("secret-tool", env.PATH);
-    return tool === undefined ? undefined : secretService(run, tool);
+    return tool === undefined ? undefined : secretService(run, tool, account, label);
   }
   return undefined;
 }
 
 /** What the person is told, once, when the grant is kept in a file. */
-export const FILE_WARNING =
-  "This machine has no system keychain, so the Metaphor capture sign-in is kept in a file only " +
-  "your user can read, in the plugin's data directory. Run /metaphor:capture off to delete it.";
+export function fileWarningOf(command: string, what: Slot = "capture"): string {
+  const kept =
+    `This machine has no system keychain, so the Metaphor ${what} sign-in is kept in a file only ` +
+    "your user can read, in the plugin's data directory.";
+  // The core has no recall controls of its own: each plugin that recalls offers its own off.
+  return what === "recall"
+    ? `${kept} Turning recall off deletes it.`
+    : `${kept} Run ${command} off to delete it.`;
+}
+
+/** Claude Code's file warning. */
+export const FILE_WARNING = fileWarningOf("/metaphor:capture");
 
 /** Parses a stored record, or undefined when it is not a whole grant. */
 export function grantOf(text: string): Grant | undefined {
@@ -324,14 +394,30 @@ export class GrantStore {
   readonly #system: Backend | undefined;
   readonly #file: Backend;
   readonly #warn: (message: string) => void;
+  readonly #slot: SlotPlaces;
 
   constructor(
     dataDir: string,
-    options: { system?: Backend | undefined; warn?: (message: string) => void } = {},
+    options: {
+      system?: Backend | undefined;
+      warn?: (message: string) => void;
+      /** Capture's grant unless named. */
+      slot?: Slot;
+    } = {},
   ) {
     this.#dataDir = dataDir;
-    this.#system = "system" in options ? options.system : systemBackend();
-    this.#file = grantFile(dataDir);
+    this.#slot = SLOTS[options.slot ?? "capture"];
+    this.#system =
+      "system" in options
+        ? options.system
+        : systemBackend(
+            process.platform,
+            process.env,
+            runFile,
+            this.#slot.account(),
+            this.#slot.label,
+          );
+    this.#file = grantFile(dataDir, this.#slot.grantFile);
     this.#warn = options.warn ?? (() => {});
   }
 
@@ -396,7 +482,7 @@ export class GrantStore {
     // With a keychain, a grant file is only ever a leftover or a plant.
     if (this.#system !== undefined) await this.#file.remove();
     else this.#warnOnce();
-    writeAtomic(join(this.#dataDir, SIGNED_IN_FILE), "");
+    writeAtomic(join(this.#dataDir, this.#slot.signedInFile), "");
     return this.#place.kind;
   }
 
@@ -404,13 +490,13 @@ export class GrantStore {
   async remove(): Promise<void> {
     await this.#system?.remove();
     await this.#file.remove();
-    rmSync(join(this.#dataDir, SIGNED_IN_FILE), { force: true });
+    rmSync(join(this.#dataDir, this.#slot.signedInFile), { force: true });
   }
 
   #warnOnce(): void {
-    const marker = join(this.#dataDir, WARNED_FILE);
+    const marker = join(this.#dataDir, this.#slot.warnedFile);
     if (existsSync(marker)) return;
     writeAtomic(marker, "");
-    this.#warn(FILE_WARNING);
+    this.#warn(this.#slot.warning());
   }
 }

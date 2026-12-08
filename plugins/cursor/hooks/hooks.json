@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 5
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 4
+      }
+    ],
+    "afterAgentResponse": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 5
+      }
+    ],
+    "stop": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 10
+      }
+    ],
+    "subagentStop": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 5
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.CURSOR_PLUGIN_ROOT,'dist','hook.mjs')).href)\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

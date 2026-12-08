@@ -10,6 +10,9 @@
     "directory": "plugins/claude-code"
   },
   "type": "module",
+  "exports": {
+    "./core": "./src/core.ts"
+  },
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc",

@@ -1,0 +1,54 @@
+// The capture core's surface for another agent's plugin. Codex, Cursor and OpenCode each read
+// their own agent's hook events, name their host (host.ts), and hand the turn to the same core
+// Claude Code uses, so what is captured, cleaned, spooled and sent is decided in one place.
+//
+// An entry point calls useHost first, before it reads or sends anything. A plugin that sends a
+// prompt anywhere else, such as recall's question, cleans it with `clean` and checks the folder
+// with `denied` first, so it follows capture's rules for what may leave the machine.
+// It refreshes its own grant under a lock of its own name (takeLock), since the server rotates
+// refresh tokens and two refreshes of one token revoke the grant.
+
+export { dataDirOf, handle } from "./capture.ts";
+export { type Cleaned, clean } from "./clean.ts";
+export { argsOf, type CommandContext, runCommand, usageOf } from "./command.ts";
+export { CLAUDE_CODE, type Host, host, useHost } from "./host.ts";
+export { CaptureError, type Fetch, request, safeUrl } from "./http.ts";
+export {
+  CAPTURE_SCOPE,
+  PRODUCTION_ORIGIN,
+  RECALL_REQUESTED_SCOPE,
+  RECALL_SCOPE,
+  REQUESTED_SCOPE,
+  type RefreshResult,
+  refresh,
+  revoke,
+  type SignInOptions,
+  signIn,
+} from "./oauth.ts";
+export {
+  type HookInput,
+  MAX_HOOK_TEXT,
+  type PromptId,
+  promptIdOf,
+  type SessionId,
+  sessionIdOf,
+} from "./payload.ts";
+export {
+  type CaptureConfig,
+  CONFIG_FILE,
+  denied,
+  REPO_OPT_OUT,
+  readConfig,
+  SIGNED_IN_FILE,
+  signedIn,
+} from "./policy.ts";
+export { LOCK_FILE, type Lock, runSender, takeLock } from "./sender.ts";
+export { type Count, count, spooled, takeCounts } from "./spool.ts";
+export {
+  type Grant,
+  GrantStore,
+  GrantUnreadableError,
+  RECALL_SIGNED_IN_FILE,
+  recallSignedIn,
+  type Slot,
+} from "./token-store.ts";

@@ -20,6 +20,12 @@ export interface Host {
   readonly oauthClientName: string;
   /** The keychain item's account, so each agent's grant is kept apart. */
   readonly keychainAccount: string;
+  /** The agent as a sentence names it: "what you and Claude say". */
+  readonly assistant: string;
+  /** The product a session runs in: "run this inside a Claude Code session". */
+  readonly product: string;
+  /** What the person types to run capture's controls, named in what the plugin prints. */
+  readonly command: string;
   /** Whether a person is at this run. Unknown is false: a turn is captured only when it holds. */
   readonly attended: (env: Readonly<Record<string, string | undefined>>) => boolean;
 }
@@ -29,6 +35,9 @@ export const CLAUDE_CODE: Host = {
   agent: "claude-code",
   oauthClientName: "Metaphor capture for Claude Code",
   keychainAccount: "claude-code",
+  assistant: "Claude",
+  product: "Claude Code",
+  command: "/metaphor:capture",
   attended,
 };
 

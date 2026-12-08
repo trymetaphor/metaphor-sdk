@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/payload.ts 0d434ad47035ec7c985f76bfd4c096e062e616a0
+//   src/payload.ts 5329e143718417850c404ad8da2f80429866f901
 
 // src/payload.ts
 /**

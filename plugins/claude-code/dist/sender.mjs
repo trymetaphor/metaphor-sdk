@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
-//   src/oauth.ts aa21d80ca0e2a7fd77dcdc4d5995e5fbe54da084
-//   src/sender.ts d6f4d3cfe538e45272610bac0cb09e4608a83a7b
-//   src/token-store.ts 4b8db62ee242210c8f51b0885746e3709b8174bc
+//   src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
+//   src/sender.ts 3de03be07948aa3b4e2717c002fc005ba3216f5b
+//   src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 
 import { E as deleteSpool, O as spooled, _ as host, a as httpSender, c as fieldOf, d as safeUrl, g as CLAUDE_CODE, i as flush, k as writeAtomic, l as form, m as readConfig, p as SIGNED_IN_FILE, r as turnOff, s as CaptureError, u as request, x as pruneLedgers } from "./capture.mjs";
 import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -159,6 +159,22 @@ const PRODUCTION_ORIGIN = "https://mcp.metaphorlabs.io";
 /** The scopes the plugin asks for, and the one it must get. */
 const CAPTURE_SCOPE = "capture";
 const REQUESTED_SCOPE = `${CAPTURE_SCOPE} offline_access`;
+/**
+* Recall's sign-in, for a plugin that recalls before a prompt: `memory` to call the MCP host's
+* tools, offline_access for a refresh token. It is its own grant, never added to capture's, so
+* turning either off leaves the other as the person set it (token-store.ts, Slot).
+*/
+const RECALL_SCOPE = "memory";
+const RECALL_REQUESTED_SCOPE = `${RECALL_SCOPE} offline_access`;
+/** The scope each sign-in must be granted. A request for anything else is refused. */
+const REQUIRED = {
+	[REQUESTED_SCOPE]: CAPTURE_SCOPE,
+	[RECALL_REQUESTED_SCOPE]: RECALL_SCOPE
+};
+/** Whether a granted scope, absent meaning the one asked for (RFC 6749, 5.1), holds `required`. */
+function holds(granted, required) {
+	return granted === void 0 || granted.split(" ").includes(required);
+}
 /** Where the OAuth server's metadata is, under the MCP host (RFC 8414, issuer `<origin>/auth`). */
 const METADATA_PATH = "/.well-known/oauth-authorization-server/auth";
 /** The resource every token is issued for (packages/auth MCP_PATH). */
@@ -227,18 +243,18 @@ async function discover(fetchFn, origin) {
 	};
 }
 /** Registers a public client for `redirectUri` and returns its client ID. */
-async function register(fetchFn, metadata, redirectUri) {
+async function register(fetchFn, metadata, redirectUri, scope = REQUESTED_SCOPE, clientName = host().oauthClientName) {
 	const answer = await request(fetchFn, metadata.registrationEndpoint, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
-			client_name: host().oauthClientName,
+			client_name: clientName,
 			application_type: "native",
 			redirect_uris: [redirectUri],
 			token_endpoint_auth_method: "none",
 			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
-			scope: REQUESTED_SCOPE
+			scope
 		})
 	});
 	const clientId = fieldOf(answer.json, "client_id");
@@ -253,7 +269,7 @@ function authorizeUrl(metadata, fields) {
 		response_type: "code",
 		client_id: fields.clientId,
 		redirect_uri: fields.redirectUri,
-		scope: REQUESTED_SCOPE,
+		scope: fields.scope ?? "capture offline_access",
 		state: fields.state,
 		code_challenge: fields.challenge,
 		code_challenge_method: "S256",
@@ -299,6 +315,7 @@ function tokensOf(json) {
 }
 /** Swaps the code for tokens and returns the grant to keep. */
 async function exchange(fetchFn, origin, metadata, fields) {
+	const required = fields.required ?? "capture";
 	const resource = new URL(RESOURCE_PATH, origin).href;
 	const answer = await request(fetchFn, metadata.tokenEndpoint, {
 		method: "POST",
@@ -314,7 +331,7 @@ async function exchange(fetchFn, origin, metadata, fields) {
 	if (answer.status !== 200) throw new CaptureError("exchange-refused");
 	const tokens = tokensOf(answer.json);
 	if (tokens === void 0 || tokens.refreshToken === void 0) throw new CaptureError("exchange-invalid");
-	if (tokens.scope !== void 0 && !tokens.scope.split(" ").includes("capture")) throw new CaptureError("capture-not-granted");
+	if (!holds(tokens.scope, required)) throw new CaptureError(`${required}-not-granted`);
 	return {
 		origin: origin.origin,
 		clientId: fields.clientId,
@@ -329,8 +346,9 @@ async function exchange(fetchFn, origin, metadata, fields) {
 /**
 * Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
 * replaces the old, which no longer works: the caller must keep the result before using it.
+* A grant that comes back without `required`, capture's unless named, is signed out.
 */
-async function refresh(fetchFn, grant, now) {
+async function refresh(fetchFn, grant, now, required = CAPTURE_SCOPE) {
 	const endpoint = safeUrl(grant.tokenEndpoint);
 	if (endpoint === void 0 || endpoint.origin !== grant.origin) return { kind: "signed-out" };
 	let answer;
@@ -351,7 +369,7 @@ async function refresh(fetchFn, grant, now) {
 	if (answer.status !== 200) return { kind: "signed-out" };
 	const tokens = tokensOf(answer.json);
 	if (tokens === void 0) return { kind: "retry" };
-	if (tokens.scope !== void 0 && !tokens.scope.split(" ").includes("capture")) return { kind: "signed-out" };
+	if (!holds(tokens.scope, required)) return { kind: "signed-out" };
 	return {
 		kind: "refreshed",
 		grant: {
@@ -384,6 +402,9 @@ async function revoke(fetchFn, grant) {
 * CaptureError when they say no, the time runs out or the server refuses.
 */
 async function signIn(options = {}) {
+	const scope = options.scope ?? "capture offline_access";
+	const required = Object.hasOwn(REQUIRED, scope) ? REQUIRED[scope] : void 0;
+	if (required === void 0) throw new CaptureError("bad-scope");
 	const fetchFn = options.fetch ?? fetch;
 	const now = options.now ?? Date.now;
 	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io");
@@ -399,13 +420,14 @@ async function signIn(options = {}) {
 		})
 	});
 	try {
-		const clientId = await register(fetchFn, metadata, listener.redirectUri);
+		const clientId = await register(fetchFn, metadata, listener.redirectUri, scope, options.clientName ?? host().oauthClientName);
 		const url = authorizeUrl(metadata, {
 			clientId,
 			redirectUri: listener.redirectUri,
 			state,
 			challenge,
-			resource: new URL(RESOURCE_PATH, origin).href
+			resource: new URL(RESOURCE_PATH, origin).href,
+			scope
 		});
 		options.onUrl?.(url.href);
 		await (options.open ?? openBrowser)(url);
@@ -414,7 +436,8 @@ async function signIn(options = {}) {
 			code: await listener.code,
 			verifier,
 			redirectUri: listener.redirectUri,
-			now: now()
+			now: now(),
+			required
 		});
 	} finally {
 		listener.close();
@@ -428,6 +451,26 @@ const MAX_GRANT_AGE_MS = 7776e6;
 const GRANT_FILE = "grant.json";
 /** Present once the person has been warned that the grant is kept in a file. */
 const WARNED_FILE = "grant-file-warned";
+const RECALL_GRANT_FILE = "recall-grant.json";
+const RECALL_SIGNED_IN_FILE = "recall-signed-in";
+const SLOTS = {
+	capture: {
+		grantFile: GRANT_FILE,
+		signedInFile: SIGNED_IN_FILE,
+		warnedFile: WARNED_FILE,
+		account: () => host().keychainAccount,
+		label: "Metaphor capture",
+		warning: () => fileWarningOf(host().command)
+	},
+	recall: {
+		grantFile: RECALL_GRANT_FILE,
+		signedInFile: RECALL_SIGNED_IN_FILE,
+		warnedFile: "recall-grant-file-warned",
+		account: () => `${host().keychainAccount}-recall`,
+		label: "Metaphor recall",
+		warning: () => fileWarningOf(host().command, "recall")
+	}
+};
 /**
 * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
 * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
@@ -472,8 +515,7 @@ function isRecord(kept, record) {
 	return kept.status === "kept" && kept.record === record;
 }
 /** The macOS login keychain, through /usr/bin/security. */
-function macKeychain(run = runFile, security = "/usr/bin/security") {
-	const account = host().keychainAccount;
+function macKeychain(run = runFile, security = "/usr/bin/security", account = host().keychainAccount) {
 	const read = async () => {
 		const found = await run(security, [
 			"find-generic-password",
@@ -515,8 +557,7 @@ function macKeychain(run = runFile, security = "/usr/bin/security") {
 	};
 }
 /** The Secret Service on Linux, through secret-tool, which reads the secret from stdin. */
-function secretService(run, secretTool) {
-	const account = host().keychainAccount;
+function secretService(run, secretTool, account = host().keychainAccount, label = "Metaphor capture") {
 	const attributes = [
 		"service",
 		KEYCHAIN_SERVICE,
@@ -538,7 +579,7 @@ function secretService(run, secretTool) {
 		async write(record) {
 			await run(secretTool, [
 				"store",
-				"--label=Metaphor capture",
+				`--label=${label}`,
 				...attributes
 			], record);
 			return isRecord(await read(), record);
@@ -548,9 +589,9 @@ function secretService(run, secretTool) {
 		}
 	};
 }
-/** `grant.json` in the data directory: 0600, written whole. */
-function grantFile(dataDir) {
-	const path = join(dataDir, GRANT_FILE);
+/** `grant.json`, or the slot's own file, in the data directory: 0600, written whole. */
+function grantFile(dataDir, name = GRANT_FILE) {
+	const path = join(dataDir, name);
 	return {
 		kind: "file",
 		async read() {
@@ -586,15 +627,20 @@ function onPath(name, path) {
 	}
 }
 /** The OS keychain for this platform, or undefined when there is none to use. */
-function systemBackend(platform = process.platform, env = process.env, run = runFile) {
-	if (platform === "darwin") return macKeychain(run);
+function systemBackend(platform = process.platform, env = process.env, run = runFile, account = host().keychainAccount, label = "Metaphor capture") {
+	if (platform === "darwin") return macKeychain(run, void 0, account);
 	if (platform === "linux") {
 		const tool = onPath("secret-tool", env.PATH);
-		return tool === void 0 ? void 0 : secretService(run, tool);
+		return tool === void 0 ? void 0 : secretService(run, tool, account, label);
 	}
 }
 /** What the person is told, once, when the grant is kept in a file. */
-const FILE_WARNING = "This machine has no system keychain, so the Metaphor capture sign-in is kept in a file only your user can read, in the plugin's data directory. Run /metaphor:capture off to delete it.";
+function fileWarningOf(command, what = "capture") {
+	const kept = `This machine has no system keychain, so the Metaphor ${what} sign-in is kept in a file only your user can read, in the plugin's data directory.`;
+	return what === "recall" ? `${kept} Turning recall off deletes it.` : `${kept} Run ${command} off to delete it.`;
+}
+/** Claude Code's file warning. */
+const FILE_WARNING = fileWarningOf("/metaphor:capture");
 /** Parses a stored record, or undefined when it is not a whole grant. */
 function grantOf(text) {
 	let raw;
@@ -650,10 +696,12 @@ var GrantStore = class {
 	#system;
 	#file;
 	#warn;
+	#slot;
 	constructor(dataDir, options = {}) {
 		this.#dataDir = dataDir;
-		this.#system = "system" in options ? options.system : systemBackend();
-		this.#file = grantFile(dataDir);
+		this.#slot = SLOTS[options.slot ?? "capture"];
+		this.#system = "system" in options ? options.system : systemBackend(process.platform, process.env, runFile, this.#slot.account(), this.#slot.label);
+		this.#file = grantFile(dataDir, this.#slot.grantFile);
 		this.#warn = options.warn ?? (() => {});
 	}
 	/** The one place grants are kept on this machine. */
@@ -714,20 +762,20 @@ var GrantStore = class {
 		if (!await this.#place.write(record)) throw new GrantNotKeptError();
 		if (this.#system !== void 0) await this.#file.remove();
 		else this.#warnOnce();
-		writeAtomic(join(this.#dataDir, SIGNED_IN_FILE), "");
+		writeAtomic(join(this.#dataDir, this.#slot.signedInFile), "");
 		return this.#place.kind;
 	}
 	/** Deletes the grant from every place it could be. */
 	async remove() {
 		await this.#system?.remove();
 		await this.#file.remove();
-		rmSync(join(this.#dataDir, SIGNED_IN_FILE), { force: true });
+		rmSync(join(this.#dataDir, this.#slot.signedInFile), { force: true });
 	}
 	#warnOnce() {
-		const marker = join(this.#dataDir, WARNED_FILE);
+		const marker = join(this.#dataDir, this.#slot.warnedFile);
 		if (existsSync(marker)) return;
 		writeAtomic(marker, "");
-		this.#warn(FILE_WARNING);
+		this.#warn(this.#slot.warning());
 	}
 };
 
@@ -878,13 +926,17 @@ function removeStale(path, seen, id) {
 		rmSync(guard, { force: true });
 	}
 }
+/** A lock's name: one plain file name in the data directory, never a path. */
+const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 /**
 * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
 * holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
-* process has exited, is taken over through removeStale.
+* process has exited, is taken over through removeStale. `name` takes a lock of another name in
+* the same way, such as one another agent's plugin refreshes its recall grant under.
 */
-function takeLock(dataDir, now) {
-	const path = join(dataDir, LOCK_FILE);
+function takeLock(dataDir, now, name = LOCK_FILE) {
+	if (!LOCK_NAME.test(name)) throw new Error("A lock name is one plain file name.");
+	const path = join(dataDir, name);
 	const id = randomBytes(16).toString("hex");
 	const record = JSON.stringify({
 		id,
@@ -1122,5 +1174,5 @@ async function runSender(options) {
 	}
 }
 
-export { renew as a, GrantNotKeptError as c, PRODUCTION_ORIGIN as d, originOf as f, readState as i, GrantStore as l, signIn as m, STATE_FILE as n, runSender as o, revoke as p, readGrant as r, takeLock as s, SERVER_OFF_FILE as t, GrantUnreadableError as u };
+export { renew as a, GrantNotKeptError as c, PRODUCTION_ORIGIN as d, REQUESTED_SCOPE as f, signIn as h, readState as i, GrantStore as l, revoke as m, STATE_FILE as n, runSender as o, originOf as p, readGrant as r, takeLock as s, SERVER_OFF_FILE as t, GrantUnreadableError as u };
 //# sourceMappingURL=sender.mjs.map

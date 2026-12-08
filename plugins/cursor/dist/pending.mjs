@@ -1,0 +1,134 @@
+// Built from the source files below by tsdown. Don't edit it: change the sources and run
+// `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
+// Each source with its git blob id, which `git hash-object <file>` prints:
+//   src/data-dir.ts e9faa57c9e8a780ba70d1a48004b772f8d4f98f4
+//   src/pending.ts 82fc4fbf228e725c9e8ab28c04e88482bcdef0fb
+
+import { D as host, E as signedIn, T as readConfig, s as promptIdOf, w as denied } from "./host.mjs";
+import { homedir } from "node:os";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { isAbsolute, join, posix, win32 } from "node:path";
+import { randomBytes } from "node:crypto";
+
+// src/data-dir.ts
+/** `path` when it is absolute under `paths`' rules, else undefined. */
+function absolute(paths, path) {
+	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;
+}
+/** The plugin's data folder on this machine, or undefined when there is no safe place for it. */
+function cursorDataDir(env, platform = process.platform, home = homedir()) {
+	if (platform === "win32") {
+		const local = absolute(win32, env.LOCALAPPDATA);
+		return local === void 0 ? void 0 : win32.join(local, "Metaphor", "cursor");
+	}
+	const root = absolute(posix, home);
+	if (root === void 0) return void 0;
+	if (platform === "darwin") return posix.join(root, "Library", "Application Support", "Metaphor", "cursor");
+	const data = absolute(posix, env.XDG_DATA_HOME) ?? posix.join(root, ".local", "share");
+	return posix.join(data, "metaphor", "cursor");
+}
+/** `env` with CLAUDE_PLUGIN_DATA set to Cursor's folder, whatever it held before. */
+function withCursorData(env, dataDir) {
+	const next = { ...env };
+	if (dataDir === void 0) delete next.CLAUDE_PLUGIN_DATA;
+	else next.CLAUDE_PLUGIN_DATA = dataDir;
+	return next;
+}
+
+// src/pending.ts
+const PENDING_DIR = "pending";
+/** How long a reply waits for its turn's stop before it is removed unread. */
+const PENDING_MAX_AGE_MS = 864e5;
+/** Where a session's reply is held. Session IDs are a closed shape, so this stays in the folder. */
+function pathOf(dataDir, session) {
+	return join(dataDir, PENDING_DIR, `${session}.json`);
+}
+/** Whether capture would keep a turn in `cwd` of `session` now. Counts nothing: handle does. */
+function wouldCapture(dataDir, where, env, home, now) {
+	const config = readConfig(dataDir);
+	if (!config.on || !signedIn(dataDir) || !host().attended(env)) return false;
+	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return false;
+	if (config.pausedSession !== void 0 && config.pausedSession === where.session) return false;
+	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return false;
+	return !denied(where.cwd, config, home);
+}
+/** Holds `text` as `session`'s latest reply in `turn`, replacing any before it. */
+function holdReply(dataDir, session, pending, now) {
+	const dir = join(dataDir, PENDING_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: 448
+	});
+	prune(dir, now);
+	const path = pathOf(dataDir, session);
+	const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+	const fd = openSync(temp, "wx", 384);
+	try {
+		writeSync(fd, JSON.stringify({
+			turn: pending.turn,
+			text: pending.text
+		}));
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
+	try {
+		renameSync(temp, path);
+	} catch (error) {
+		rmSync(temp, { force: true });
+		throw error;
+	}
+}
+/** Takes `session`'s held reply, which is removed whatever it holds. */
+function takeReply(dataDir, session) {
+	const path = pathOf(dataDir, session);
+	let text;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch {
+		return;
+	}
+	rmSync(path, { force: true });
+	let raw;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return;
+	}
+	if (typeof raw !== "object" || raw === null) return void 0;
+	const turn = promptIdOf(Reflect.get(raw, "turn"));
+	const reply = Reflect.get(raw, "text");
+	return turn !== void 0 && typeof reply === "string" ? {
+		turn,
+		text: reply
+	} : void 0;
+}
+/** Removes `session`'s held reply, if any. */
+function dropReply(dataDir, session) {
+	rmSync(pathOf(dataDir, session), { force: true });
+}
+/** Removes every held reply, as turning capture off does. */
+function dropAll(dataDir) {
+	rmSync(join(dataDir, PENDING_DIR), {
+		recursive: true,
+		force: true
+	});
+}
+/** Removes held replies and half-written files older than PENDING_MAX_AGE_MS. */
+function prune(dir, now) {
+	let names;
+	try {
+		names = readdirSync(dir);
+	} catch {
+		return;
+	}
+	for (const name of names) {
+		const path = join(dir, name);
+		try {
+			if (now - statSync(path).mtimeMs > 864e5) rmSync(path, { force: true });
+		} catch {}
+	}
+}
+
+export { wouldCapture as a, takeReply as i, dropReply as n, cursorDataDir as o, holdReply as r, withCursorData as s, dropAll as t };
+//# sourceMappingURL=pending.mjs.map

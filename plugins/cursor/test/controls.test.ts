@@ -1,0 +1,240 @@
+// The controls a person runs in a terminal (src/controls.ts, src/recall-command.ts): capture's,
+// from the core, under Cursor's name and folder, and recall's own, whose sign-in is kept apart.
+// Recall's sign-in runs against the core's stand-in for the MCP host, on 127.0.0.1.
+
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  CLAUDE_CODE,
+  GrantStore,
+  GrantUnreadableError,
+  host,
+  RECALL_SIGNED_IN_FILE,
+  SIGNED_IN_FILE,
+  takeLock,
+  useHost,
+} from "@metaphoriclabs/claude-code-plugin/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Backend, Kept } from "../../claude-code/src/token-store.ts";
+import { browser, type FakeServer, fakeServer } from "../../claude-code/test/fake-server.ts";
+import { commandOutput } from "../src/controls.ts";
+import { cursorDataDir } from "../src/data-dir.ts";
+import { CURSOR } from "../src/host.ts";
+import { holdReply, PENDING_DIR } from "../src/pending.ts";
+import { RECALL_CACHE_DIR, RECALL_LOCK, recallOn, setRecall } from "../src/recall.ts";
+import {
+  OFF_WAIT_MS,
+  RECALL_CLIENT_NAME,
+  type RecallCommandContext,
+  runRecallCommand,
+} from "../src/recall-command.ts";
+
+let root: string;
+let dataDir: string;
+let env: Record<string, string>;
+let server: FakeServer;
+
+const fileStore = (dir: string, slot: "capture" | "recall") =>
+  slot === "recall"
+    ? new GrantStore(dir, { system: undefined, slot: "recall" })
+    : new GrantStore(dir, { system: undefined });
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-controls-")));
+  env = { XDG_DATA_HOME: join(root, "data") };
+  dataDir = cursorDataDir(env, "linux", root) as string;
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  server = await fakeServer();
+});
+
+afterEach(async () => {
+  await server.close();
+  rmSync(root, { recursive: true, force: true });
+  useHost(CLAUDE_CODE);
+});
+
+const controls = (...argv: string[]) =>
+  commandOutput(argv, env, { home: root, platform: "linux", storeOf: fileStore });
+
+describe("the controls", () => {
+  it("speak as Cursor's, and name Cursor's own command", async () => {
+    const help = await controls("help");
+    expect(host()).toBe(CURSOR);
+    expect(help).toContain(CURSOR.command);
+    expect(help).toContain(`${CURSOR.command} recall`);
+    for (const words of [["status"], ["on"], ["recall"], ["recall", "on"], ["nonsense"]]) {
+      expect(await controls(...words)).not.toMatch(/Claude|\/metaphor:capture/);
+    }
+  });
+
+  it("keep their state in Cursor's folder, never Claude Code's", async () => {
+    env.CLAUDE_PLUGIN_DATA = join(root, "claude-code");
+    await controls("off");
+    expect(existsSync(join(root, "claude-code"))).toBe(false);
+    expect(readdirSync(dataDir)).toContain("capture.json");
+  });
+
+  it("drop every reply held for its turn when capture is turned off", async () => {
+    holdReply(
+      dataDir,
+      "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e" as never,
+      { turn: "a" as never, text: "x" },
+      Date.now(),
+    );
+    expect(existsSync(join(dataDir, PENDING_DIR))).toBe(true);
+    await controls("off");
+    expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
+  });
+
+  it("print a fixed line, never an error's own words", async () => {
+    const broken = await commandOutput(["status"], env, {
+      home: root,
+      platform: "linux",
+      storeOf: () => {
+        throw new Error(`/Users/someone/secret-path`);
+      },
+    });
+    expect(broken).toBe(
+      `Metaphor failed. Run ${CURSOR.command} status to see where capture stands.`,
+    );
+  });
+});
+
+function recallContext(part: Partial<RecallCommandContext> = {}): RecallCommandContext {
+  return {
+    dataDir,
+    store: fileStore(dataDir, "recall"),
+    origin: server.origin,
+    open: browser(),
+    sleep: async () => undefined,
+    ...part,
+  };
+}
+
+const recall = (words: string[], part: Partial<RecallCommandContext> = {}) => {
+  useHost(CURSOR);
+  return runRecallCommand(words, recallContext(part));
+};
+
+describe("recall's controls", () => {
+  it("are off until allowed, and say what recall sends before anything is", async () => {
+    expect(await recall([])).toContain("Recall before each prompt is off.");
+    const said = await recall(["on"]);
+    expect(said).toContain("about 400 tokens");
+    expect(said).toContain("1.5 seconds");
+    expect(said).toContain("allow");
+    expect(recallOn(dataDir)).toBe(false);
+    expect(server.requests).toEqual([]);
+  });
+
+  it("signs in for memory alone, under recall's own name, and turns on", async () => {
+    const said = await recall(["allow"]);
+    expect(said).toContain("Recall is on.");
+    expect(server.authorizeUrls[0]?.searchParams.get("scope")).toBe("memory offline_access");
+    expect(recallOn(dataDir)).toBe(true);
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(true);
+    // Capture is not signed in by recall's sign-in.
+    expect(existsSync(join(dataDir, SIGNED_IN_FILE))).toBe(false);
+    expect(RECALL_CLIENT_NAME).toBe("Metaphor recall for Cursor");
+    // Allowing again needs no second sign-in.
+    await recall(["allow"]);
+    expect(server.authorizeUrls).toHaveLength(1);
+  });
+
+  it("stays off when the person keeps memory out of the sign-in, in recall's own words", async () => {
+    server.grantScope = "offline_access";
+    expect(await recall(["allow"])).toBe(
+      "The sign-in didn't allow access to your memory, so recall stays off.",
+    );
+    expect(recallOn(dataDir)).toBe(false);
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(false);
+  });
+
+  it("says the keychain is locked rather than signing in again", async () => {
+    const locked = {
+      read: async () => {
+        throw new GrantUnreadableError();
+      },
+    } as unknown as GrantStore;
+    expect(await recall(["allow"], { store: locked })).toContain("keychain is locked");
+    expect(server.authorizeUrls).toEqual([]);
+  });
+
+  it("turns off, revokes the sign-in and deletes it, and forgets the conversations' cache", async () => {
+    await recall(["allow"]);
+    mkdirSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true });
+    const said = await recall(["off"]);
+    expect(said).toBe("Recall is off, and this machine is signed out of recall.");
+    expect(server.revoked).toEqual([server.issued[0]?.refreshToken]);
+    expect(recallOn(dataDir)).toBe(false);
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(false);
+    expect(existsSync(join(dataDir, RECALL_CACHE_DIR))).toBe(false);
+  });
+
+  it("waits for a refresher before it revokes, and then still signs out", async () => {
+    await recall(["allow"]);
+    const held = takeLock(dataDir, Date.now(), RECALL_LOCK);
+    let clock = 0;
+    let waits = 0;
+    const said = await recall(["off"], {
+      now: () => clock,
+      sleep: async (ms) => {
+        waits += 1;
+        clock += ms;
+        if (clock >= 1000) held?.release();
+      },
+    });
+    expect(waits).toBe(4);
+    expect(said).toBe("Recall is off, and this machine is signed out of recall.");
+    expect(OFF_WAIT_MS).toBe(20_000);
+  });
+
+  it("revokes a grant left in the file once a keychain appears, as well as the keychain's", async () => {
+    // Signed in where no keychain answered, so the grant went to the file.
+    await recall(["allow"]);
+    let record: string | undefined;
+    const keychain: Backend = {
+      kind: "keychain",
+      read: async (): Promise<Kept> =>
+        record === undefined ? { status: "missing" } : { status: "kept", record },
+      write: async (next) => {
+        record = next;
+        return true;
+      },
+      remove: async () => {
+        record = undefined;
+      },
+    };
+    const withKeychain = new GrantStore(dataDir, { system: keychain, slot: "recall" });
+    // A keychain answers now: the file is ignored, and a second grant lives in the keychain.
+    const filed = await fileStore(dataDir, "recall").read(Date.now());
+    record = JSON.stringify({ ...filed, refreshToken: "second" });
+    const said = await recall(["off"], { store: withKeychain });
+    expect(said).toBe("Recall is off, and this machine is signed out of recall.");
+    expect(server.revoked.sort()).toEqual([server.issued[0]?.refreshToken, "second"].sort());
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(false);
+    expect(record).toBeUndefined();
+  });
+
+  it("says when the server couldn't confirm the sign-out", async () => {
+    await recall(["allow"]);
+    const down = (async () => new Response("", { status: 503 })) as typeof fetch;
+    const said = await recall(["off"], { fetch: down });
+    expect(said).toContain("couldn't confirm");
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(false);
+  });
+
+  it("leaves capture's sign-in alone, and capture's off leaves recall's", async () => {
+    await recall(["allow"]);
+    setRecall(dataDir, true);
+    await controls("off");
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(true);
+    expect(recallOn(dataDir)).toBe(true);
+  });
+
+  it("answers extra words with the usage", async () => {
+    expect(await recall(["off", "now"])).toContain("Usage:");
+    expect(await recall(["maybe"])).toContain("Usage:");
+  });
+});

@@ -1,0 +1,201 @@
+// The detached refresher (src/refresh.ts): it renews recall's grant once, under recall's own lock,
+// and keeps the new grant the moment it comes back, since the old refresh token is then spent. A
+// new grant nobody wants any more, because recall was turned off or signed in afresh meanwhile,
+// is ended on the server rather than kept or left live.
+
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Grant, GrantStore, takeLock } from "@metaphoriclabs/claude-code-plugin/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { markRefused, RECALL_LOCK, setRecall } from "../src/recall.ts";
+import { refreshRecall } from "../src/refresh.ts";
+import { j } from "./fixtures.ts";
+
+const NOW = 1_800_000_000_000;
+const ORIGIN = "https://mcp.example";
+
+let dataDir: string;
+let store: GrantStore;
+let asked: number;
+let revoked: string[];
+const SCOPE = "memory offline_access";
+const HOUR = 60 * 60 * 1000;
+
+beforeEach(async () => {
+  dataDir = realpathSync(mkdtempSync(join(tmpdir(), "cursor-refresh-")));
+  store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
+  await store.write(grant());
+  setRecall(dataDir, true);
+  asked = 0;
+  revoked = [];
+});
+
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+function grant(part: Partial<Grant> = {}): Grant {
+  return {
+    origin: ORIGIN,
+    clientId: "client-1",
+    tokenEndpoint: `${ORIGIN}/auth/oauth2/token`,
+    revocationEndpoint: `${ORIGIN}/auth/oauth2/revoke`,
+    refreshToken: j("mtph", "_rt_", "old"),
+    accessToken: j("mtph", "_at_", "old"),
+    accessExpiresAt: NOW + 60_000,
+    grantedAt: NOW - 60 * 60 * 1000,
+    ...part,
+  };
+}
+
+/**
+ * A token endpoint that answers every refresh with `scope`, or with `status`, after `meanwhile`
+ * runs; its revocation endpoint keeps each token it is sent.
+ */
+function tokens(scope: string, status = 200, meanwhile?: () => Promise<void>): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith("/revoke")) {
+      revoked.push(new URLSearchParams(String(init?.body)).get("token") ?? "");
+      return new Response("", { status: 200 });
+    }
+    asked += 1;
+    await meanwhile?.();
+    if (status !== 200) return Response.json({ error: "invalid_grant" }, { status });
+    return Response.json({
+      access_token: j("mtph", "_at_", "new"),
+      refresh_token: j("mtph", "_rt_", "new"),
+      token_type: "Bearer",
+      expires_in: 3600,
+      scope,
+    });
+  }) as typeof fetch;
+}
+
+const run = (fetchFn: typeof fetch, now = NOW) =>
+  refreshRecall({ dataDir, store, fetch: fetchFn, now: () => now });
+
+describe("the refresher", () => {
+  it("keeps the new grant at once", async () => {
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+    const kept = await store.read(NOW);
+    expect(kept?.refreshToken).toBe(j("mtph", "_rt_", "new"));
+    expect(kept?.accessToken).toBe(j("mtph", "_at_", "new"));
+  });
+
+  it("signs recall out where the grant lost its memory scope, or was refused", async () => {
+    expect(await run(tokens("capture offline_access"))).toBe("signed-out");
+    expect(await store.read(NOW)).toBeUndefined();
+    await store.write(grant());
+    expect(await run(tokens("", 400))).toBe("signed-out");
+    expect(await store.read(NOW)).toBeUndefined();
+  });
+
+  it("keeps the grant and tries later where the server is down", async () => {
+    expect(await run(tokens("", 503))).toBe("retry");
+    expect((await store.read(NOW))?.refreshToken).toBe(j("mtph", "_rt_", "old"));
+  });
+
+  it("ends at once while another refresher holds the lock, and asks nothing", async () => {
+    const held = takeLock(dataDir, NOW, RECALL_LOCK);
+    expect(await run(tokens(SCOPE))).toBe("busy");
+    held?.release();
+    expect(asked).toBe(0);
+  });
+
+  it("leaves a grant far from its end alone, and a missing one too", async () => {
+    await store.write(grant({ accessExpiresAt: NOW + HOUR }));
+    expect(await run(tokens(SCOPE))).toBe("fresh");
+    await store.remove();
+    expect(await run(tokens(SCOPE))).toBe("none");
+    expect(asked).toBe(0);
+  });
+
+  it("renews a grant far from its end whose token the server refused", async () => {
+    await store.write(grant({ accessExpiresAt: NOW + HOUR }));
+    markRefused(dataDir, grant().accessToken);
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+    expect(asked).toBe(1);
+  });
+
+  it("renews once when a second refresher starts for the grant the first renewed", async () => {
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+    expect(await run(tokens(SCOPE))).toBe("fresh");
+    await store.write(grant({ accessExpiresAt: NOW + HOUR }));
+    markRefused(dataDir, grant().accessToken);
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+    expect(await run(tokens(SCOPE))).toBe("fresh");
+    expect(asked).toBe(2);
+  });
+
+  it("asks nothing while recall is off", async () => {
+    setRecall(dataDir, false);
+    expect(await run(tokens(SCOPE))).toBe("off");
+    expect(asked).toBe(0);
+  });
+
+  it("ends the new grant, and keeps none, when recall is turned off while it refreshes", async () => {
+    const outcome = await run(tokens(SCOPE, 200, async () => setRecall(dataDir, false)));
+    expect(outcome).toBe("off");
+    expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
+    expect(await store.read(NOW)).toBeUndefined();
+  });
+
+  it("ends the new grant when recall is turned off as it is kept", async () => {
+    const racing = {
+      read: (now: number) => store.read(now),
+      remove: () => store.remove(),
+      write: async (next: Grant) => {
+        const kept = await store.write(next);
+        setRecall(dataDir, false);
+        return kept;
+      },
+    } as unknown as GrantStore;
+    const outcome = await refreshRecall({
+      dataDir,
+      store: racing,
+      fetch: tokens(SCOPE),
+      now: () => NOW,
+    });
+    expect(outcome).toBe("off");
+    expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
+    expect(await store.read(NOW)).toBeUndefined();
+  });
+
+  it("ends the new grant, and leaves the new sign-in, when one replaced the old meanwhile", async () => {
+    const signedIn = grant({ refreshToken: j("mtph", "_rt_", "signed-in") });
+    const outcome = await run(tokens(SCOPE, 200, async () => void (await store.write(signedIn))));
+    expect(outcome).toBe("replaced");
+    expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
+    expect((await store.read(NOW))?.refreshToken).toBe(signedIn.refreshToken);
+  });
+
+  it("ends the new grant when the keychain won't keep it, rather than leave it live", async () => {
+    const refusing = {
+      read: (now: number) => store.read(now),
+      remove: () => store.remove(),
+      write: async () => {
+        throw new Error("not kept");
+      },
+    } as unknown as GrantStore;
+    const outcome = await refreshRecall({
+      dataDir,
+      store: refusing,
+      fetch: tokens(SCOPE),
+      now: () => NOW,
+    });
+    expect(outcome).toBe("signed-out");
+    expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
+    expect(await store.read(NOW)).toBeUndefined();
+  });
+
+  it("releases its lock whatever happens", async () => {
+    const failing = (async () => {
+      throw new Error("offline");
+    }) as typeof fetch;
+    await run(failing);
+    const lock = takeLock(dataDir, NOW, RECALL_LOCK);
+    expect(lock).toBeDefined();
+    lock?.release();
+  });
+});

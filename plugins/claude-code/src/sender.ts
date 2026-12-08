@@ -266,13 +266,18 @@ function removeStale(path: string, seen: LockFile, id: string): boolean {
   }
 }
 
+/** A lock's name: one plain file name in the data directory, never a path. */
+const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
+
 /**
  * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
  * holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
- * process has exited, is taken over through removeStale.
+ * process has exited, is taken over through removeStale. `name` takes a lock of another name in
+ * the same way, such as one another agent's plugin refreshes its recall grant under.
  */
-export function takeLock(dataDir: string, now: number): Lock | undefined {
-  const path = join(dataDir, LOCK_FILE);
+export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE): Lock | undefined {
+  if (!LOCK_NAME.test(name)) throw new Error("A lock name is one plain file name.");
+  const path = join(dataDir, name);
   const id = randomBytes(16).toString("hex");
   const record = JSON.stringify({ id, pid: process.pid });
   const lock: Lock = {

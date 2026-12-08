@@ -6,7 +6,7 @@
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
 //   src/clean.ts 9ebd9e6da6de8bfcc67108c631a95468bcf678fc
-//   src/host.ts 4768c5004a1fbbafe4657342f2871cefab10d190
+//   src/host.ts 6a6da41d9360ea489d45bbc808534ea96838635e
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
@@ -972,6 +972,9 @@ const CLAUDE_CODE = {
 	agent: "claude-code",
 	oauthClientName: "Metaphor capture for Claude Code",
 	keychainAccount: "claude-code",
+	assistant: "Claude",
+	product: "Claude Code",
+	command: "/metaphor:capture",
 	attended
 };
 let current = CLAUDE_CODE;

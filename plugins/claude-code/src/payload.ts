@@ -85,6 +85,11 @@ function isPromptId(value: unknown): value is PromptId {
   return typeof value === "string" && ID.test(value);
 }
 
+/** `value` as a turn's ID, or undefined when it is not one. */
+export function promptIdOf(value: unknown): PromptId | undefined {
+  return isPromptId(value) ? value : undefined;
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= MAX_HOOK_TEXT ? value : undefined;
 }

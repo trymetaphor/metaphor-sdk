@@ -7,7 +7,7 @@ import { turnOff } from "./capture.ts";
 import { type DropResult, dropWaiting } from "./forget.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { deleteLedgers } from "./ledger.ts";
-import { revoke, type SignInOptions, signIn } from "./oauth.ts";
+import { REQUESTED_SCOPE, revoke, type SignInOptions, signIn } from "./oauth.ts";
 import { SERVER_OFF_FILE, STATE_FILE } from "./sender.ts";
 import {
   type Backend,
@@ -28,7 +28,10 @@ import {
  */
 export async function connectCapture(
   dataDir: string,
-  options: SignInOptions & { store?: GrantStore; warn?: (message: string) => void } = {},
+  options: Omit<SignInOptions, "scope" | "clientName"> & {
+    store?: GrantStore;
+    warn?: (message: string) => void;
+  } = {},
 ): Promise<Backend["kind"]> {
   const store =
     options.store ?? new GrantStore(dataDir, options.warn ? { warn: options.warn } : {});
@@ -41,7 +44,10 @@ export async function connectCapture(
     if (error instanceof GrantUnreadableError) throw new CaptureError("keychain-locked");
     throw error;
   }
-  const grant = await signIn(options);
+  // Capture's sign-in asks for capture, under capture's name, whatever a caller passed: a grant
+  // kept in capture's slot must be capture's (recall keeps its own, in token-store's recall slot).
+  const { scope: _scope, clientName: _clientName, ...asked }: SignInOptions = options;
+  const grant = await signIn({ ...asked, scope: REQUESTED_SCOPE });
   if (old !== undefined && old.refreshToken !== grant.refreshToken) await revoke(fetchFn, old);
   try {
     return await store.write(grant);

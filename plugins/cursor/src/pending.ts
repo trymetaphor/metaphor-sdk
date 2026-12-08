@@ -1,0 +1,145 @@
+// The reply Cursor last sent in a turn, held until the turn ends.
+//
+// Cursor's afterAgentResponse runs after each message the agent writes, and a turn that calls
+// tools writes several. Capture keeps only the turn's final reply, so each message replaces the
+// one before, and stop hands the last to capture once Cursor says the turn completed. An aborted
+// or failed turn drops it.
+//
+// The file is held only while capture would keep the turn: on, signed in, a person at the
+// session, not paused and not in a folder the lists deny. It is the person's own, 0600 in a 0700
+// folder, written whole or not at all, and a file left by a session that never stopped is removed
+// after a day.
+
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
+import { isAbsolute, join } from "node:path";
+import {
+  denied,
+  host,
+  type PromptId,
+  promptIdOf,
+  readConfig,
+  type SessionId,
+  signedIn,
+} from "@metaphoriclabs/claude-code-plugin/core";
+
+export const PENDING_DIR = "pending";
+
+/** How long a reply waits for its turn's stop before it is removed unread. */
+export const PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+export interface Pending {
+  readonly turn: PromptId;
+  readonly text: string;
+}
+
+/** Where a session's reply is held. Session IDs are a closed shape, so this stays in the folder. */
+function pathOf(dataDir: string, session: SessionId): string {
+  return join(dataDir, PENDING_DIR, `${session}.json`);
+}
+
+/** Whether capture would keep a turn in `cwd` of `session` now. Counts nothing: handle does. */
+export function wouldCapture(
+  dataDir: string,
+  where: { readonly session: SessionId; readonly cwd: string | undefined },
+  env: Env,
+  home: string,
+  now: number,
+): boolean {
+  const config = readConfig(dataDir);
+  if (!config.on || !signedIn(dataDir) || !host().attended(env)) return false;
+  if (config.pausedUntil !== undefined && now < config.pausedUntil) return false;
+  if (config.pausedSession !== undefined && config.pausedSession === where.session) return false;
+  if (where.cwd === undefined || !isAbsolute(where.cwd)) return false;
+  return !denied(where.cwd, config, home);
+}
+
+/** Holds `text` as `session`'s latest reply in `turn`, replacing any before it. */
+export function holdReply(
+  dataDir: string,
+  session: SessionId,
+  pending: Pending,
+  now: number,
+): void {
+  const dir = join(dataDir, PENDING_DIR);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  prune(dir, now);
+  const path = pathOf(dataDir, session);
+  const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  const fd = openSync(temp, "wx", 0o600);
+  try {
+    writeSync(fd, JSON.stringify({ turn: pending.turn, text: pending.text }));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Takes `session`'s held reply, which is removed whatever it holds. */
+export function takeReply(dataDir: string, session: SessionId): Pending | undefined {
+  const path = pathOf(dataDir, session);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  rmSync(path, { force: true });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const turn = promptIdOf(Reflect.get(raw, "turn"));
+  const reply = Reflect.get(raw, "text");
+  return turn !== undefined && typeof reply === "string" ? { turn, text: reply } : undefined;
+}
+
+/** Removes `session`'s held reply, if any. */
+export function dropReply(dataDir: string, session: SessionId): void {
+  rmSync(pathOf(dataDir, session), { force: true });
+}
+
+/** Removes every held reply, as turning capture off does. */
+export function dropAll(dataDir: string): void {
+  rmSync(join(dataDir, PENDING_DIR), { recursive: true, force: true });
+}
+
+/** Removes held replies and half-written files older than PENDING_MAX_AGE_MS. */
+function prune(dir: string, now: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const path = join(dir, name);
+    try {
+      if (now - statSync(path).mtimeMs > PENDING_MAX_AGE_MS) rmSync(path, { force: true });
+    } catch {
+      // Gone already, or not ours to read.
+    }
+  }
+}

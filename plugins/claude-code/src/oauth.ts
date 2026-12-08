@@ -28,6 +28,25 @@ export const PRODUCTION_ORIGIN = "https://mcp.metaphorlabs.io";
 export const CAPTURE_SCOPE = "capture";
 export const REQUESTED_SCOPE = `${CAPTURE_SCOPE} offline_access`;
 
+/**
+ * Recall's sign-in, for a plugin that recalls before a prompt: `memory` to call the MCP host's
+ * tools, offline_access for a refresh token. It is its own grant, never added to capture's, so
+ * turning either off leaves the other as the person set it (token-store.ts, Slot).
+ */
+export const RECALL_SCOPE = "memory";
+export const RECALL_REQUESTED_SCOPE = `${RECALL_SCOPE} offline_access`;
+
+/** The scope each sign-in must be granted. A request for anything else is refused. */
+const REQUIRED: Readonly<Record<string, string>> = {
+  [REQUESTED_SCOPE]: CAPTURE_SCOPE,
+  [RECALL_REQUESTED_SCOPE]: RECALL_SCOPE,
+};
+
+/** Whether a granted scope, absent meaning the one asked for (RFC 6749, 5.1), holds `required`. */
+function holds(granted: string | undefined, required: string): boolean {
+  return granted === undefined || granted.split(" ").includes(required);
+}
+
 /** Where the OAuth server's metadata is, under the MCP host (RFC 8414, issuer `<origin>/auth`). */
 const METADATA_PATH = "/.well-known/oauth-authorization-server/auth";
 /** The resource every token is issued for (packages/auth MCP_PATH). */
@@ -124,18 +143,20 @@ export async function register(
   fetchFn: Fetch,
   metadata: ServerMetadata,
   redirectUri: string,
+  scope: string = REQUESTED_SCOPE,
+  clientName: string = host().oauthClientName,
 ): Promise<string> {
   const answer = await request(fetchFn, metadata.registrationEndpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client_name: host().oauthClientName,
+      client_name: clientName,
       application_type: "native",
       redirect_uris: [redirectUri],
       token_endpoint_auth_method: "none",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      scope: REQUESTED_SCOPE,
+      scope,
     }),
   });
   const clientId = fieldOf(answer.json, "client_id");
@@ -155,6 +176,7 @@ export function authorizeUrl(
     state: string;
     challenge: string;
     resource: string;
+    scope?: string;
   },
 ): URL {
   const url = new URL(metadata.authorizationEndpoint);
@@ -162,7 +184,7 @@ export function authorizeUrl(
     response_type: "code",
     client_id: fields.clientId,
     redirect_uri: fields.redirectUri,
-    scope: REQUESTED_SCOPE,
+    scope: fields.scope ?? REQUESTED_SCOPE,
     state: fields.state,
     code_challenge: fields.challenge,
     code_challenge_method: "S256",
@@ -238,8 +260,17 @@ export async function exchange(
   fetchFn: Fetch,
   origin: URL,
   metadata: ServerMetadata,
-  fields: { clientId: string; code: string; verifier: string; redirectUri: string; now: number },
+  fields: {
+    clientId: string;
+    code: string;
+    verifier: string;
+    redirectUri: string;
+    now: number;
+    /** The scope the grant must hold: capture's unless named. */
+    required?: string;
+  },
 ): Promise<Grant> {
+  const required = fields.required ?? CAPTURE_SCOPE;
   const resource = new URL(RESOURCE_PATH, origin).href;
   const answer = await request(fetchFn, metadata.tokenEndpoint, {
     method: "POST",
@@ -258,9 +289,7 @@ export async function exchange(
     throw new CaptureError("exchange-invalid");
   }
   // The person may have narrowed the yes on the consent page.
-  if (tokens.scope !== undefined && !tokens.scope.split(" ").includes(CAPTURE_SCOPE)) {
-    throw new CaptureError("capture-not-granted");
-  }
+  if (!holds(tokens.scope, required)) throw new CaptureError(`${required}-not-granted`);
   return {
     origin: origin.origin,
     clientId: fields.clientId,
@@ -283,8 +312,14 @@ export type RefreshResult =
 /**
  * Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
  * replaces the old, which no longer works: the caller must keep the result before using it.
+ * A grant that comes back without `required`, capture's unless named, is signed out.
  */
-export async function refresh(fetchFn: Fetch, grant: Grant, now: number): Promise<RefreshResult> {
+export async function refresh(
+  fetchFn: Fetch,
+  grant: Grant,
+  now: number,
+  required: string = CAPTURE_SCOPE,
+): Promise<RefreshResult> {
   const endpoint = safeUrl(grant.tokenEndpoint);
   if (endpoint === undefined || endpoint.origin !== grant.origin) return { kind: "signed-out" };
   let answer: Awaited<ReturnType<typeof request>>;
@@ -305,9 +340,7 @@ export async function refresh(fetchFn: Fetch, grant: Grant, now: number): Promis
   if (answer.status !== 200) return { kind: "signed-out" };
   const tokens = tokensOf(answer.json);
   if (tokens === undefined) return { kind: "retry" };
-  if (tokens.scope !== undefined && !tokens.scope.split(" ").includes(CAPTURE_SCOPE)) {
-    return { kind: "signed-out" };
-  }
+  if (!holds(tokens.scope, required)) return { kind: "signed-out" };
   return {
     kind: "refreshed",
     grant: {
@@ -350,6 +383,10 @@ export interface SignInOptions {
   readonly now?: () => number;
   /** Stands in for the listener in tests. */
   readonly listen?: typeof listenLoopback;
+  /** REQUESTED_SCOPE for capture, the default, or RECALL_REQUESTED_SCOPE for recall. */
+  readonly scope?: string;
+  /** The name on the consent page. The host's capture name unless given. */
+  readonly clientName?: string;
 }
 
 /**
@@ -357,6 +394,9 @@ export interface SignInOptions {
  * CaptureError when they say no, the time runs out or the server refuses.
  */
 export async function signIn(options: SignInOptions = {}): Promise<Grant> {
+  const scope = options.scope ?? REQUESTED_SCOPE;
+  const required = Object.hasOwn(REQUIRED, scope) ? REQUIRED[scope] : undefined;
+  if (required === undefined) throw new CaptureError("bad-scope");
   const fetchFn = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const origin = originOf(options.origin ?? PRODUCTION_ORIGIN);
@@ -373,13 +413,20 @@ export async function signIn(options: SignInOptions = {}): Promise<Grant> {
       }),
   });
   try {
-    const clientId = await register(fetchFn, metadata, listener.redirectUri);
+    const clientId = await register(
+      fetchFn,
+      metadata,
+      listener.redirectUri,
+      scope,
+      options.clientName ?? host().oauthClientName,
+    );
     const url = authorizeUrl(metadata, {
       clientId,
       redirectUri: listener.redirectUri,
       state,
       challenge,
       resource: new URL(RESOURCE_PATH, origin).href,
+      scope,
     });
     options.onUrl?.(url.href);
     await (options.open ?? openBrowser)(url);
@@ -390,6 +437,7 @@ export async function signIn(options: SignInOptions = {}): Promise<Grant> {
       verifier,
       redirectUri: listener.redirectUri,
       now: now(),
+      required,
     });
   } finally {
     listener.close();

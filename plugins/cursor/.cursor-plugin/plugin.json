@@ -1,0 +1,12 @@
+{
+  "name": "metaphor",
+  "version": "0.0.0",
+  "description": "Long-term memory for Cursor, backed by Metaphor: the MCP server, rules for when to remember and recall, and opt-in recall and capture.",
+  "author": {
+    "name": "Metaphor AI Inc."
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/trymetaphor/metaphor-sdk",
+  "keywords": ["memory", "mcp", "recall", "context"],
+  "logo": "assets/logo.svg"
+}
