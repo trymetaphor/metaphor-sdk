@@ -181,13 +181,21 @@ const security = [{ apiKey: [] }];
 /**
  * What an API key may do. There is no scope that stands for all of them. `users:erase` names
  * the erase of an end user, whose route is not yet served: a key may carry it and reaches
- * nothing with it until then.
+ * nothing with it until then. `memories:forget-others` is the business owner's, on a key the
+ * console makes for them alone; no key can make a key that holds it, and it reaches nothing yet.
  */
 export const Scope = z
-  .enum(["memories:read", "memories:write", "memories:forget", "keys:manage", "users:erase"])
+  .enum([
+    "memories:read",
+    "memories:write",
+    "memories:forget",
+    "keys:manage",
+    "users:erase",
+    "memories:forget-others",
+  ])
   .openapi("Scope", {
     description:
-      "What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then.",
+      "What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then. `memories:forget-others` is for the business's owner, on a key the console makes for them alone: no key can make a key that holds it, and it reaches nothing yet.",
   });
 export type Scope = z.infer<typeof Scope>;
 
@@ -365,14 +373,15 @@ export const revokeApiKeyRoute = createRoute({
 // today keeps working when one is added.
 
 /**
- * What a key of contract v0 may do: today's scopes and three more. A route that needs one of
- * the three is not served yet; each joins `Scope` when the first route that needs it is.
+ * What a key of contract v0 may do: today's scopes and two more. A route that needs one of
+ * the two is not served yet; each joins `Scope` when the first route that needs it is.
  *
- * A key held to a user can never have `spaces:manage`, `groups:manage` or
- * `memories:forget-others`, and with `users:erase` it can erase only its own user.
+ * A key held to a user can never have `spaces:manage` or `groups:manage`, and with
+ * `users:erase` it can erase only its own user. `memories:forget-others` is held only by the
+ * business owner's own key, which the console makes, held to one project.
  */
 export const ScopeV0 = z
-  .enum([...Scope.options, "spaces:manage", "groups:manage", "memories:forget-others"])
+  .enum([...Scope.options, "spaces:manage", "groups:manage"])
   .openapi("ScopeV0");
 export type ScopeV0 = z.infer<typeof ScopeV0>;
 

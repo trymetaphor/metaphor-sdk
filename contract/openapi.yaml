@@ -138,9 +138,13 @@ components:
         - memories:forget
         - keys:manage
         - users:erase
+        - memories:forget-others
       description: "What an API key may do. There is no scope that stands for all of
         them. `users:erase` is for erasing an end user, a route not yet served:
-        a key may carry it, and reaches nothing with it until then."
+        a key may carry it, and reaches nothing with it until then.
+        `memories:forget-others` is for the business's owner, on a key the
+        console makes for them alone: no key can make a key that holds it, and
+        it reaches nothing yet."
     ApiKey:
       type: object
       properties:
@@ -245,7 +249,7 @@ components:
           items:
             $ref: "#/components/schemas/Scope"
           minItems: 1
-          maxItems: 5
+          maxItems: 6
         user_id:
           type:
             - string
