@@ -36,7 +36,8 @@ export const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(
  * - `retries`: sends that did not get through and were tried again.
  * - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
  *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
- *   guess.
+ *   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
+ *   the Claude Code plugin's hooks.
  */
 export const CAPTURE_COUNTS = [
   "skipped_headless",

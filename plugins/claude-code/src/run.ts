@@ -8,7 +8,7 @@
 
 import { homedir } from "node:os";
 import { dataDirOf, handle } from "./capture.ts";
-import { hookInputOf } from "./payload.ts";
+import { hookInputOf, otherAgentRan } from "./payload.ts";
 import { count } from "./spool.ts";
 
 /** The most stdin a hook reads. More is not a hook input this plugin captures from. */
@@ -39,7 +39,7 @@ export function run(
     } catch {
       return;
     }
-    const input = hookInputOf(raw);
+    const input = otherAgentRan(raw, env) ? { kind: "other-agent" as const } : hookInputOf(raw);
     if (input === undefined) return;
     handle(input, { env, home: homedir(), now: Date.now() });
   } catch {

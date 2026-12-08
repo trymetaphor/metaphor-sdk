@@ -1,10 +1,10 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts f0778bd1dc904c9fb327315c70a91b36e6b7c76b
+//   ../../contract/src/capture.ts ed7618502d6edbe06ed377985a4d2fcd757dfa82
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   src/capture.ts 7fbb6a781b994c18b2498737303cc491e41440b7
+//   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
 //   src/clean.ts 9ebd9e6da6de8bfcc67108c631a95468bcf678fc
 //   src/host.ts 4768c5004a1fbbafe4657342f2871cefab10d190
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -498,7 +498,8 @@ function turnKey(session, turn, role) {
 * - `retries`: sends that did not get through and were tried again.
 * - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
 *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
-*   guess.
+*   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
+*   the Claude Code plugin's hooks.
 */
 const CAPTURE_COUNTS = [
 	"skipped_headless",
@@ -1592,6 +1593,9 @@ function handle(input, context) {
 	switch (input.kind) {
 		case "subagent-reply":
 			count(dataDir, "skipped_subagent");
+			return;
+		case "other-agent":
+			count(dataDir, "skipped_unreadable");
 			return;
 		case "session-end":
 			startSend(dataDir);

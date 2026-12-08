@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
-//   src/run.ts 4434170e05ff3fcba2b1a0a3e849d25f09162d93
+//   src/run.ts ed4629ed047917d153e71363fc8f7e1f6bea0254
 
 import { T as count, n as handle, t as dataDirOf } from "./capture.mjs";
-import { t as hookInputOf } from "./payload.mjs";
+import { n as otherAgentRan, t as hookInputOf } from "./payload.mjs";
 import { homedir } from "node:os";
 
 // src/run.ts
@@ -32,7 +32,7 @@ function run(stdin, env) {
 		} catch {
 			return;
 		}
-		const input = hookInputOf(raw);
+		const input = otherAgentRan(raw, env) ? { kind: "other-agent" } : hookInputOf(raw);
 		if (input === void 0) return;
 		handle(input, {
 			env,

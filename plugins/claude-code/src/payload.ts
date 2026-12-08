@@ -21,6 +21,16 @@
 // - SessionEnd adds `reason`.
 //
 // `transcript_path` is never read: the docs call its format internal and changing.
+//
+// Other agents run Claude Code's hooks too. Grok Build loads Claude Code plugins by default, in
+// both its surfaces, and so does Cursor. Their turns are not Claude Code's, so this plugin never
+// captures them, whatever their payload looks like (otherAgentRan). Grok's docs, read on
+// 2026-12-08:
+//
+// - Terminal UI, https://docs.grok.com/build/features/hooks: stdin is camelCase
+//   (`hookEventName`, `sessionId`), and every hook process gets GROK_SESSION_ID.
+// - Agents Window, https://docs.grok.com/build/agents-window/hooks: Cursor's format, whose every
+//   event carries `cursor_version` and `conversation_id`.
 
 /** A Claude Code session ID. */
 export type SessionId = string & { readonly __brand: "SessionId" };
@@ -46,6 +56,7 @@ export type HookInput =
       readonly text: string;
     }
   | { readonly kind: "subagent-reply" }
+  | { readonly kind: "other-agent" }
   | { readonly kind: "session-end"; readonly session: SessionId };
 
 /**
@@ -76,6 +87,27 @@ function isPromptId(value: unknown): value is PromptId {
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= MAX_HOOK_TEXT ? value : undefined;
+}
+
+/** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
+const OTHER_AGENT_FIELDS = ["cursor_version", "conversation_id", "hookEventName"] as const;
+
+/**
+ * Whether another agent, not Claude Code, ran this hook. Checked before the payload is read, so
+ * a payload shaped like Claude Code's is still skipped.
+ *
+ * Grok's terminal UI gives every hook process GROK_SESSION_ID. The environment is inherited, so a
+ * Claude Code session started from a Grok shell or hook has it too, under a session of its own.
+ * So the variable marks Grok's hook only when it names the payload's own session.
+ */
+export function otherAgentRan(
+  raw: unknown,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  if (OTHER_AGENT_FIELDS.some((name) => Object.hasOwn(raw, name))) return true;
+  const grokSession = env.GROK_SESSION_ID ?? "";
+  return grokSession !== "" && field(raw, "session_id") === grokSession;
 }
 
 /** The hook input `raw` holds, or undefined when it is not one this plugin captures from. */

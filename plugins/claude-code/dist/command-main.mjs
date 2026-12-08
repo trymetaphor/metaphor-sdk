@@ -8,7 +8,7 @@
 
 import { C as takeKeys, D as dropKeys, O as spooled, S as recentKeys, b as forgotten, f as CONFIG_FILE, h as signedIn, k as writeAtomic, m as readConfig, o as retryAfterOf, r as turnOff, s as CaptureError, t as dataDirOf, u as request, v as countKeys, w as SPOOL_DIR, y as deleteLedgers } from "./capture.mjs";
 import { a as renew, c as GrantNotKeptError, d as PRODUCTION_ORIGIN, f as originOf, i as readState, l as GrantStore, m as signIn, n as STATE_FILE, p as revoke, r as readGrant, s as takeLock, t as SERVER_OFF_FILE, u as GrantUnreadableError } from "./sender.mjs";
-import { n as sessionIdOf } from "./payload.mjs";
+import { r as sessionIdOf } from "./payload.mjs";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 

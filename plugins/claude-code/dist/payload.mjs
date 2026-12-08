@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/payload.ts 68c53a3b528a75bdb2614f613703425569f700fe
+//   src/payload.ts 0d434ad47035ec7c985f76bfd4c096e062e616a0
 
 // src/payload.ts
 /**
@@ -26,6 +26,26 @@ function isPromptId(value) {
 }
 function text(value) {
 	return typeof value === "string" && value.length <= 1e6 ? value : void 0;
+}
+/** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
+const OTHER_AGENT_FIELDS = [
+	"cursor_version",
+	"conversation_id",
+	"hookEventName"
+];
+/**
+* Whether another agent, not Claude Code, ran this hook. Checked before the payload is read, so
+* a payload shaped like Claude Code's is still skipped.
+*
+* Grok's terminal UI gives every hook process GROK_SESSION_ID. The environment is inherited, so a
+* Claude Code session started from a Grok shell or hook has it too, under a session of its own.
+* So the variable marks Grok's hook only when it names the payload's own session.
+*/
+function otherAgentRan(raw, env) {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+	if (OTHER_AGENT_FIELDS.some((name) => Object.hasOwn(raw, name))) return true;
+	const grokSession = env.GROK_SESSION_ID ?? "";
+	return grokSession !== "" && field(raw, "session_id") === grokSession;
 }
 /** The hook input `raw` holds, or undefined when it is not one this plugin captures from. */
 function hookInputOf(raw) {
@@ -70,5 +90,5 @@ function hookInputOf(raw) {
 	}
 }
 
-export { sessionIdOf as n, hookInputOf as t };
+export { otherAgentRan as n, sessionIdOf as r, hookInputOf as t };
 //# sourceMappingURL=payload.mjs.map

@@ -4,6 +4,8 @@
 // - Stop: clean the final reply, spool it under the same turn, and start a send.
 // - SubagentStop: count the skip; a subagent's reply is never captured.
 // - SessionEnd: start a send.
+// - Any hook another agent ran (payload.ts, otherAgentRan): count it as unreadable. Its turn is
+//   not Claude Code's, so it is never spooled, and it starts no send.
 //
 // Capture off, or no one signed in, means nothing is written at all, not even a count, and any
 // spool left from when it was on is deleted. The session ledger (ledger.ts) stays, so the
@@ -54,6 +56,9 @@ export function handle(input: HookInput, context: Context): void {
   switch (input.kind) {
     case "subagent-reply":
       count(dataDir, "skipped_subagent");
+      return;
+    case "other-agent":
+      count(dataDir, "skipped_unreadable");
       return;
     case "session-end":
       startSend(dataDir);
