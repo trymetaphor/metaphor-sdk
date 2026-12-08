@@ -1,6 +1,8 @@
 # metaphor-sdk has no other .gitignore. In Metaphor's main repository, the root one also applies.
 node_modules/
 dist/
+# Except a plugin's: its hooks run it, and a marketplace install is a checkout with no build step.
+!plugins/*/dist/
 coverage/
 .venv/
 __pycache__/

@@ -36,16 +36,16 @@ Capture signs in on its own, with a grant that allows capture and nothing else. 
 
 ## Install
 
-The plugin is not listed in a marketplace yet. To try it, build it from a checkout of [metaphor-sdk](https://github.com/trymetaphor/metaphor-sdk) and load it from there:
+The plugin is not listed in a marketplace yet. To try it, load it from a checkout of [metaphor-sdk](https://github.com/trymetaphor/metaphor-sdk):
 
 ```sh
-pnpm install
-pnpm --filter @metaphoriclabs/claude-code-plugin build
 claude --plugin-dir plugins/claude-code
 ```
 
-Build before you load it: the hooks run the programs the build writes to `dist/`.
+It needs no build step: the programs its hooks run are committed in `dist/`.
 
 ## Develop
 
 `pnpm test` and `pnpm typecheck` run the checks. The tests use a fake server, so they need no account and send nothing.
+
+`dist/` is built from `src/` and committed, so a marketplace install can run it. It is not minified, each file has its source map, and each starts with a header listing its sources with their git blob ids, which `git hash-object <file>` prints. After changing a source, run `pnpm build` and commit `dist/`: CI rebuilds it and fails if a byte differs.

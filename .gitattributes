@@ -1,0 +1,4 @@
+# Check out text with LF line endings everywhere, whatever core.autocrlf says. A plugin's dist/
+# is committed and rebuilt in CI to the byte, and its header names each source's git blob id,
+# so its sources and its build must have the same bytes on every machine.
+* text=auto eol=lf
