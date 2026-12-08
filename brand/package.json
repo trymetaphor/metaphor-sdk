@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metaphoriclabs/metaphor-sdk.git",
+    "url": "git+https://github.com/trymetaphor/metaphor-sdk.git",
     "directory": "brand"
   },
   "type": "module",

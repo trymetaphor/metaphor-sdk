@@ -4,5 +4,5 @@
   "description": "Long-term memory for Claude Code, backed by Metaphor.",
   "author": { "name": "Metaphor AI Inc." },
   "license": "Apache-2.0",
-  "repository": "https://github.com/metaphoriclabs/metaphor-sdk"
+  "repository": "https://github.com/trymetaphor/metaphor-sdk"
 }

@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/metaphoriclabs/metaphor-sdk"
+Repository = "https://github.com/trymetaphor/metaphor-sdk"
 
 [dependency-groups]
 dev = ["pytest>=9"]

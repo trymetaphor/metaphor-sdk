@@ -36,7 +36,7 @@ Capture signs in on its own, with a grant that allows capture and nothing else. 
 
 ## Install
 
-The plugin is not listed in a marketplace yet. To try it, build it from a checkout of [metaphor-sdk](https://github.com/metaphoriclabs/metaphor-sdk) and load it from there:
+The plugin is not listed in a marketplace yet. To try it, build it from a checkout of [metaphor-sdk](https://github.com/trymetaphor/metaphor-sdk) and load it from there:
 
 ```sh
 pnpm install
