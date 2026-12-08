@@ -31,6 +31,7 @@ components:
         - rate-limited
         - open-forgets
         - inbox-full
+        - allowance-reached
         - internal
         - unavailable
       description: >-
@@ -90,6 +91,13 @@ components:
         - `inbox-full` (429): the space holds 1,000 memories, or 8 MiB, accepted
         and not yet written. Nothing was kept. Wait the seconds `Retry-After`
         gives.
+
+        - `allowance-reached` (429): the business has written what its plan
+        allows this month. Nothing was kept. A write on the business's own
+        provider key is refused at once. Any other write waits, kept, until the
+        plan or its spending cap is raised or the month ends, and is refused
+        only once the space holds 1,000 memories, or 8 MiB of them. Wait the
+        seconds `Retry-After` gives, or raise the plan.
 
         - `internal` (500): something went wrong. Try again.
 
@@ -972,11 +980,14 @@ paths:
         space cannot write in 24 hours is dropped, and reading it answers 404
         `not-saved`. A business that brings its own provider key and whose key
         fails has its writes wait, tried once an hour, for 7 days before they
-        are dropped. A space holds at most 1,000 memories, or 8 MiB, accepted
-        and not yet written; past that a write answers 429 `inbox-full` and
-        keeps nothing. The acting user is its author. An audience naming a group
-        that does not exist and one naming a group the user is not in are
-        refused the same. The body may be up to 524,288 bytes.
+        are dropped. A business that has written what its plan allows this month
+        has its writes wait until the plan is raised or the month ends, and a
+        write on its own provider key is refused with 429 `allowance-reached`. A
+        space holds at most 1,000 memories, or 8 MiB, accepted and not yet
+        written; past that a write answers 429 `inbox-full` and keeps nothing.
+        The acting user is its author. An audience naming a group that does not
+        exist and one naming a group the user is not in are refused the same.
+        The body may be up to 524,288 bytes.
       security: *a1
       parameters:
         - schema:
@@ -1064,8 +1075,12 @@ paths:
           description: "`rate-limited`: the API key sent more than 600 requests in a
             minute, the user's keys together more than 2000, or the tenant's
             keys together more than 6000. `inbox-full`: the space holds 1,000
-            memories, or 8 MiB, accepted and not yet written. Nothing was kept.
-            Either way, wait the seconds `Retry-After` gives."
+            memories, or 8 MiB, accepted and not yet written.
+            `allowance-reached`: the business has written what its plan allows
+            this month, and the write was on its own provider key, or the space
+            holds 1,000 memories, or 8 MiB waiting for the plan to be raised or
+            the month to end. Nothing was kept. Each time, wait the seconds
+            `Retry-After` gives."
           content:
             application/json:
               schema:

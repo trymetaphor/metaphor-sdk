@@ -34,6 +34,7 @@ const ERROR_CODES = [
   "rate-limited",
   "open-forgets",
   "inbox-full",
+  "allowance-reached",
   "internal",
   "unavailable",
 ] as const;
@@ -103,6 +104,7 @@ export const ERROR_STATUS = {
   "rate-limited": 429,
   "open-forgets": 429,
   "inbox-full": 429,
+  "allowance-reached": 429,
   internal: 500,
   unavailable: 503,
 } as const satisfies Record<(typeof ERROR_CODES)[number], number>;
@@ -129,6 +131,7 @@ export const ErrorCode = z.enum(ERROR_CODES).openapi("ErrorCode", {
     `- \`rate-limited\` (429): too many requests, or a space's ${FORGETS_PER_HOUR} forgets this hour. Wait the seconds \`Retry-After\` gives.`,
     `- \`open-forgets\` (429): the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when the earliest one's undo window ends, at most 30 days away. Undoing a forget frees a place at once.`,
     `- \`inbox-full\` (429): the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. Nothing was kept. Wait the seconds \`Retry-After\` gives.`,
+    `- \`allowance-reached\` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB of them. Wait the seconds \`Retry-After\` gives, or raise the plan.`,
     "- `internal` (500): something went wrong. Try again.",
     "- `unavailable` (503): the request could not be checked or served. Try again. When `Retry-After` is sent, nothing was done: send the request again after that many seconds.",
     "",
@@ -942,7 +945,7 @@ export const writeMemoryRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/memories",
   summary: "Write a memory",
-  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
+  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A business that has written what its plan allows this month has its writes wait until the plan is raised or the month ends, and a write on its own provider key is refused with 429 \`allowance-reached\`. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: actingUser,
@@ -962,7 +965,7 @@ export const writeMemoryRoute = createRoute({
     413: tooLarge(BODY_LIMITS.writeMemory),
     415: json,
     429: refused(
-      `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. Nothing was kept. Either way, wait the seconds \`Retry-After\` gives.`,
+      `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. \`allowance-reached\`: the business has written what its plan allows this month, and the write was on its own provider key, or the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB waiting for the plan to be raised or the month to end. Nothing was kept. Each time, wait the seconds \`Retry-After\` gives.`,
     ),
     503: refused(
       "The request could not be checked, or the tenant is not set up to take memories yet. Try again later.",

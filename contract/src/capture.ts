@@ -132,6 +132,7 @@ export const CAPTURE_DOUBLES = [
  * - `capture-off`: the token lacks the scope, or the person or the owner turned capture off.
  * - `rate-limited`: the address, the person or the business sent too many.
  * - `inbox-full`: the space is too far behind to take more now.
+ * - `allowance-reached`: the business has written what its plan allows this month.
  * - `too-large`: the body, a turn or the number of turns is past its limit.
  * - `invalid`: the body is not a capture (another type, not JSON, too slow to arrive), or the
  *   token is not one.
@@ -144,6 +145,7 @@ export const CAPTURE_OUTCOMES = [
   "capture-off",
   "rate-limited",
   "inbox-full",
+  "allowance-reached",
   "too-large",
   "invalid",
   "unavailable",
