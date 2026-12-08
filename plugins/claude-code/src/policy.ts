@@ -21,7 +21,7 @@
 // includes, insteadOf, pushurl and any spelling of the config are seen as git sees them. When
 // git fails or is slow, the turn is skipped.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { host } from "./host.ts";
@@ -190,16 +190,26 @@ export function normalizeRemote(url: string): string {
 /** How long one git command may take before the turn is skipped. */
 const GIT_TIMEOUT_MS = 1_500;
 
-/** Runs git in `root`, with the environment's GIT_* settings removed so they can't redirect it. */
-function git(root: string, args: readonly string[]): string {
+/** This process's environment with its GIT_* settings removed, so they can't redirect git. */
+function gitEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && !name.startsWith("GIT_")) env[name] = value;
   }
   env.GIT_TERMINAL_PROMPT = "0";
+  return env;
+}
+
+/** Each fetch and push URL after insteadOf. No output is a repo with no remotes. */
+const LISTED = ["remote", "-v"] as const;
+/** The URLs as written, which an entry may name instead. Exit 1 means there are none. */
+const WRITTEN = ["config", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"] as const;
+
+/** Runs git in `root`. */
+function git(root: string, args: readonly string[]): string {
   return execFileSync("git", ["-C", root, ...args], {
     encoding: "utf8",
-    env,
+    env: gitEnv(),
     stdio: ["ignore", "pipe", "ignore"],
     timeout: GIT_TIMEOUT_MS,
     maxBuffer: 1024 * 1024,
@@ -216,28 +226,94 @@ function exited(error: unknown, status: number): boolean {
  * rewrites them with insteadOf. Undefined when git fails or times out.
  */
 export function remotesOf(root: string): string[] | undefined {
-  const urls = new Set<string>();
   try {
-    // Each fetch and push URL after insteadOf. No output is a repo with no remotes.
-    for (const line of git(root, ["remote", "-v"]).split("\n")) {
-      const url = /^\S+\t(\S+)/.exec(line)?.[1];
-      if (url !== undefined) urls.add(normalizeRemote(url));
-    }
-    // The URLs as written, which an entry may name instead. Exit 1 means there are none.
+    const listed = git(root, LISTED);
     let written = "";
     try {
-      written = git(root, ["config", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"]);
+      written = git(root, WRITTEN);
     } catch (error) {
       if (!exited(error, 1)) throw error;
     }
-    for (const line of written.split("\n")) {
-      const url = /^\S+\s+(.+)$/.exec(line)?.[1];
-      if (url !== undefined) urls.add(normalizeRemote(url));
-    }
+    return remotesIn(listed, written);
   } catch {
     return undefined;
   }
+}
+
+/** The remotes in git's two answers, normalized. */
+function remotesIn(listed: string, written: string): string[] {
+  const urls = new Set<string>();
+  for (const line of listed.split("\n")) {
+    const url = /^\S+\t(\S+)/.exec(line)?.[1];
+    if (url !== undefined) urls.add(normalizeRemote(url));
+  }
+  for (const line of written.split("\n")) {
+    const url = /^\S+\s+(.+)$/.exec(line)?.[1];
+    if (url !== undefined) urls.add(normalizeRemote(url));
+  }
   return [...urls];
+}
+
+/**
+ * Runs git in `root` as a child the caller awaits, killed at GIT_TIMEOUT_MS or once `signal`
+ * ends. Answers git's exit status with its output; rejects when it was killed or couldn't start.
+ */
+function gitWithoutBlocking(
+  root: string,
+  args: readonly string[],
+  signal: AbortSignal,
+): Promise<{ readonly status: number; readonly out: string }> {
+  return new Promise((answer, fail) => {
+    execFile(
+      "git",
+      ["-C", root, ...args],
+      {
+        encoding: "utf8",
+        env: gitEnv(),
+        timeout: GIT_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+        maxBuffer: 1024 * 1024,
+        signal,
+      },
+      (error, out) => {
+        if (error === null) answer({ status: 0, out });
+        else if (typeof error.code === "number" && error.killed !== true) {
+          answer({ status: error.code, out: "" });
+        } else fail(error);
+      },
+    ).stdin?.end();
+  });
+}
+
+/**
+ * What remotesOf answers, read without blocking this process: for a host whose hooks run inside
+ * the agent's own process (Host.remotes). Undefined when git fails, times out or is cut off by
+ * `signal`, which kills it.
+ */
+export async function readRemotes(
+  root: string,
+  signal: AbortSignal,
+): Promise<string[] | undefined> {
+  if (signal.aborted) return undefined;
+  try {
+    const listed = await gitWithoutBlocking(root, LISTED, signal);
+    if (listed.status !== 0) return undefined;
+    const written = await gitWithoutBlocking(root, WRITTEN, signal);
+    if (written.status !== 0 && written.status !== 1) return undefined;
+    return remotesIn(listed.out, written.out);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The folder whose remotes decide a turn in `cwdPath`: the top of its repo, as denied() finds it. */
+export function remotesRootOf(cwdPath: string): string | undefined {
+  return repoRoot(real(cwdPath));
+}
+
+/** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
+export function remotesNeeded(config: CaptureConfig): boolean {
+  return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
 }
 
 /** Whether a list entry is a path rather than a remote. */
@@ -280,10 +356,10 @@ export function denied(
   }
   if (optedOut(cwd)) return true;
   let remotes: readonly string[] = [];
-  if ([...config.deny, ...config.allow].some((entry) => !isPathEntry(entry))) {
+  if (remotesNeeded(config)) {
     const root = repoRoot(cwd);
     if (root !== undefined) {
-      const found = remotesOf(root);
+      const found = (host().remotes ?? remotesOf)(root);
       // The remotes can't be checked, so the turn is denied.
       if (found === undefined) return true;
       remotes = found;

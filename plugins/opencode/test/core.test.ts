@@ -1,0 +1,328 @@
+// What the plugin does with OpenCode's values (src/core.ts): which sessions a person is at, which
+// reply ends a turn, what capture keeps, what recall adds, and what the session is told.
+
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  CLAUDE_CODE,
+  type Grant,
+  GrantStore,
+  SIGNED_IN_FILE,
+  spooled,
+  takeCounts,
+  useHost,
+} from "@metaphoriclabs/claude-code-plugin/core";
+import { setRecall } from "@metaphoriclabs/cursor-plugin/recall";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  attendedSession,
+  Core,
+  type CoreOptions,
+  type Entry,
+  envFor,
+  MAX_SESSIONS,
+  replyOf,
+  type Session,
+} from "../src/core.ts";
+import { ATTENDED_ENV, OPENCODE } from "../src/host.ts";
+import {
+  answered,
+  assistant,
+  j,
+  MESSAGE,
+  NOW,
+  ORIGIN,
+  PROMPT,
+  REPLY,
+  SESSION,
+  user,
+} from "./fixtures.ts";
+
+const HOUR = 60 * 60 * 1000;
+const LINE = "- Releases: the team ships on Thursdays (2026-11-02) [from m1]";
+
+let root: string;
+let dataDir: string;
+let folder: string;
+/** Work handed to the background, not yet run. */
+let work: (() => Promise<unknown>)[];
+let sent: string[];
+
+beforeEach(() => {
+  useHost(OPENCODE);
+  root = realpathSync(mkdtempSync(join(tmpdir(), "opencode-core-")));
+  dataDir = join(root, "data");
+  folder = join(root, "code", "example");
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  work = [];
+  sent = [];
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  useHost(CLAUDE_CODE);
+});
+
+const fileStore = (dir: string, slot: "capture" | "recall") =>
+  slot === "recall"
+    ? new GrantStore(dir, { system: undefined, slot: "recall" })
+    : new GrantStore(dir, { system: undefined });
+
+/** A server that answers every recall with `text`, and counts what it was sent. */
+function server(text: string): typeof fetch {
+  return (async (input: string | URL | Request) => {
+    sent.push(String(input));
+    return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } });
+  }) as typeof fetch;
+}
+
+function core(options: Partial<CoreOptions> = {}): Core {
+  return new Core({
+    dataDir,
+    home: root,
+    now: () => NOW,
+    origin: ORIGIN,
+    storeOf: fileStore,
+    fetch: server(LINE),
+    background: (task) => {
+      work.push(task);
+    },
+    ...options,
+  });
+}
+
+const session = (part: Partial<Session> = {}): Session => ({
+  id: SESSION,
+  directory: folder,
+  ...part,
+});
+
+function captureOn(): void {
+  writeFileSync(join(dataDir, "capture.json"), JSON.stringify({ on: true }));
+  writeFileSync(join(dataDir, SIGNED_IN_FILE), "");
+}
+
+function grant(): Grant {
+  return {
+    origin: ORIGIN,
+    clientId: "client-1",
+    tokenEndpoint: `${ORIGIN}/auth/oauth2/token`,
+    revocationEndpoint: `${ORIGIN}/auth/oauth2/revoke`,
+    refreshToken: j("mtph", "_rt_", "recall"),
+    accessToken: j("mtph", "_at_", "recall"),
+    accessExpiresAt: NOW + HOUR,
+    grantedAt: NOW - 1000,
+  };
+}
+
+async function recallOn(): Promise<void> {
+  await fileStore(dataDir, "recall").write(grant());
+  setRecall(dataDir, true);
+}
+
+describe("a session a person is at", () => {
+  it("is a session of their own", () => {
+    expect(attendedSession(session())).toBe(true);
+  });
+
+  it("is never a subagent's or an automation's run", () => {
+    expect(attendedSession(session({ parentID: "ses_parent" }))).toBe(false);
+    expect(attendedSession(session({ id: "ses_aut_0001" }))).toBe(false);
+  });
+
+  it("is what the core's environment says, and nothing else", () => {
+    expect(envFor(dataDir, true)).toEqual({ CLAUDE_PLUGIN_DATA: dataDir, [ATTENDED_ENV]: "1" });
+    expect(envFor(dataDir, false)).toEqual({ CLAUDE_PLUGIN_DATA: dataDir });
+  });
+});
+
+describe("a turn's reply", () => {
+  it("is the text of the last finished reply after the prompt", () => {
+    expect(replyOf([user(MESSAGE), assistant("Looking.", "tool-calls"), answered()], MESSAGE)).toBe(
+      REPLY,
+    );
+  });
+
+  it("leaves out tool calls and reasoning", () => {
+    const reply: Entry = {
+      id: "msg_reply",
+      type: "assistant",
+      finish: "stop",
+      content: [
+        { type: "reasoning", text: "Thinking it over." },
+        { type: "tool", text: "rm -rf build" },
+        { type: "text", text: REPLY },
+      ],
+    };
+    expect(replyOf([user(MESSAGE), reply], MESSAGE)).toBe(REPLY);
+  });
+
+  it("is nothing when the turn did not finish", () => {
+    expect(replyOf([user(MESSAGE), assistant(REPLY, "length")], MESSAGE)).toBeUndefined();
+    expect(replyOf([user(MESSAGE), assistant(REPLY, undefined)], MESSAGE)).toBeUndefined();
+    expect(replyOf([user(MESSAGE)], MESSAGE)).toBeUndefined();
+  });
+
+  it("is nothing once the person sent another prompt, or for a prompt it doesn't hold", () => {
+    expect(replyOf([user(MESSAGE), answered(), user("msg_next")], MESSAGE)).toBeUndefined();
+    expect(replyOf([user("msg_other"), answered()], MESSAGE)).toBeUndefined();
+  });
+
+  it("is nothing when it holds no text", () => {
+    expect(replyOf([user(MESSAGE), assistant("   ", "stop")], MESSAGE)).toBeUndefined();
+  });
+
+  it("reads past parts and entries in a shape it doesn't know, rather than throwing", () => {
+    const odd = (content: unknown): Entry =>
+      ({ id: "msg_odd", type: "assistant", finish: "stop", content }) as unknown as Entry;
+    expect(replyOf([user(MESSAGE), odd([null, { type: "text", text: REPLY }])], MESSAGE)).toBe(
+      REPLY,
+    );
+    expect(replyOf([user(MESSAGE), odd("not a list")], MESSAGE)).toBeUndefined();
+    expect(replyOf([user(MESSAGE), odd(null)], MESSAGE)).toBeUndefined();
+    expect(replyOf([null as unknown as Entry, user(MESSAGE), answered()], MESSAGE)).toBe(REPLY);
+  });
+});
+
+describe("capture", () => {
+  it("keeps the prompt, then the reply once the session is idle, and sends in the background", async () => {
+    captureOn();
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    expect(spooled(dataDir).map((turn) => [turn.role, turn.text])).toEqual([["user", PROMPT]]);
+    const turn = plugin.idleTurn(SESSION, []);
+    expect(turn).toBe(MESSAGE);
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir).map((entry) => [entry.role, entry.text])).toEqual([
+      ["user", PROMPT],
+      ["assistant", REPLY],
+    ]);
+    expect(work).toHaveLength(1);
+    expect(plugin.idleTurn(SESSION, [])).toBeUndefined();
+  });
+
+  it("keeps a turn once, however often it is handed over", async () => {
+    captureOn();
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir)).toHaveLength(2);
+  });
+
+  it("waits while background work runs, for the idle after it", async () => {
+    captureOn();
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    expect(plugin.idleTurn(SESSION, [{ kind: "shell", shellID: "sh_1" }])).toBeUndefined();
+    expect(plugin.idleTurn(SESSION, [])).toBe(MESSAGE);
+  });
+
+  it("keeps nothing of a subagent's session or an automation's run", async () => {
+    captureOn();
+    const plugin = core();
+    for (const part of [{ parentID: "ses_parent" }, { id: "ses_aut_0001" }]) {
+      const child = session(part);
+      await plugin.onPrompt({ session: child, messageID: MESSAGE, text: PROMPT });
+      expect(plugin.idleTurn(child.id, [])).toBeUndefined();
+      plugin.onReply({ session: child, turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    }
+    expect(spooled(dataDir)).toEqual([]);
+    expect(work).toEqual([]);
+    expect(Object.values(takeCounts(dataDir)).reduce((a, b) => a + (b ?? 0), 0)).toBeGreaterThan(0);
+  });
+
+  it("keeps nothing and sends nothing while capture is off", async () => {
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir)).toEqual([]);
+    expect(work).toEqual([]);
+  });
+
+  it("keeps no more than MAX_SESSIONS waiting turns", async () => {
+    captureOn();
+    const plugin = core();
+    for (let i = 0; i <= MAX_SESSIONS; i += 1) {
+      await plugin.onPrompt({
+        session: session({ id: `ses_${i}` }),
+        messageID: MESSAGE,
+        text: PROMPT,
+      });
+    }
+    expect(plugin.idleTurn("ses_0", [])).toBeUndefined();
+    expect(plugin.idleTurn(`ses_${MAX_SESSIONS}`, [])).toBe(MESSAGE);
+  });
+
+  it("does nothing, and never throws, without a data folder or with an ID it can't use", async () => {
+    captureOn();
+    const none = core({ dataDir: undefined });
+    expect(
+      await none.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT }),
+    ).toBeUndefined();
+    none.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    const plugin = core();
+    await plugin.onPrompt({ session: session({ id: "../x" }), messageID: MESSAGE, text: PROMPT });
+    plugin.onReply({ session: session(), turn: "../x", entries: [] });
+    expect(spooled(dataDir)).toEqual([]);
+  });
+});
+
+describe("recall", () => {
+  it("answers the recalled block as a new part of the prompt, after a blank line", async () => {
+    await recallOn();
+    const part = await core().onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    expect(part).toMatch(/^\n\n<metaphor-recalled-memory>\n/);
+    expect(part).toContain(LINE);
+    expect(part).toMatch(/<\/metaphor-recalled-memory>$/);
+    expect(sent).toEqual([`${ORIGIN}/mcp`]);
+  });
+
+  it("asks nothing while recall is off, or for a session no person is at", async () => {
+    expect(
+      await core().onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT }),
+    ).toBeUndefined();
+    await recallOn();
+    expect(
+      await core().onPrompt({
+        session: session({ parentID: "ses_parent" }),
+        messageID: MESSAGE,
+        text: PROMPT,
+      }),
+    ).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
+  it("refreshes a sign-in near its end in the background, never in the prompt's path", async () => {
+    await fileStore(dataDir, "recall").write({ ...grant(), accessExpiresAt: NOW + 60_000 });
+    setRecall(dataDir, true);
+    await core().onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    expect(work).toHaveLength(1);
+  });
+});
+
+describe("the session's instructions", () => {
+  it("say which of capture and recall run, once, and change when they do", async () => {
+    const plugin = core();
+    expect(plugin.instructionsFor(session())).toBeUndefined();
+    captureOn();
+    const put = plugin.instructionsFor(session());
+    expect(put && "put" in put && put.put).toContain("automatic capture is on");
+    expect(plugin.instructionsFor(session())).toBeUndefined();
+    await recallOn();
+    const both = plugin.instructionsFor(session());
+    expect(both && "put" in both && both.put).toContain("recall is on");
+    rmSync(join(dataDir, "capture.json"));
+    setRecall(dataDir, false);
+    expect(plugin.instructionsFor(session())).toEqual({ remove: true });
+  });
+
+  it("are never given to a session no person is at", () => {
+    captureOn();
+    expect(core().instructionsFor(session({ parentID: "ses_parent" }))).toBeUndefined();
+    expect(core().instructionsFor(session({ id: "ses_aut_0001" }))).toBeUndefined();
+  });
+});

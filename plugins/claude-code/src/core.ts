@@ -13,6 +13,7 @@ export { type Cleaned, clean } from "./clean.ts";
 export { argsOf, type CommandContext, runCommand, usageOf } from "./command.ts";
 export { CLAUDE_CODE, type Host, host, useHost } from "./host.ts";
 export { CaptureError, type Fetch, request, safeUrl } from "./http.ts";
+export { turnKey } from "./keys.ts";
 export {
   CAPTURE_SCOPE,
   PRODUCTION_ORIGIN,
@@ -39,11 +40,14 @@ export {
   denied,
   REPO_OPT_OUT,
   readConfig,
+  readRemotes,
+  remotesNeeded,
+  remotesRootOf,
   SIGNED_IN_FILE,
   signedIn,
 } from "./policy.ts";
 export { LOCK_FILE, type Lock, runSender, takeLock } from "./sender.ts";
-export { type Count, count, spooled, takeCounts } from "./spool.ts";
+export { type Count, count, SPOOL_DIR, spooled, takeCounts } from "./spool.ts";
 export {
   type Grant,
   GrantStore,

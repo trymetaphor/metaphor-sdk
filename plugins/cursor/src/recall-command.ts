@@ -19,8 +19,13 @@ import {
 } from "@metaphoriclabs/claude-code-plugin/core";
 import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
 
-/** The name recall's sign-in registers, which the consent page and the console show. */
+/** The name Cursor's recall sign-in registers, which the consent page and the console show. */
 export const RECALL_CLIENT_NAME = "Metaphor recall for Cursor";
+
+/** The name recall's sign-in registers for the host in use. */
+export function recallClientName(): string {
+  return `Metaphor recall for ${host().product}`;
+}
 
 /** How long `recall allow` waits for the browser. */
 export const RECALL_ALLOW_TIMEOUT_MS = 100_000;
@@ -122,7 +127,7 @@ async function allow(context: RecallCommandContext): Promise<string> {
       grant = await signIn({
         origin: origin.origin,
         scope: RECALL_REQUESTED_SCOPE,
-        clientName: RECALL_CLIENT_NAME,
+        clientName: recallClientName(),
         timeoutMs: RECALL_ALLOW_TIMEOUT_MS,
         ...(context.fetch ? { fetch: context.fetch } : {}),
         ...(context.now ? { now: context.now } : {}),

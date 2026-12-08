@@ -4,7 +4,7 @@
 //   src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts 5401c01906ff0e41c22e646dce784ed95aa85b43
-//   src/recall-command.ts 91dae89e86a4065b568d84a001d7a739d0879fd4
+//   src/recall-command.ts c387cf0f2c807d887e3d22a87d257cc67eccff6e
 
 import { D as host, O as useHost, S as CaptureError, a as usageOf, d as GrantStore, f as GrantUnreadableError, h as RECALL_REQUESTED_SCOPE, i as runCommand, m as PRODUCTION_ORIGIN, n as CURSOR, p as recallSignedIn, r as argsOf, u as takeLock, v as revoke, y as signIn } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
@@ -32,8 +32,10 @@ function wordsLast(argv) {
 }
 
 // src/recall-command.ts
-/** The name recall's sign-in registers, which the consent page and the console show. */
-const RECALL_CLIENT_NAME = "Metaphor recall for Cursor";
+/** The name recall's sign-in registers for the host in use. */
+function recallClientName() {
+	return `Metaphor recall for ${host().product}`;
+}
 /** How long `recall allow` waits for the browser. */
 const RECALL_ALLOW_TIMEOUT_MS = 1e5;
 /** How long `recall off` waits for a refresher that holds recall's lock. */
@@ -106,7 +108,7 @@ async function allow(context) {
 			grant = await signIn({
 				origin: origin.origin,
 				scope: RECALL_REQUESTED_SCOPE,
-				clientName: RECALL_CLIENT_NAME,
+				clientName: recallClientName(),
 				timeoutMs: RECALL_ALLOW_TIMEOUT_MS,
 				...context.fetch ? { fetch: context.fetch } : {},
 				...context.now ? { now: context.now } : {},

@@ -28,6 +28,12 @@ export interface Host {
   readonly command: string;
   /** Whether a person is at this run. Unknown is false: a turn is captured only when it holds. */
   readonly attended: (env: Readonly<Record<string, string | undefined>>) => boolean;
+  /**
+   * The remotes of the repo at `root`, normalized, or undefined when they aren't known, which
+   * denies the turn. Unset, git is run for them, synchronously: a host whose hooks run inside the
+   * agent's own process reads them ahead of time instead (readRemotes).
+   */
+  readonly remotes?: (root: string) => readonly string[] | undefined;
 }
 
 export const CLAUDE_CODE: Host = {

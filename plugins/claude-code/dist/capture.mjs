@@ -6,11 +6,11 @@
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
 //   src/clean.ts 9ebd9e6da6de8bfcc67108c631a95468bcf678fc
-//   src/host.ts 6a6da41d9360ea489d45bbc808534ea96838635e
+//   src/host.ts 0825e439a7dc60936088c8feabe4a7ec4967be16
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
-//   src/policy.ts bb0a76570ea3e9ec0cf88fcecb7c1e5284cee4e4
+//   src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
 //   src/send.ts b45b5ea4f240576ac8aad2ecd8ff2c63f00e222b
 //   src/spool.ts 0b84aa8c7f777b756aa935ffadfc5bf8a15464bd
 //   src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
@@ -18,7 +18,7 @@
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // ../../secrets/src/index.ts
@@ -1117,18 +1117,30 @@ function normalizeRemote(url) {
 }
 /** How long one git command may take before the turn is skipped. */
 const GIT_TIMEOUT_MS = 1500;
-/** Runs git in `root`, with the environment's GIT_* settings removed so they can't redirect it. */
-function git(root, args) {
+/** This process's environment with its GIT_* settings removed, so they can't redirect git. */
+function gitEnv() {
 	const env = {};
 	for (const [name, value] of Object.entries(process.env)) if (value !== void 0 && !name.startsWith("GIT_")) env[name] = value;
 	env.GIT_TERMINAL_PROMPT = "0";
+	return env;
+}
+/** Each fetch and push URL after insteadOf. No output is a repo with no remotes. */
+const LISTED = ["remote", "-v"];
+/** The URLs as written, which an entry may name instead. Exit 1 means there are none. */
+const WRITTEN = [
+	"config",
+	"--get-regexp",
+	"^remote\\..*\\.(url|pushurl)$"
+];
+/** Runs git in `root`. */
+function git(root, args) {
 	return execFileSync("git", [
 		"-C",
 		root,
 		...args
 	], {
 		encoding: "utf8",
-		env,
+		env: gitEnv(),
 		stdio: [
 			"ignore",
 			"pipe",
@@ -1147,30 +1159,35 @@ function exited(error, status) {
 * rewrites them with insteadOf. Undefined when git fails or times out.
 */
 function remotesOf(root) {
-	const urls = /* @__PURE__ */ new Set();
 	try {
-		for (const line of git(root, ["remote", "-v"]).split("\n")) {
-			const url = /^\S+\t(\S+)/.exec(line)?.[1];
-			if (url !== void 0) urls.add(normalizeRemote(url));
-		}
+		const listed = git(root, LISTED);
 		let written = "";
 		try {
-			written = git(root, [
-				"config",
-				"--get-regexp",
-				"^remote\\..*\\.(url|pushurl)$"
-			]);
+			written = git(root, WRITTEN);
 		} catch (error) {
 			if (!exited(error, 1)) throw error;
 		}
-		for (const line of written.split("\n")) {
-			const url = /^\S+\s+(.+)$/.exec(line)?.[1];
-			if (url !== void 0) urls.add(normalizeRemote(url));
-		}
+		return remotesIn(listed, written);
 	} catch {
 		return;
 	}
+}
+/** The remotes in git's two answers, normalized. */
+function remotesIn(listed, written) {
+	const urls = /* @__PURE__ */ new Set();
+	for (const line of listed.split("\n")) {
+		const url = /^\S+\t(\S+)/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
+	for (const line of written.split("\n")) {
+		const url = /^\S+\s+(.+)$/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
 	return [...urls];
+}
+/** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
+function remotesNeeded(config) {
+	return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
 }
 /** Whether a list entry is a path rather than a remote. */
 function isPathEntry(entry) {
@@ -1205,10 +1222,10 @@ function denied(cwdPath, config, homePath, platform = process.platform) {
 	]) if (within(cwd, join(home, secret), platform)) return true;
 	if (optedOut(cwd)) return true;
 	let remotes = [];
-	if ([...config.deny, ...config.allow].some((entry) => !isPathEntry(entry))) {
+	if (remotesNeeded(config)) {
 		const root = repoRoot(cwd);
 		if (root !== void 0) {
-			const found = remotesOf(root);
+			const found = (host().remotes ?? remotesOf)(root);
 			if (found === void 0) return true;
 			remotes = found;
 		}

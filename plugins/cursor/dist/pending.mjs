@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/data-dir.ts e9faa57c9e8a780ba70d1a48004b772f8d4f98f4
+//   src/data-dir.ts 47df0e92a3dbad2279066c8c68e1d794bded1731
 //   src/pending.ts 82fc4fbf228e725c9e8ab28c04e88482bcdef0fb
 
 import { D as host, E as signedIn, T as readConfig, s as promptIdOf, w as denied } from "./host.mjs";
@@ -15,17 +15,27 @@ import { randomBytes } from "node:crypto";
 function absolute(paths, path) {
 	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;
 }
-/** The plugin's data folder on this machine, or undefined when there is no safe place for it. */
-function cursorDataDir(env, platform = process.platform, home = homedir()) {
+/** A host's folder name: plain lowercase letters, digits and dashes, never a path. */
+const FOLDER_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/**
+* The data folder for the plugin of the host `name`, such as "cursor" or "opencode", or undefined
+* when there is no safe place for it.
+*/
+function pluginDataDir(name, env, platform = process.platform, home = homedir()) {
+	if (!FOLDER_NAME.test(name)) throw new Error(`Not a plugin folder name: ${JSON.stringify(name)}`);
 	if (platform === "win32") {
 		const local = absolute(win32, env.LOCALAPPDATA);
-		return local === void 0 ? void 0 : win32.join(local, "Metaphor", "cursor");
+		return local === void 0 ? void 0 : win32.join(local, "Metaphor", name);
 	}
 	const root = absolute(posix, home);
 	if (root === void 0) return void 0;
-	if (platform === "darwin") return posix.join(root, "Library", "Application Support", "Metaphor", "cursor");
+	if (platform === "darwin") return posix.join(root, "Library", "Application Support", "Metaphor", name);
 	const data = absolute(posix, env.XDG_DATA_HOME) ?? posix.join(root, ".local", "share");
-	return posix.join(data, "metaphor", "cursor");
+	return posix.join(data, "metaphor", name);
+}
+/** The Cursor plugin's data folder on this machine, or undefined when there is no safe place for it. */
+function cursorDataDir(env, platform = process.platform, home = homedir()) {
+	return pluginDataDir("cursor", env, platform, home);
 }
 /** `env` with CLAUDE_PLUGIN_DATA set to Cursor's folder, whatever it held before. */
 function withCursorData(env, dataDir) {

@@ -27,6 +27,7 @@ import {
   OFF_WAIT_MS,
   RECALL_CLIENT_NAME,
   type RecallCommandContext,
+  recallClientName,
   runRecallCommand,
 } from "../src/recall-command.ts";
 
@@ -137,6 +138,7 @@ describe("recall's controls", () => {
     // Capture is not signed in by recall's sign-in.
     expect(existsSync(join(dataDir, SIGNED_IN_FILE))).toBe(false);
     expect(RECALL_CLIENT_NAME).toBe("Metaphor recall for Cursor");
+    expect(recallClientName()).toBe(RECALL_CLIENT_NAME);
     // Allowing again needs no second sign-in.
     await recall(["allow"]);
     expect(server.authorizeUrls).toHaveLength(1);
