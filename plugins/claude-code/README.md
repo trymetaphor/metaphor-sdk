@@ -5,6 +5,23 @@ This plugin connects Claude Code to Metaphor, so what you settle in one session 
 - **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`.
 - **Automatic capture**, which is off until you turn it on.
 
+## Install
+
+In Claude Code 2.1.275 or later, one command adds Metaphor's marketplace and installs the plugin:
+
+```text
+/plugin install metaphor --marketplace trymetaphor/metaphor-sdk
+```
+
+In an older version, add the marketplace first:
+
+```text
+/plugin marketplace add trymetaphor/metaphor-sdk
+/plugin install metaphor@metaphor
+```
+
+To try a checkout of [metaphor-sdk](https://github.com/trymetaphor/metaphor-sdk) instead, run `claude --plugin-dir plugins/claude-code`. It needs no build step: the programs its hooks run are committed in `dist/`.
+
 ## Sign in
 
 The plugin holds no key. Claude Code signs you in with OAuth the first time it reaches the server:
@@ -17,6 +34,14 @@ If you added Metaphor before with `claude mcp add`, remove that server so its to
 ```sh
 claude mcp remove --scope user metaphor
 ```
+
+## Examples
+
+Once you're signed in, ask in your own words. Claude calls Metaphor's tools when the answer could depend on something said before.
+
+- "Remember that we deploy the API on Tuesdays and never on Fridays."
+- "What did we decide about the retry limit for the billing webhooks?"
+- "Forget what you remembered about my old phone number."
 
 ## Automatic capture
 
@@ -34,18 +59,74 @@ Installing the plugin captures nothing. Only you can turn it on, with `/metaphor
 
 Capture signs in on its own, with a grant that allows capture and nothing else. Turning it off revokes that grant and leaves the MCP tools signed in.
 
-## Install
+## What it runs, sends and keeps
 
-The plugin is not listed in a marketplace yet. To try it, load it from a checkout of [metaphor-sdk](https://github.com/trymetaphor/metaphor-sdk):
+- **Hosts.** The plugin reaches one host, `mcp.metaphorlabs.io`. Claude Code calls the MCP server at `/mcp`. Capture signs in at `/auth`, sends turns to `/capture` and forgets them at `/capture/forget`. Sign-in opens Metaphor's page in your browser, and a one-off server on `127.0.0.1` takes the answer.
+- **Programs.** Each hook runs `node "${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs"`, and `/metaphor:capture` runs `dist/command-main.mjs`. With capture off, each hook reads one settings file and exits. With it on, the `Stop` and `SessionEnd` hooks start `dist/sender.mjs` in the background to send what waits.
+- **What capture sends.** For each turn: the message you typed or Claude's last reply, with secrets masked, and a key made from the session and prompt IDs so a resend is saved once. Each request also carries `claude-code`, the plugin's version, and counts of turns it skipped, by reason. No file paths, git remotes, tool calls or tool output are sent.
+- **What stays on your machine.** In Claude Code's data folder for the plugin: the on or off setting, turns waiting to be sent, and the sign-in grant, kept in the system keychain where there is one. `off` deletes the waiting turns and the grant.
+- **What Metaphor keeps.** What you or Claude remember, and turns capture saves, until you forget them or your business's retention period ends. The [privacy policy](https://metaphorlabs.io/privacy) has the rest.
 
-```sh
-claude --plugin-dir plugins/claude-code
-```
+## How it uses Claude Code
 
-It needs no build step: the programs its hooks run are committed in `dist/`.
+| Claude Code feature        | How the plugin uses it                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Remote MCP server (HTTP)   | `remember`, `recall` and `forget`, each with a title and marked read-only or destructive.                                    |
+| MCP OAuth                  | Claude Code signs you in on first use. The plugin holds no key.                                                              |
+| MCP server instructions    | The rules for when to remember and recall come from the server, once per session (about 345 tokens), not from a plugin file. |
+| `UserPromptSubmit` hook    | Keeps the prompt for capture. It prints nothing, so it adds no tokens to the prompt. Timeout 5 s.                            |
+| `Stop` hook, `async`       | Keeps Claude's last reply and starts the sender in the background, so a slow network never holds the session. Timeout 30 s.  |
+| `SubagentStop` hook, async | Counts a subagent's turn as skipped. Subagents are never captured.                                                           |
+| `SessionEnd` hook          | Starts sending what waits as the session closes, within 2 s.                                                                 |
+| Skill with `!` command     | `/metaphor:capture` runs the command locally and shows its answer. The model can't run it (`disable-model-invocation`).      |
+| `${CLAUDE_PLUGIN_DATA}`    | Holds the capture setting and the turns waiting, outside the plugin folder, so they survive an update.                       |
+
+What each prompt costs, measured on an Apple M4 Pro with Node 26, 30 runs each, Node's own start included (about 20 ms):
+
+| `UserPromptSubmit` hook | Median  | p90     | Tokens added |
+| ----------------------- | ------- | ------- | ------------ |
+| Capture off             | 28.2 ms | 29.1 ms | 0            |
+| Capture on              | 31.5 ms | 32.7 ms | 0            |
+
+**Not used, and why.** There is no `SessionStart` hook: the MCP server's instructions already give the rules, and adding them again would cost about 345 tokens twice. Recall before each prompt waits on a recall core the Cursor and OpenCode plugins will share; until then, Claude calls `recall` itself when it needs to.
+
+Read on 2026-12-08: [plugins reference](https://code.claude.com/docs/en/plugins-reference), [hooks](https://code.claude.com/docs/en/hooks), [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces), [discover plugins](https://code.claude.com/docs/en/discover-plugins), [submit a plugin](https://claude.com/docs/plugins/submit), [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist), [Software Directory Policy](https://support.claude.com/en/articles/13145358) and [Software Directory Terms](https://support.claude.com/en/articles/13145338).
+
+## Support
+
+Write to support@metaphoric.io. The [docs](https://docs.metaphorlabs.io) cover the API and the MCP server.
+
+## Listing checklist
+
+Anthropic's plugin directory, against the rules read on 2026-12-08. `claude plugin validate .` passes with no errors or warnings.
+
+| Rule                                                                                   | State                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Name is lowercase with hyphens, 64 characters or fewer, and no reserved word           | Met: `metaphor`                                          |
+| No symlinks, `.DS_Store`, submodules or LFS; under 512 files; text files under 256 KiB | Met                                                      |
+| No lockfile in the plugin folder                                                       | Met                                                      |
+| Hook and skill commands name their files from `${CLAUDE_PLUGIN_ROOT}`                  | Met                                                      |
+| Source readable, not minified                                                          | Met: `dist/` keeps its source maps and lists its sources |
+| README says everything the plugin runs, sends or fetches; LICENSE                      | Met: see above; Apache-2.0                               |
+| Remote MCP over HTTPS and OAuth, tools named and annotated (policy 5)                  | Met                                                      |
+| Icon: square PNG, 512 to 2048 px                                                       | Met: `assets/icon.png`, 512 px                           |
+| Privacy policy, terms and docs links (policy 3.A, 3.C)                                 | Met: in `plugin.json`                                    |
+| Network hosts declared                                                                 | Met: `mcp.metaphorlabs.io`                               |
+| Three example prompts (policy 3.E)                                                     | Met: see Examples                                        |
+| `version` raised with each release                                                     | Left to the operator: still `0.0.0`                      |
+| Support page URL (`supportUrl`, policy 3.B)                                            | Left to the operator: only an email so far               |
+| A way to report a security flaw (directory terms)                                      | Left to the operator: none published yet                 |
+| Test account with sample data (policy 3.D)                                             | Left to the operator                                     |
+| MCP server approved as a connector first (policy 3.F)                                  | Left to the operator                                     |
+| No collecting or storing conversation content (policy 1.E, 1.G)                        | Waiting on Anthropic's written answer                    |
+| Portal: acknowledgements, data-handling answers, account plan, public repo             | Left to the operator                                     |
+
+Hooks that run a Node program are held for a person to review, so expect a manual review rather than an automatic pass.
 
 ## Develop
 
 `pnpm test` and `pnpm typecheck` run the checks. The tests use a fake server, so they need no account and send nothing.
 
 `dist/` is built from `src/` and committed, so a marketplace install can run it. It is not minified, each file has its source map, and each starts with a header listing its sources with their git blob ids, which `git hash-object <file>` prints. After changing a source, run `pnpm build` and commit `dist/`: CI rebuilds it and fails if a byte differs.
+
+`claude plugin validate --strict` passes from Claude Code 2.1.281. Older versions report `displayName`, `icon`, the listing links and `network` as unrecognized keys, but still install and load the plugin: on 2026-12-08, Claude Code 2.1.80 installed it from this marketplace, enabled it and read its MCP server. Claude Code reads `network` from 2.1.328, and it allows or blocks no host.

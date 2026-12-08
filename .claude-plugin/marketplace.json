@@ -1,0 +1,14 @@
+{
+  "name": "metaphor",
+  "owner": { "name": "Metaphor AI Inc." },
+  "metadata": {
+    "description": "Metaphor's plugins for Claude Code: long-term memory on Metaphor's MCP server."
+  },
+  "plugins": [
+    {
+      "name": "metaphor",
+      "source": "./plugins/claude-code",
+      "description": "Long-term memory for Claude Code, backed by Metaphor."
+    }
+  ]
+}

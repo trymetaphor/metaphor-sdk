@@ -1,8 +1,16 @@
 {
   "name": "metaphor",
+  "displayName": "Metaphor",
   "version": "0.0.0",
   "description": "Long-term memory for Claude Code, backed by Metaphor.",
   "author": { "name": "Metaphor AI Inc." },
+  "homepage": "https://metaphorlabs.io",
+  "repository": "https://github.com/trymetaphor/metaphor-sdk",
   "license": "Apache-2.0",
-  "repository": "https://github.com/trymetaphor/metaphor-sdk"
+  "keywords": ["memory", "mcp", "recall", "context"],
+  "icon": "./assets/icon.png",
+  "documentationUrl": "https://docs.metaphorlabs.io",
+  "privacyPolicyUrl": "https://metaphorlabs.io/privacy",
+  "termsOfServiceUrl": "https://metaphorlabs.io/terms",
+  "network": { "hosts": ["mcp.metaphorlabs.io"] }
 }
