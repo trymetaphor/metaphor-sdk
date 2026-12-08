@@ -1,8 +1,14 @@
 # Metaphor for Grok
 
-This plugin connects Grok Build to Metaphor, so what you settle in one session can be recalled in the next, and by your other agents. It holds one thing: **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`.
+This plugin connects Grok Build to Metaphor, so what you settle in one session can be recalled in the next, and by your other agents. It holds:
 
-It has no skills, hooks, commands, scripts or local executables, and installs no dependencies.
+- **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`.
+- **The `metaphor-memory` skill**: when to recall, what to remember and when to forget.
+- **The `metaphor` rule**, always on in the Agents Window: what Metaphor is, and when to recall and remember.
+
+The skill and the rule are the rules Metaphor's MCP server sends, word for word. It has no hooks, commands, scripts or local executables, and installs no dependencies. Automatic capture in the Agents Window comes from the Metaphor plugin for Cursor; the terminal UI has none.
+
+It loads in both of Grok Build's surfaces. The terminal UI reads `.grok-plugin/plugin.json` and `.mcp.json`. The Agents Window reads `.cursor-plugin/plugin.json` and `mcp.json`. The two MCP files name the same server.
 
 ## Sign in
 
@@ -16,6 +22,25 @@ Grok Bot and grok.com take the same server as a custom connector, with no plugin
 
 - **Grok Bot**: in the desktop app, open **Connect apps**, choose **Add a custom connector**, pick **Remote HTTPS** and enter `https://mcp.metaphorlabs.io/mcp`. Leave **Client ID** empty: the server registers Grok itself.
 - **grok.com**: go to `grok.com/connectors`, click **New Connector**, choose **Custom** and enter the same URL.
+
+## Platform features
+
+What each Grok surface offers a plugin, and whether this one uses it. Read on 8 December 2026.
+
+| Feature                                                            | Used               | Why                                                                                                                                                                                                                          | Doc                                                                                                                                                              |
+| ------------------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote MCP server, OAuth with PKCE and dynamic client registration | Yes                | The tools, with no key in the plugin                                                                                                                                                                                         | [Agents Window MCP](https://docs.grok.com/build/agents-window/mcp), [terminal UI MCP](https://docs.grok.com/build/features/mcp-servers)                          |
+| Tool annotations                                                   | Yes                | `recall` is marked read-only, `remember` and `forget` are not, so a run mode can let recall through without asking                                                                                                           | [Agents Window MCP](https://docs.grok.com/build/agents-window/mcp)                                                                                               |
+| Skills                                                             | Yes                | `metaphor-memory` carries the rules on both surfaces. The terminal UI also offers it as `/metaphor-memory`                                                                                                                   | [Agents Window skills](https://docs.grok.com/build/agents-window/skills), [terminal UI skills](https://docs.grok.com/build/features/skills-plugins-marketplaces) |
+| Rules (`.mdc`)                                                     | Yes, Agents Window | Always on, so Grok recalls before it is asked to. The terminal UI doesn't load `.mdc` rules, so there the skill carries them                                                                                                 | [Rules](https://docs.grok.com/build/agents-window/rules), [AGENTS.md](https://docs.grok.com/build/features/project-rules)                                        |
+| MCP server instructions                                            | Sent               | The server sends the same rules. Neither surface's docs say whether Grok reads them, so the skill and the rule carry them too                                                                                                | [Agents Window MCP](https://docs.grok.com/build/agents-window/mcp)                                                                                               |
+| Hooks                                                              | None               | The Agents Window runs Cursor's hooks, byte for byte, so the Metaphor plugin for Cursor captures there. The terminal UI's hook input carries no prompt or reply text, so it has no capture. Neither has been run in Grok yet | [Agents Window hooks](https://docs.grok.com/build/agents-window/hooks), [terminal UI hooks](https://docs.grok.com/build/features/hooks)                          |
+| Commands                                                           | No                 | The skill already shows as a slash command where Grok offers one                                                                                                                                                             | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
+| Subagents                                                          | No                 | No part of memory works better in a separate agent                                                                                                                                                                           | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
+| Variables                                                          | No                 | Grok signs in with OAuth, so there is no key to configure                                                                                                                                                                    | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
+| Logo                                                               | Not yet            | The repository has no logo file to point at                                                                                                                                                                                  | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
+| MCP prompts, resources, elicitation and Apps                       | No                 | The Agents Window supports them, but the server offers none: three tools cover remember, recall and forget                                                                                                                   | [Agents Window MCP](https://docs.grok.com/build/agents-window/mcp)                                                                                               |
+| LSP servers                                                        | No                 | Memory has nothing to do with a language server                                                                                                                                                                              | [Terminal UI plugins](https://docs.grok.com/build/features/skills-plugins-marketplaces)                                                                          |
 
 ## Network and authentication
 
@@ -72,13 +97,13 @@ Then run `python3 scripts/generate-plugin-index.py`, `python3 scripts/validate-c
 | A `homepage` and a clear `description`                                      | Met                                                                                          |
 | Brand-scoped `keywords` and `domains`, not generic terms                    | Met: every keyword names Metaphor                                                            |
 | A `category` where it helps                                                 | Met: `productivity`. The operator may pick another from the catalog                          |
-| A `README.md` and a `.grok-plugin/plugin.json` manifest                     | Met                                                                                          |
+| A `README.md` and a `.grok-plugin/plugin.json` manifest                     | Met. There is a `.cursor-plugin/plugin.json` for the Agents Window too                       |
 | The plugin is licensed and the license is stated                            | Met: Apache-2.0                                                                              |
 | No `curl \| bash`, remote download and run, `eval` or `postinstall` scripts | Met: no scripts                                                                              |
 | No reading or sending of secrets, tokens, `.env` or environment variables   | Met: no local access. Grok holds the OAuth tokens                                            |
 | Least-privilege hooks and MCP scope                                         | Met: no hooks; three memory tools, no shell                                                  |
-| No obfuscated payloads, unsourced bundles or typosquatted dependencies      | Met: two JSON files, no dependencies                                                         |
-| No prompt injection in skills or descriptions                               | Met: no skills; plain descriptions                                                           |
+| No obfuscated payloads, unsourced bundles or typosquatted dependencies      | Met: JSON and Markdown only, no dependencies                                                 |
+| No prompt injection in skills or descriptions                               | Met: the skill and rule are the server's own rules, checked word for word by a test          |
 | Network endpoints and credentials declared in the README                    | Met: see Network and authentication                                                          |
 | The author has read the security expectations and complies                  | Left to the operator: tick it in the pull request                                            |
 | Sign-in works in Grok Build                                                 | Left to the operator: statically checked, not yet tried in Grok. Needs an invited account    |

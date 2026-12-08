@@ -1,0 +1,13 @@
+{
+  "name": "metaphor",
+  "version": "0.1.0",
+  "description": "Long-term memory for Grok, backed by Metaphor: remember, recall and forget across sessions and agents.",
+  "author": {
+    "name": "Metaphor AI Inc.",
+    "email": "support@metaphorlabs.io"
+  },
+  "homepage": "https://metaphorlabs.io",
+  "repository": "https://github.com/trymetaphor/metaphor-sdk",
+  "license": "Apache-2.0",
+  "keywords": ["metaphor", "metaphor memory", "metaphor mcp"]
+}
