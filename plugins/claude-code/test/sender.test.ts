@@ -44,7 +44,7 @@ import {
   SERVER_OFF_FILE,
   takeLock,
 } from "../src/sender.ts";
-import { SENT_COUNTS, spool, spooled, takeCounts } from "../src/spool.ts";
+import { pendingCounts, SENT_COUNTS, spool, spooled, takeCounts } from "../src/spool.ts";
 import { type Backend, GRANT_FILE, type Grant, GrantStore } from "../src/token-store.ts";
 import { PLUGIN_VERSION } from "../src/version.ts";
 import { browser, capture403, type FakeServer, fakeServer } from "./fake-server.ts";
@@ -362,7 +362,7 @@ describe("the sender", () => {
     expect(posts).toBeLessThan(10);
     expect(slept.every((ms) => ms >= BASE_BACKOFF_MS)).toBe(true);
     expect(spooled(dataDir)).toHaveLength(2);
-    expect(takeCounts(dataDir).retries).toBe(posts);
+    expect(pendingCounts(dataDir).retries).toBe(posts);
   });
 
   it("makes at most MAX_REQUESTS_PER_RUN requests in a run", async () => {

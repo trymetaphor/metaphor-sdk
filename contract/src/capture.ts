@@ -55,6 +55,29 @@ export type CaptureCount = (typeof CAPTURE_COUNTS)[number];
 /** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
 export const MAX_CAPTURE_COUNT = 100_000;
 
+/**
+ * The name under which a body's `counts` carries its anchor: the key of one turn in the same body,
+ * which the counts ride with. A plugin sends the same counts with the same anchor until a 200 for
+ * them reaches it, so a 200 lost on the way back sends them again. The server writes the counts
+ * only when the anchor turn is newly kept by this request (`accepted`): sent again, the anchor is
+ * `same`, and the counts are not written twice. Counts with no anchor, from a plugin before it,
+ * are written as they always were. An older server reads counts name by name and ignores it, so
+ * either side may deploy first.
+ */
+export const CAPTURE_ANCHOR = "anchor";
+
+/** A turn's key: a UUID in lowercase (apps/api/src/capture-source.ts TURN_KEY). */
+const ANCHOR_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The anchor a body's `counts` carries, if it holds one of a turn key's shape. */
+export function captureAnchorOf(value: unknown): string | undefined {
+  const anchor =
+    typeof value === "object" && value !== null && Object.hasOwn(value, CAPTURE_ANCHOR)
+      ? Reflect.get(value, CAPTURE_ANCHOR)
+      : undefined;
+  return typeof anchor === "string" && ANCHOR_KEY.test(anchor) ? anchor : undefined;
+}
+
 /** `value` if it is a client a capture may name, else `unknown`. */
 export function captureClientOf(value: unknown): CaptureClient | "unknown" {
   return CAPTURE_CLIENTS.find((client) => client === value) ?? "unknown";

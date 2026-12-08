@@ -19,13 +19,18 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type CaptureClient, MAX_CAPTURE_COUNT } from "@metaphoriclabs/contract/capture";
+import {
+  CAPTURE_ANCHOR,
+  type CaptureClient,
+  MAX_CAPTURE_COUNT,
+} from "@metaphoriclabs/contract/capture";
 import { MAX_TURN_TEXT } from "./clean.ts";
 import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";
 import { isTurnKey, type Role, type TurnKey } from "./keys.ts";
 import {
-  clearSentCounts,
+  answeredCounts,
+  type Count,
   count,
   deleteSpool,
   SENT_COUNTS,
@@ -44,7 +49,7 @@ export interface CaptureBody {
   readonly client: CaptureClient;
   readonly plugin_version: string;
   readonly turns: readonly { readonly key: TurnKey; readonly role: Role; readonly text: string }[];
-  readonly counts?: Partial<Record<(typeof SENT_COUNTS)[number], number>>;
+  readonly counts?: Partial<Record<(typeof SENT_COUNTS)[number], number>> & { anchor?: string };
 }
 
 export type TurnStatus = "accepted" | "same" | "conflict";
@@ -73,12 +78,20 @@ export interface Sender {
  */
 export function bodyOf(
   turns: readonly SpooledTurn[],
-  counts: Partial<Record<string, number>>,
+  counts: Partial<Record<Count, number>> & { readonly anchor?: string },
 ): CaptureBody {
-  const sent: Partial<Record<(typeof SENT_COUNTS)[number], number>> = {};
+  const sent: Partial<Record<(typeof SENT_COUNTS)[number], number>> & { anchor?: string } = {};
   for (const name of SENT_COUNTS) {
     const value = counts[name];
     if (value !== undefined && value > 0) sent[name] = Math.min(value, MAX_CAPTURE_COUNT);
+  }
+  // The anchor goes only with counts, and only when its turn is in this body (CAPTURE_ANCHOR).
+  if (
+    Object.keys(sent).length > 0 &&
+    counts.anchor !== undefined &&
+    turns.some((turn) => turn.key === counts.anchor)
+  ) {
+    sent[CAPTURE_ANCHOR] = counts.anchor;
   }
   return {
     client: host().client,
@@ -120,8 +133,13 @@ export async function flush(
   unspoolSent(dataDir, bad);
   const batch = nextBatch(all.filter(sendable));
   if (batch.length === 0) return "empty";
-  const counts = takeCounts(dataDir);
-  const answer = await sender.send(bodyOf(batch, counts));
+  const counts = takeCounts(
+    dataDir,
+    batch.map((turn) => turn.key),
+    all.filter(sendable).map((turn) => turn.key),
+  );
+  const body = bodyOf(batch, counts);
+  const answer = await sender.send(body);
   switch (answer.kind) {
     case "answered": {
       const sent = new Set(batch.map((turn) => turn.key));
@@ -141,7 +159,7 @@ export async function flush(
       for (const turn of answered) {
         if (turn.status === "conflict") count(dataDir, "send_conflicts");
       }
-      clearSentCounts(dataDir);
+      answeredCounts(dataDir, counts.anchor !== undefined);
       return answer.kind;
     }
     case "capture-off":
@@ -298,7 +316,7 @@ export function startSend(
     entry?: string;
   } = {},
 ): void {
-  const entry = options.entry ?? fileURLToPath(new URL(`./${SENDER_ENTRY}`, import.meta.url));
+  const entry = options.entry ?? fileURLToPath(new URL(`./${SENDER_ENTRY}`, import.meta.url).href);
   // Run from source, as in tests, there is no built sender to start.
   if (!existsSync(entry)) return;
   const from = options.env ?? process.env;

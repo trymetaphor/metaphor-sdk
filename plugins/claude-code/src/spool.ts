@@ -286,21 +286,184 @@ export function dropKeys(dataDir: string, keys: Iterable<TurnKey>): number {
   return dropped;
 }
 
-/**
- * Moves the counts so far aside for one send, and returns them with any left from sends that
- * were never answered. New counts go to a fresh counts.log meanwhile.
- */
-export function takeCounts(dataDir: string): Partial<Record<Count, number>> {
-  mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
-  const current = join(dataDir, COUNTS_FILE);
+/** The counts taken for a send that no 200 has answered yet, with the turn they ride with. */
+export const FROZEN_COUNTS_FILE = `counts.anchored${SENDING_SUFFIX}`;
+
+/** Counts taken for a send, and the key of the turn they ride with (CAPTURE_ANCHOR). */
+export type TakenCounts = Partial<Record<Count, number>> & { anchor?: TurnKey };
+
+interface Frozen {
+  readonly anchor?: TurnKey;
+  readonly counts: Partial<Record<Count, number>>;
+  /** The keys sent since the last answer: the server may have kept any of them already. */
+  readonly sent: readonly TurnKey[];
+}
+
+function readFrozen(path: string): Frozen | undefined {
+  let text: string;
   try {
-    renameSync(current, join(dataDir, `counts.${randomBytes(8).toString("hex")}${SENDING_SUFFIX}`));
+    // O_NOFOLLOW: a frozen file that is a symlink is read as none.
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      if (!fstatSync(fd).isFile()) return undefined;
+      text = readFileSync(fd, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const anchor = Reflect.get(value, "anchor");
+  const found = Reflect.get(value, "counts");
+  const sent = Reflect.get(value, "sent");
+  const counts: Partial<Record<Count, number>> = {};
+  if (typeof found === "object" && found !== null) {
+    for (const name of ALL_COUNTS) {
+      const number = Reflect.get(found, name);
+      if (Number.isSafeInteger(number) && number > 0) counts[name] = number;
+    }
+  }
+  return {
+    ...(isTurnKey(anchor) ? { anchor } : {}),
+    counts,
+    sent: Array.isArray(sent) ? sent.filter(isTurnKey) : [],
+  };
+}
+
+function writeFrozen(path: string, frozen: Frozen): void {
+  // A directory in its place, never made by the plugin, would fail every write and stop sending.
+  if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+    rmSync(path, { recursive: true, force: true });
+  }
+  writeAtomic(path, JSON.stringify(frozen));
+}
+
+/** Moves counts.log and any counts a plugin before anchors left into one sum, and returns it. */
+function takeLogged(dataDir: string): Partial<Record<Count, number>> {
+  try {
+    renameSync(
+      join(dataDir, COUNTS_FILE),
+      join(dataDir, `counts.${randomBytes(8).toString("hex")}${SENDING_SUFFIX}`),
+    );
   } catch {
     // No counts since the last send.
   }
   const counts: Partial<Record<Count, number>> = {};
   for (const name of readdirSync(dataDir)) {
-    if (!name.endsWith(SENDING_SUFFIX)) continue;
+    if (!name.endsWith(SENDING_SUFFIX) || name === FROZEN_COUNTS_FILE) continue;
+    const found = tally(readFileSync(join(dataDir, name), "utf8"));
+    for (const count of ALL_COUNTS) {
+      const value = found[count];
+      if (value !== undefined) counts[count] = (counts[count] ?? 0) + value;
+    }
+  }
+  return counts;
+}
+
+function removeLogged(dataDir: string): void {
+  for (const name of readdirSync(dataDir)) {
+    if (name.endsWith(SENDING_SUFFIX) && name !== FROZEN_COUNTS_FILE) {
+      rmSync(join(dataDir, name), { force: true });
+    }
+  }
+}
+
+/**
+ * The counts for the next send of the batch `keys`, and the batch turn they ride with.
+ *
+ * Counts sent with no answer are frozen: they go again as they were, with the same anchor, until
+ * a 200 for them comes, and new counts wait in counts.log meanwhile. The server writes counts only
+ * when it newly keeps their anchor, so counts whose 200 was lost are written once.
+ *
+ * Frozen counts never move to another turn, since the server may have written them already
+ * under their anchor. While the anchor is still spooled but not in this batch, the batch goes
+ * without counts. Once it has left the spool unanswered, as a forget-session or the spool's cap
+ * takes it, its counts are dropped: they may have been written, and must not be twice.
+ *
+ * New counts are anchored on the batch's last turn not sent since the last answer: the last,
+ * since a capture stopped partway keeps the turns before the refusal, and one not sent, since
+ * the server may have kept a sent one already. With none in the batch, the counts wait.
+ *
+ * `spooledKeys` is every turn still spooled; it defaults to `keys`. With no `keys`, it returns
+ * what would be sent, unanchored, as a reading for tests.
+ */
+export function takeCounts(dataDir: string): Partial<Record<Count, number>>;
+export function takeCounts(
+  dataDir: string,
+  keys: readonly TurnKey[],
+  spooledKeys?: readonly TurnKey[],
+): TakenCounts;
+export function takeCounts(
+  dataDir: string,
+  keys: readonly TurnKey[] = [],
+  spooledKeys: readonly TurnKey[] = keys,
+): TakenCounts {
+  mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
+  const path = join(dataDir, FROZEN_COUNTS_FILE);
+  const before = readFrozen(path) ?? { counts: {}, sent: [] };
+  const sent = [...new Set([...before.sent, ...keys])].slice(-MAX_SPOOL_TURNS);
+  if (keys.length === 0) {
+    return Object.keys(before.counts).length > 0 ? before.counts : takeLogged(dataDir);
+  }
+  if (before.anchor !== undefined) {
+    if (keys.includes(before.anchor)) {
+      writeFrozen(path, { ...before, sent });
+      return { ...before.counts, anchor: before.anchor };
+    }
+    if (spooledKeys.includes(before.anchor)) {
+      writeFrozen(path, { ...before, sent });
+      return {};
+    }
+  }
+  // Frozen counts with no anchor never went out, so they may take one now.
+  let counts = before.anchor === undefined ? before.counts : {};
+  const fresh = Object.keys(counts).length === 0;
+  // Only with nothing frozen are new counts taken, so frozen counts never grow.
+  if (fresh) counts = takeLogged(dataDir);
+  const anchor = keys.findLast((key) => !before.sent.includes(key));
+  const empty = Object.keys(counts).length === 0;
+  // Written before the logged files are removed: a crash between leaves both, and the next
+  // answer clears every one, so a count may be lost but is never sent twice.
+  writeFrozen(path, { ...(anchor && !empty ? { anchor } : {}), counts, sent });
+  if (fresh) removeLogged(dataDir);
+  return anchor === undefined || empty ? {} : { ...counts, anchor };
+}
+
+/**
+ * Applies a 200: the counts sent with it are the server's now. Counts that went without, whether
+ * waiting for a turn or for their anchor's, stay frozen with their anchor.
+ */
+export function answeredCounts(dataDir: string, countsSent: boolean): void {
+  const path = join(dataDir, FROZEN_COUNTS_FILE);
+  const frozen = readFrozen(path);
+  if (countsSent || frozen === undefined || Object.keys(frozen.counts).length === 0) {
+    clearSentCounts(dataDir);
+    return;
+  }
+  writeFrozen(path, { ...frozen, sent: [] });
+  removeLogged(dataDir);
+}
+
+/** Every count not yet answered, frozen or new, without taking any. */
+export function pendingCounts(dataDir: string): Partial<Record<Count, number>> {
+  const counts = { ...readFrozen(join(dataDir, FROZEN_COUNTS_FILE))?.counts };
+  let names: string[];
+  try {
+    names = readdirSync(dataDir);
+  } catch {
+    return counts;
+  }
+  for (const name of names) {
+    if (name !== COUNTS_FILE && !(name.endsWith(SENDING_SUFFIX) && name !== FROZEN_COUNTS_FILE)) {
+      continue;
+    }
     const found = tally(readFileSync(join(dataDir, name), "utf8"));
     for (const count of ALL_COUNTS) {
       const value = found[count];

@@ -14,12 +14,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type TurnKey, uuidV5 } from "../src/keys.ts";
 import {
+  answeredCounts,
   COUNTS_FILE,
+  clearSentCounts,
   count,
   deleteSpool,
+  FROZEN_COUNTS_FILE,
   MAX_SPOOL_AGE_MS,
   MAX_SPOOL_BYTES,
   MAX_SPOOL_TURNS,
+  pendingCounts,
+  SENDING_SUFFIX,
   SPOOL_DIR,
   type SpooledTurn,
   spool,
@@ -47,8 +52,10 @@ const turn = (n: number, text = `turn ${n}`, at = NOW + n): SpooledTurn => ({
   at,
 });
 
+const [K1, K2, K3] = [keyOf(1), keyOf(2), keyOf(3)];
+
 const spoolFiles = () => readdirSync(join(dataDir, SPOOL_DIR));
-const dropped = () => takeCounts(dataDir).spool_dropped ?? 0;
+const dropped = () => pendingCounts(dataDir).spool_dropped ?? 0;
 
 /** Writes `n` spooled turns straight to disk, each `modified` ms apart, oldest first. */
 function fill(n: number, size: number, start = NOW - n): void {
@@ -140,12 +147,80 @@ describe("the spool's caps", () => {
 });
 
 describe("counts", () => {
-  it("adds up across hooks and sends that were never answered", () => {
+  it("adds up across hooks, and sends unanswered counts again as they were", () => {
     count(dataDir, "skipped_paused");
     count(dataDir, "skipped_paused");
-    expect(takeCounts(dataDir)).toEqual({ skipped_paused: 2 });
+    expect(takeCounts(dataDir, [K1])).toEqual({ skipped_paused: 2, anchor: K1 });
     count(dataDir, "skipped_denied");
-    expect(takeCounts(dataDir)).toEqual({ skipped_paused: 2, skipped_denied: 1 });
+    // No answer yet: the same counts and anchor, and the new count waits.
+    expect(takeCounts(dataDir, [K1, K2])).toEqual({ skipped_paused: 2, anchor: K1 });
+    expect(pendingCounts(dataDir)).toEqual({ skipped_paused: 2, skipped_denied: 1 });
+    clearSentCounts(dataDir);
+    expect(takeCounts(dataDir, [K2])).toEqual({ skipped_denied: 1, anchor: K2 });
+  });
+
+  it("holds frozen counts while their anchor is spooled outside the batch", () => {
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1], [K1, K2, K3])).toEqual({ retries: 1, anchor: K1 });
+    count(dataDir, "skipped_paused");
+    expect(takeCounts(dataDir, [K2, K3], [K1, K2, K3])).toEqual({});
+    expect(takeCounts(dataDir, [K1], [K1])).toEqual({ retries: 1, anchor: K1 });
+  });
+
+  it("drops frozen counts once their anchor leaves the spool, never moving them", () => {
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+    count(dataDir, "skipped_paused");
+    // K1 may have been kept with its counts, so they never ride with another turn.
+    expect(takeCounts(dataDir, [K2, K3])).toEqual({ skipped_paused: 1, anchor: K3 });
+    expect(takeCounts(dataDir, [K2, K3])).toEqual({ skipped_paused: 1, anchor: K3 });
+  });
+
+  it("takes the place of a directory at the frozen path", () => {
+    mkdirSync(join(dataDir, FROZEN_COUNTS_FILE));
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+  });
+
+  it("sums the unanswered counts a plugin before anchors left, and sends them once", () => {
+    writeFileSync(join(dataDir, `counts.0123456789abcdef${SENDING_SUFFIX}`), "retries\nretries\n");
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 3, anchor: K1 });
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 3, anchor: K1 });
+    expect(readdirSync(dataDir).filter((name) => name.endsWith(SENDING_SUFFIX))).toEqual([
+      FROZEN_COUNTS_FILE,
+    ]);
+  });
+
+  it("anchors only on a turn not sent since the last answer, and keeps counts that wait", () => {
+    // Sent with no counts, and no answer: the server may have kept K1 and K2 already.
+    expect(takeCounts(dataDir, [K1, K2])).toEqual({});
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1, K2])).toEqual({});
+    expect(takeCounts(dataDir, [K1, K2, K3])).toEqual({ retries: 1, anchor: K3 });
+    // A 200 for a send that offered no counts keeps them for the next.
+    clearSentCounts(dataDir);
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+    count(dataDir, "skipped_paused");
+    // K1 is still spooled, so its counts wait for it; a 200 for K2 alone keeps them, anchored.
+    expect(takeCounts(dataDir, [K2], [K1, K2])).toEqual({});
+    answeredCounts(dataDir, false);
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+    answeredCounts(dataDir, true);
+    expect(takeCounts(dataDir, [K3])).toEqual({ skipped_paused: 1, anchor: K3 });
+  });
+
+  it("reads a frozen file that is not JSON, or a symlink, as no frozen counts", () => {
+    writeFileSync(join(dataDir, FROZEN_COUNTS_FILE), "not json");
+    count(dataDir, "retries");
+    expect(takeCounts(dataDir, [K1])).toEqual({ retries: 1, anchor: K1 });
+    clearSentCounts(dataDir);
+    const target = join(dataDir, "elsewhere.json");
+    writeFileSync(target, JSON.stringify({ anchor: K1, counts: { retries: 9 } }));
+    symlinkSync(target, join(dataDir, FROZEN_COUNTS_FILE));
+    expect(pendingCounts(dataDir)).toEqual({});
   });
 
   it("refuses a counts.log that is a symlink, and writes nothing through it", () => {

@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts ed7618502d6edbe06ed377985a4d2fcd757dfa82
+//   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
@@ -11,8 +11,8 @@
 //   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
 //   src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
-//   src/send.ts b45b5ea4f240576ac8aad2ecd8ff2c63f00e222b
-//   src/spool.ts 0b84aa8c7f777b756aa935ffadfc5bf8a15464bd
+//   src/send.ts 5648478f1554548e33829fbf7ae14b0a0a02798c
+//   src/spool.ts f0049a25d6432c2f9d88a15c5b8c81cbf2ec8678
 //   src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
 
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -515,6 +515,16 @@ const CAPTURE_COUNTS = [
 /** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
 const MAX_CAPTURE_COUNT = 1e5;
 /**
+* The name under which a body's `counts` carries its anchor: the key of one turn in the same body,
+* which the counts ride with. A plugin sends the same counts with the same anchor until a 200 for
+* them reaches it, so a 200 lost on the way back sends them again. The server writes the counts
+* only when the anchor turn is newly kept by this request (`accepted`): sent again, the anchor is
+* `same`, and the counts are not written twice. Counts with no anchor, from a plugin before it,
+* are written as they always were. An older server reads counts name by name and ignores it, so
+* either side may deploy first.
+*/
+const CAPTURE_ANCHOR = "anchor";
+/**
 * What each double holds, in order (double1 is the first). `count` is 1 on every point.
 * `turns` is how many the body held, once it was read as a capture; `accepted`, `same` and
 * `conflicts` what became of those answered before the request ended. `sourceTokens` estimates
@@ -751,22 +761,57 @@ function dropKeys(dataDir, keys) {
 	}
 	return dropped;
 }
-/**
-* Moves the counts so far aside for one send, and returns them with any left from sends that
-* were never answered. New counts go to a fresh counts.log meanwhile.
-*/
-function takeCounts(dataDir) {
-	mkdirSync(dataDir, {
-		recursive: true,
-		mode: DIR_MODE$1
-	});
-	const current = join(dataDir, COUNTS_FILE);
+/** The counts taken for a send that no 200 has answered yet, with the turn they ride with. */
+const FROZEN_COUNTS_FILE = `counts.anchored${SENDING_SUFFIX}`;
+function readFrozen(path) {
+	let text;
 	try {
-		renameSync(current, join(dataDir, `counts.${randomBytes(8).toString("hex")}${SENDING_SUFFIX}`));
+		const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+		try {
+			if (!fstatSync(fd).isFile()) return void 0;
+			text = readFileSync(fd, "utf8");
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return;
+	}
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return;
+	}
+	if (typeof value !== "object" || value === null) return void 0;
+	const anchor = Reflect.get(value, "anchor");
+	const found = Reflect.get(value, "counts");
+	const sent = Reflect.get(value, "sent");
+	const counts = {};
+	if (typeof found === "object" && found !== null) for (const name of ALL_COUNTS) {
+		const number = Reflect.get(found, name);
+		if (Number.isSafeInteger(number) && number > 0) counts[name] = number;
+	}
+	return {
+		...isTurnKey(anchor) ? { anchor } : {},
+		counts,
+		sent: Array.isArray(sent) ? sent.filter(isTurnKey) : []
+	};
+}
+function writeFrozen(path, frozen) {
+	if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) rmSync(path, {
+		recursive: true,
+		force: true
+	});
+	writeAtomic(path, JSON.stringify(frozen));
+}
+/** Moves counts.log and any counts a plugin before anchors left into one sum, and returns it. */
+function takeLogged(dataDir) {
+	try {
+		renameSync(join(dataDir, COUNTS_FILE), join(dataDir, `counts.${randomBytes(8).toString("hex")}${SENDING_SUFFIX}`));
 	} catch {}
 	const counts = {};
 	for (const name of readdirSync(dataDir)) {
-		if (!name.endsWith(".sending")) continue;
+		if (!name.endsWith(".sending") || name === "counts.anchored.sending") continue;
 		const found = tally(readFileSync(join(dataDir, name), "utf8"));
 		for (const count of ALL_COUNTS) {
 			const value = found[count];
@@ -774,6 +819,73 @@ function takeCounts(dataDir) {
 		}
 	}
 	return counts;
+}
+function removeLogged(dataDir) {
+	for (const name of readdirSync(dataDir)) if (name.endsWith(".sending") && name !== "counts.anchored.sending") rmSync(join(dataDir, name), { force: true });
+}
+function takeCounts(dataDir, keys = [], spooledKeys = keys) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE$1
+	});
+	const path = join(dataDir, FROZEN_COUNTS_FILE);
+	const before = readFrozen(path) ?? {
+		counts: {},
+		sent: []
+	};
+	const sent = [.../* @__PURE__ */ new Set([...before.sent, ...keys])].slice(-1e3);
+	if (keys.length === 0) return Object.keys(before.counts).length > 0 ? before.counts : takeLogged(dataDir);
+	if (before.anchor !== void 0) {
+		if (keys.includes(before.anchor)) {
+			writeFrozen(path, {
+				...before,
+				sent
+			});
+			return {
+				...before.counts,
+				anchor: before.anchor
+			};
+		}
+		if (spooledKeys.includes(before.anchor)) {
+			writeFrozen(path, {
+				...before,
+				sent
+			});
+			return {};
+		}
+	}
+	let counts = before.anchor === void 0 ? before.counts : {};
+	const fresh = Object.keys(counts).length === 0;
+	if (fresh) counts = takeLogged(dataDir);
+	const anchor = keys.findLast((key) => !before.sent.includes(key));
+	const empty = Object.keys(counts).length === 0;
+	writeFrozen(path, {
+		...anchor && !empty ? { anchor } : {},
+		counts,
+		sent
+	});
+	if (fresh) removeLogged(dataDir);
+	return anchor === void 0 || empty ? {} : {
+		...counts,
+		anchor
+	};
+}
+/**
+* Applies a 200: the counts sent with it are the server's now. Counts that went without, whether
+* waiting for a turn or for their anchor's, stay frozen with their anchor.
+*/
+function answeredCounts(dataDir, countsSent) {
+	const path = join(dataDir, FROZEN_COUNTS_FILE);
+	const frozen = readFrozen(path);
+	if (countsSent || frozen === void 0 || Object.keys(frozen.counts).length === 0) {
+		clearSentCounts(dataDir);
+		return;
+	}
+	writeFrozen(path, {
+		...frozen,
+		sent: []
+	});
+	removeLogged(dataDir);
 }
 /** Forgets the counts taken for sends, once the server has them. */
 function clearSentCounts(dataDir) {
@@ -1403,6 +1515,7 @@ function bodyOf(turns, counts) {
 		const value = counts[name];
 		if (value !== void 0 && value > 0) sent[name] = Math.min(value, MAX_CAPTURE_COUNT);
 	}
+	if (Object.keys(sent).length > 0 && counts.anchor !== void 0 && turns.some((turn) => turn.key === counts.anchor)) sent[CAPTURE_ANCHOR] = counts.anchor;
 	return {
 		client: host().client,
 		plugin_version: PLUGIN_VERSION,
@@ -1439,8 +1552,9 @@ async function flush(dataDir, sender) {
 	unspoolSent(dataDir, bad);
 	const batch = nextBatch(all.filter(sendable));
 	if (batch.length === 0) return "empty";
-	const counts = takeCounts(dataDir);
-	const answer = await sender.send(bodyOf(batch, counts));
+	const counts = takeCounts(dataDir, batch.map((turn) => turn.key), all.filter(sendable).map((turn) => turn.key));
+	const body = bodyOf(batch, counts);
+	const answer = await sender.send(body);
 	switch (answer.kind) {
 		case "answered": {
 			const sent = new Set(batch.map((turn) => turn.key));
@@ -1452,7 +1566,7 @@ async function flush(dataDir, sender) {
 			const keys = new Set(answered.map((turn) => turn.key));
 			unspoolSent(dataDir, batch.filter((turn) => keys.has(turn.key)));
 			for (const turn of answered) if (turn.status === "conflict") count(dataDir, "send_conflicts");
-			clearSentCounts(dataDir);
+			answeredCounts(dataDir, counts.anchor !== void 0);
 			return answer.kind;
 		}
 		case "capture-off":
@@ -1577,7 +1691,7 @@ const launchDetached = (entry, env) => {
 * request.
 */
 function startSend(dataDir, options = {}) {
-	const entry = options.entry ?? fileURLToPath(new URL(`./${"send-main.mjs"}`, import.meta.url));
+	const entry = options.entry ?? fileURLToPath(new URL(`./${"send-main.mjs"}`, import.meta.url).href);
 	if (!existsSync(entry)) return;
 	const from = options.env ?? process.env;
 	const env = {};

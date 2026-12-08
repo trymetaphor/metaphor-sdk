@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAPTURE_ANCHOR,
   CAPTURE_BLOBS,
   CAPTURE_CLIENTS,
   CAPTURE_COUNTS,
   CAPTURE_DOUBLES,
   CAPTURE_LAYOUT,
   CAPTURE_OUTCOMES,
+  captureAnchorOf,
   captureClientOf,
   captureCountOf,
   captureCountsOf,
@@ -15,6 +17,9 @@ import {
 } from "../src/capture.ts";
 
 describe("what a capture's body names, as telemetry reads it", () => {
+  // A turn key of the plugin's shape, made up for the test.
+  const key = "0a1b2c3d-4e5f-5a6b-8c7d-8e9f0a1b2c3d"; // gitleaks:allow
+
   it("takes each client on the list, and nothing else", () => {
     for (const client of CAPTURE_CLIENTS) expect(captureClientOf(client)).toBe(client);
     for (const other of ["Claude-Code", "claude-code ", "windsurf", "", 1, null, undefined, {}]) {
@@ -42,6 +47,28 @@ describe("what a capture's body names, as telemetry reads it", () => {
     ]) {
       expect(captureVersionOf(other)).toBe("unknown");
     }
+  });
+
+  it("takes an anchor of a turn key's shape, and reads anything else as none", () => {
+    expect(captureAnchorOf({ [CAPTURE_ANCHOR]: key, retries: 1 })).toBe(key);
+    for (const other of [
+      { anchor: key.toUpperCase() },
+      { anchor: ` ${key}` },
+      { anchor: "not-a-key" },
+      { anchor: 7 },
+      { anchor: [key] },
+      {},
+      Object.create({ anchor: key }),
+      key,
+      null,
+      undefined,
+    ]) {
+      expect(captureAnchorOf(other)).toBeUndefined();
+    }
+  });
+
+  it("reads the counts beside an anchor as it always did", () => {
+    expect(captureCountsOf({ retries: 2, anchor: key }).retries).toBe(2);
   });
 
   it("takes a count that is a whole number from 0 to the most, else 0", () => {

@@ -300,19 +300,25 @@ describe("sending", () => {
     expect(await flush(dataDir, sender)).toBe("empty");
   });
 
-  it("keeps the batch on a retry, counts it, and sends the counts once", async () => {
+  it("keeps the batch on a retry, sends the same counts again, and the retry with the next", async () => {
     turnOn();
     prompt("hello");
     hook(subagentStopPayload());
     const retry = recording(() => ({ kind: "retry" }));
     await flush(dataDir, retry.sender);
-    expect(retry.bodies[0]?.counts).toEqual({ skipped_subagent: 1 });
+    // The anchor is the batch's last turn, so the server writes these counts only once.
+    const frozen = { skipped_subagent: 1, anchor: retry.bodies[0]?.turns.at(-1)?.key };
+    expect(retry.bodies[0]?.counts).toEqual(frozen);
     const ok = recording(acceptAll);
     await flush(dataDir, ok.sender);
-    expect(ok.bodies[0]?.counts).toEqual({ skipped_subagent: 1, retries: 1 });
-    prompt("again", { prompt_id: "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" });
+    expect(ok.bodies[0]?.counts).toEqual(frozen);
+    const again = "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
+    prompt("again", { prompt_id: again });
     await flush(dataDir, ok.sender);
-    expect(ok.bodies[1]?.counts).toBeUndefined();
+    expect(ok.bodies[1]?.counts).toEqual({ retries: 1, anchor: ok.bodies[1]?.turns.at(-1)?.key });
+    prompt("once more", { prompt_id: "2a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" });
+    await flush(dataDir, ok.sender);
+    expect(ok.bodies[2]?.counts).toBeUndefined();
   });
 
   it("drops a batch the server refuses for good, and a conflict", async () => {
