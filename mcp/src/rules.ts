@@ -109,7 +109,7 @@ export const BOUND_RULE_LIST = BOUND_RULES.map((rule) => `- ${rule}`).join("\n")
  * "person", "project", and "team" for what everyone in the project should read. With shared
  * spaces, the person's space in the project is theirs alone: the project's export leaves it
  * out. A wrong "team" shows the person's words to every member, so when it isn't clear the rule
- * still picks "person". The operator's wording replaces this draft when it is given.
+ * still picks "person".
  */
 export const TEAM_ABOUT_RULE =
   'Say what each memory is about. A fact about me, my people or my preferences is about "person", and stays mine. A fact about the project that is for my own work, such as my notes on its code, is about "project", and stays mine. Something everyone in the project should know, such as a decision the team made together or how the team works, is about "team", and everyone in the project reads it. When it isn\'t clear, choose "person".';
