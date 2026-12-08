@@ -182,7 +182,7 @@ const security = [{ apiKey: [] }];
  * What an API key may do. There is no scope that stands for all of them. `users:erase` names
  * the erase of an end user, whose route is not yet served: a key may carry it and reaches
  * nothing with it until then. `memories:forget-others` is the business owner's, on a key the
- * console makes for them alone; no key can make a key that holds it, and it reaches nothing yet.
+ * console makes for them alone, held to one project; no key can make a key that holds it.
  */
 export const Scope = z
   .enum([
@@ -195,7 +195,7 @@ export const Scope = z
   ])
   .openapi("Scope", {
     description:
-      "What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then. `memories:forget-others` is for the business's owner, on a key the console makes for them alone: no key can make a key that holds it, and it reaches nothing yet.",
+      "What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then. `memories:forget-others` is for the business's owner, on a key the console makes for them alone, held to one project: no key can make a key that holds it. Such a key reaches only its project's shared space, `team`, where it lists and reads what every member wrote and forgets it by `memory_ids`.",
   });
 export type Scope = z.infer<typeof Scope>;
 
@@ -672,6 +672,10 @@ export const Memory = z
           "Null when the author is an end user other than the acting user: Metaphor keeps no other end user's ID as you send it, so it has none to show.",
       }),
       agent: z.string().nullable().openapi({ description: "The agent that wrote it, if any." }),
+      name: z.string().optional().openapi({
+        description:
+          "The author's name, given only to the business owner's `memories:forget-others` key in `team`: \"A former member\", with a null `user_id`, once the author's account is gone. Left out for a memory written before authors were kept.",
+      }),
     }),
     audience: z.array(z.string()).openapi({
       description:
@@ -987,7 +991,7 @@ export const listMemoriesRoute = createRoute({
   path: "/v1/spaces/{space_id}/memories",
   summary: "List memories",
   description:
-    "Needs `memories:read`. The memories in the space the acting user can see or wrote, newest first, optionally only one agent's. A memory a newer one replaced is left out.",
+    "Needs `memories:read`. The memories in the space the acting user can see or wrote, newest first, optionally only one agent's. A memory a newer one replaced is left out. The business owner's `memories:forget-others` key lists every member's memories in `team`, each with its author's name and no agent or recall time.",
   security,
   request: {
     headers: actingUser,
@@ -1094,7 +1098,7 @@ export const forgetRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/forget",
   summary: "Forget",
-  description: `Needs \`memories:forget\`, which reaches only what the acting user wrote. \`memories:forget-others\` reaches what others wrote too, by \`memory_ids\`, \`source\` or \`author\`, whether or not the acting user can see it; each such forget is recorded and shown to the author. \`what\` always reaches only the acting user's own writing. What a forget reaches leaves recall at once, with every memory made from it, and can be brought back until the undo window closes. It answers the same whether or not anything matched. A forget by \`memory_ids\` or \`source\` takes the memories named and what was made from them, and nothing else: the same number or fact in another memory stays until that memory is forgotten too, as does the reply to a forgotten message unless it is named too. A memory another forget has already taken is passed over: if that forget is undone, the memory comes back, and this one does not hold it. A space holds at most ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open at once, counting forgets that matched nothing: a forget past that answers 429 \`open-forgets\` and changes nothing, for at most 30 days, until the earliest open forget's undo window ends. \`frees_at\` gives that time. Undoing a forget frees a place at once. A space also makes at most ${FORGETS_PER_HOUR} forgets in a clock hour (UTC), counting forgets that matched nothing: past that a forget answers 429 \`rate-limited\`, changes nothing, and \`Retry-After\` gives the seconds until the hour ends. Undoing a forget gives back no place in the hour. A forget sent again under an \`Idempotency-Key\` already honoured is answered as before and is not counted. One whose forget was undone answers 409 \`forget-undone\` with that forget, and takes nothing. Reading or undoing a forget is never refused for it. The body may be up to ${BODY_LIMITS.forget.toLocaleString("en")} bytes.`,
+  description: `Needs \`memories:forget\`, which reaches only what the acting user wrote. \`memories:forget-others\` reaches what others wrote too, in \`team\` alone and by \`memory_ids\` alone, and needs an \`Idempotency-Key\`; each such forget is recorded in the business's audit log, and one that could not be recorded takes nothing and answers 503. \`what\` always reaches only the acting user's own writing. What a forget reaches leaves recall at once, with every memory made from it, and can be brought back until the undo window closes. It answers the same whether or not anything matched. A forget by \`memory_ids\` or \`source\` takes the memories named and what was made from them, and nothing else: the same number or fact in another memory stays until that memory is forgotten too, as does the reply to a forgotten message unless it is named too. A memory another forget has already taken is passed over: if that forget is undone, the memory comes back, and this one does not hold it. A space holds at most ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open at once, counting forgets that matched nothing: a forget past that answers 429 \`open-forgets\` and changes nothing, for at most 30 days, until the earliest open forget's undo window ends. \`frees_at\` gives that time. Undoing a forget frees a place at once. A space also makes at most ${FORGETS_PER_HOUR} forgets in a clock hour (UTC), counting forgets that matched nothing: past that a forget answers 429 \`rate-limited\`, changes nothing, and \`Retry-After\` gives the seconds until the hour ends. Undoing a forget gives back no place in the hour. A forget sent again under an \`Idempotency-Key\` already honoured is answered as before and is not counted. One whose forget was undone answers 409 \`forget-undone\` with that forget, and takes nothing. Reading or undoing a forget is never refused for it. The body may be up to ${BODY_LIMITS.forget.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: forgetHeaders,
@@ -1151,7 +1155,7 @@ export const undoForgetRoute = createRoute({
   path: "/v1/spaces/{space_id}/forgets/{forget_id}/undo",
   summary: "Undo a forget",
   description:
-    "Needs the scope the forget needed. Only the user who asked for a forget can undo it. Brings back what this forget took while its undo window is open, and nothing another forget took. A message held aside because it said a number a forget asked not to learn again is not brought back by this undo: the answer covers this forget alone. After that it changes nothing and answers where the forget stands.",
+    "Needs the scope the forget needed. Only the user who asked for a forget can undo it. Brings back what this forget took while its undo window is open, and nothing another forget took. A message held aside because it said a number a forget asked not to learn again is not brought back by this undo: the answer covers this forget alone. After that it changes nothing and answers where the forget stands, except a `memories:forget-others` forget in `team`, which is no longer found once undone.",
   security,
   request: { headers: actingUser, params: forgetParams },
   responses: {
