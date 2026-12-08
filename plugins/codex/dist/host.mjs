@@ -1,0 +1,3565 @@
+// Built from the source files below by tsdown. Don't edit it: change the sources and run
+// `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
+// Each source with its git blob id, which `git hash-object <file>` prints:
+//   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
+//   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
+//   ../claude-code/src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
+//   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
+//   ../claude-code/src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
+//   ../claude-code/src/clean.ts 9ebd9e6da6de8bfcc67108c631a95468bcf678fc
+//   ../claude-code/src/command.ts 5492f0812c194a7332fc15dd50a45523cc19a602
+//   ../claude-code/src/core.ts c25badd06f9493cedabe9146c8da42874e8ce7e1
+//   ../claude-code/src/forget.ts f54cb05fd24fd77764b9d16f9c9031ee7814667b
+//   ../claude-code/src/host.ts 0825e439a7dc60936088c8feabe4a7ec4967be16
+//   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
+//   ../claude-code/src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
+//   ../claude-code/src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
+//   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
+//   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
+//   ../claude-code/src/payload.ts 5329e143718417850c404ad8da2f80429866f901
+//   ../claude-code/src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
+//   ../claude-code/src/send.ts 5648478f1554548e33829fbf7ae14b0a0a02798c
+//   ../claude-code/src/sender.ts 3de03be07948aa3b4e2717c002fc005ba3216f5b
+//   ../claude-code/src/spool.ts f0049a25d6432c2f9d88a15c5b8c81cbf2ec8678
+//   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
+//   ../claude-code/src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
+//   src/host.ts 21c8e57e8234c0ff1f233a00cd98e23268c9cf1e
+
+import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createServer } from "node:http";
+
+// ../../secrets/src/index.ts
+/** What a credential is replaced with. */
+const SECRET_MARK = "[secret]";
+const KNOWN = /\b(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g;
+const GENERIC = /\b(?=[A-Za-z0-9_-]{24,}\b)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]+\b/g;
+const RUN = /[A-Za-z0-9_-]{24,}/g;
+const mixed = (run) => /\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run);
+/**
+* Replaces every credential the engine's rules match in `text` with SECRET_MARK. Known shapes
+* go first. This is what the engine runs on every event; its behaviour must not change here.
+*/
+function redact(text) {
+	return text.replace(KNOWN, SECRET_MARK).replace(RUN, (run) => mixed(run) ? run.replace(GENERIC, SECRET_MARK) : run);
+}
+const PEM = /-----BEGIN[ A-Z0-9]{0,40}PRIVATE KEY(?: BLOCK)?-----[^-]*(?:-(?!----(?:BEGIN|END))[^-]*)*(?:-----END[ A-Z0-9]{0,40}PRIVATE KEY(?: BLOCK)?-----)?/g;
+const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
+const URL_PASSWORD = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/?]+@/g;
+const AUTH_SCHEME = /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)([A-Za-z0-9._~+/=-]{16,})/gi;
+const ASSIGNMENT = /(?<![A-Za-z0-9_.-])(-{0,2})(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2([ \t]*)([=:])([ \t]*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;]+))/g;
+const SECRET_NAME = /(?:^|_)(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|CREDENTIALS?|AUTHORIZATION|DSN|(?:API|ACCESS|PRIVATE|AUTH|SIGNING|ENCRYPTION|MASTER|SECRET|CLIENT|ACCOUNT|SERVICE|APP|LICENSE)_?KEY)(?:_(?:BASE|VALUE))?$/;
+const REFERENCE = /^(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_]\w*(?::?[-=?+][^{}\n]*)?\}|\$\([^()\n]*\)|\$?\{\{(?:[^{}\n]*\}\})?|<[^<>\n]*>|%\(\w+\)s|%\w+%)$/;
+const NOT_SECRET = /^(?:(.)\1*|true|false|null|nil|none|undefined|yes|no|on|off|\d{1,9}|string|number|boolean|str|int|bytes|bool|float|any|unknown|object|[|>][-+0-9]{0,2})$/i;
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+const PATH = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
+const TOKEN_LIKE = /^[A-Za-z0-9+/=_.~-]{8,}$/;
+const CALL = /^[A-Za-z_$][\w$.]*\(/;
+const QUERY = /([?&#])([A-Za-z][A-Za-z0-9_.-]*)=([^&#\s"'`<>()[\]{}]+)/g;
+const QUERY_NAME = /^(?:KEY|SIG|CODE)$|(?:^|_)SIGNATURE$/;
+const DEFAULT = /\$\{([A-Za-z_]\w*)(:?[-=+])([^{}\n]+)\}/g;
+const BLOCK_SCALAR = /^([ \t]*)(?:-[ \t]+)?(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2[ \t]*:[ \t]*[|>][-+0-9]{0,2}[ \t]*\n((?:\1[ \t]+[^\n]*(?:\n|$))+)/gm;
+const PROVIDER = /(?<![A-Za-z0-9_-])(?:A(?:SIA|BIA|CCA)[0-9A-Z]{16}(?![A-Za-z0-9])|gh[ousr]_[A-Za-z0-9]{36,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}|xoxe\.xox[bp]-[A-Za-z0-9-]{10,}|xox[ce]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]{20,}|AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])|GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_-]{20,}|v1\.0-[a-f0-9]{24}-[a-f0-9]{146}|cf(?:ut|at|oat|ast|k)_[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,}|mtph_[A-Za-z0-9_-]{16,})/g;
+/** A name in upper snake case: apiKey, api-key and api.key all become API_KEY. */
+const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[.-]/g, "_").toUpperCase();
+const OPENER = {
+	")": "(",
+	"]": "[",
+	"}": "{"
+};
+/**
+* `value` without the commas and closing brackets after it, which are code around it. A
+* bracket the value opened itself, as in {abc123}, belongs to the value and stays.
+*/
+function trimClosers(value) {
+	const open = {
+		"(": 0,
+		"[": 0,
+		"{": 0
+	};
+	const shut = {
+		"(": 0,
+		"[": 0,
+		"{": 0
+	};
+	for (const char of value) {
+		if (char in open) open[char] = (open[char] ?? 0) + 1;
+		const opener = OPENER[char];
+		if (opener !== void 0) shut[opener] = (shut[opener] ?? 0) + 1;
+	}
+	let end = value.length;
+	while (end > 0) {
+		const char = value.charAt(end - 1);
+		const opener = OPENER[char];
+		if (opener === void 0 && char !== ",") break;
+		if (opener !== void 0) {
+			if ((shut[opener] ?? 0) <= (open[opener] ?? 0)) break;
+			shut[opener] = (shut[opener] ?? 0) - 1;
+		}
+		end--;
+	}
+	return [value.slice(0, end), value.slice(end)];
+}
+/** Whether `char` is a space or a tab. */
+const blank = (char) => char === " " || char === "	";
+/**
+* Whether the assignment at `offset` is configuration rather than code: it starts a line (in
+* .env, YAML or compose, also after `export ` or a YAML list's `- `), follows a `;`, `?` or `&`
+* (a connection string or a URL query), or is a --flag. Each call reads back only over the
+* blanks and the one word before the assignment, which no other assignment reads, so the scan
+* stays linear.
+*/
+function configuration(text, offset, dashes) {
+	if (dashes !== "") return true;
+	const previous = text.charAt(offset - 1);
+	if (previous === ";" || previous === "?" || previous === "&") return true;
+	let i = offset - 1;
+	while (i >= 0 && blank(text.charAt(i))) i--;
+	if (i < offset - 1 && text.charAt(i) === "-") i--;
+	else if (i < offset - 1 && i >= 5 && text.slice(i - 5, i + 1) === "export") i -= 6;
+	else return i < 0 || text.charAt(i) === "\n";
+	while (i >= 0 && blank(text.charAt(i))) i--;
+	return i < 0 || text.charAt(i) === "\n";
+}
+/**
+* Whether more follows `end` on its line, after a blank, so the value is the first word of a
+* phrase. A closing bracket, comma or comment after it ends the value instead, as in
+* { password: hunter2pass }.
+*/
+function phrase(text, end) {
+	let i = end;
+	while (i < text.length && blank(text.charAt(i))) i++;
+	const next = text.charAt(i);
+	return i > end && next !== "" && !"\r\n#,;)]}".includes(next);
+}
+/** Whether a value is left as written: empty, already masked, a reference or no secret. */
+const keep = (value) => value === "" || value === "[secret]" || REFERENCE.test(value) || NOT_SECRET.test(value);
+/** An identifier with no mix of letters and digits, which a generated secret would have. */
+const plainIdentifier = (value) => IDENTIFIER.test(value) && !(/\d/.test(value) && /[A-Za-z]/.test(value));
+/**
+* One ASSIGNMENT match, with its value masked if the name names a secret.
+*
+* The same `password=password` is a literal in a .env file and a variable in a Python call.
+* The two are told apart by where the assignment sits. In configuration (`configuration`), and
+* for NAME=value with an upper-case name, which is how environment variables are set, every
+* bare literal is masked: POSTGRES_PASSWORD: example hides "example". In code, a bare value
+* that is a plain identifier or an expression is left, and only a token is masked, so
+* f(password=password, token=DEFAULT_TOKEN) stays as written. A quoted value is a literal
+* anywhere and is masked, with one exception: words with spaces between them, in code or under
+* a camelCase key, are prose such as "forgotPassword": "Forgot your password?", which i18n
+* files and UI code hold far more often than passphrases. In configuration and under an
+* environment name, DB_PASSWORD="correct horse battery staple" is masked. The cost is a
+* password that looks like a plain identifier, assigned bare in code, such as
+* login(password=hunter), and a passphrase under a camelCase key in code, which pass.
+*/
+function assignment(match, dashes, quote, name, before, sep, after, double, single, bare, offset, text) {
+	if (!SECRET_NAME.test(snake(name))) return match;
+	const head = `${dashes}${quote}${name}${quote}${before}${sep}${after}`;
+	const config = sep === "=" && before === "" && after === "" && /[A-Z]/.test(name) && name === name.toUpperCase() || configuration(text, offset, dashes);
+	const quoted = double ?? single;
+	if (quoted !== void 0) {
+		const prose = /\s/.test(quoted) && (!config || /[a-z][A-Z]/.test(name));
+		if (keep(quoted) || prose) return match;
+		const mark = double !== void 0 ? "\"" : "'";
+		return `${head}${mark}${SECRET_MARK}${mark}`;
+	}
+	if (bare === void 0 || bare.startsWith("[secret]")) return match;
+	const [value, closers] = trimClosers(bare);
+	if (keep(value) || CALL.test(value) || PATH.test(value)) return match;
+	if (sep === ":" && phrase(text, offset + match.length)) return match;
+	if (config) {
+		if (closers !== "" && plainIdentifier(value)) return match;
+	} else if (!TOKEN_LIKE.test(value) || plainIdentifier(value)) return match;
+	return `${head}${SECRET_MARK}${closers}`;
+}
+/** One QUERY match, with its value masked if the parameter's name names a secret. */
+function query(match, lead, name, value) {
+	const upper = snake(name);
+	if (!SECRET_NAME.test(upper) && !QUERY_NAME.test(upper)) return match;
+	return REFERENCE.test(value) ? match : `${lead}${name}=${SECRET_MARK}`;
+}
+/** One DEFAULT match, with its literal masked if the variable names a secret. */
+function fallback(match, name, op, value) {
+	if (!SECRET_NAME.test(snake(name)) || value === "[secret]" || REFERENCE.test(value)) return match;
+	return `$\{${name}${op}${SECRET_MARK}}`;
+}
+/** One BLOCK_SCALAR match, with its body replaced by one mark if the key names a secret. */
+function blockScalar(match, _indent, _quote, name, body) {
+	if (!SECRET_NAME.test(snake(name))) return match;
+	const indent = /^[ \t]*/.exec(body)?.[0] ?? "";
+	const end = body.endsWith("\n") ? "\n" : "";
+	return `${match.slice(0, match.length - body.length)}${indent}${SECRET_MARK}${end}`;
+}
+/** The developer shapes alone, without the engine's rules. */
+function developerShapes(text) {
+	return text.replace(PEM, SECRET_MARK).replace(JWT, SECRET_MARK).replace(URL_PASSWORD, `$1${SECRET_MARK}@`).replace(QUERY, query).replace(DEFAULT, fallback).replace(BLOCK_SCALAR, blockScalar).replace(AUTH_SCHEME, (match, scheme, gap, credentials) => /\d/.test(credentials) && /[A-Za-z]/.test(credentials) ? `${scheme}${gap}${SECRET_MARK}` : match).replace(ASSIGNMENT, assignment).replace(PROVIDER, SECRET_MARK);
+}
+/**
+* Replaces every credential in `text` with SECRET_MARK, by the engine's rules and the
+* developer shapes. Run it on text that leaves a developer's machine. Running it twice gives
+* the same text as running it once.
+*/
+function redactDeveloper(text) {
+	return redact(developerShapes(text));
+}
+/**
+* Above this share of definite secrets a text is mostly secret: what is left is a frame
+* around credentials, such as a pasted .env file or key, with too little of the person's own
+* words to be worth keeping. The capture plugin drops such a turn rather than send it.
+* Dropping every turn with any match would lose too much ordinary code talk to false
+* positives, so a turn at or below this is sent masked.
+*/
+const MOSTLY_SECRET = .5;
+/**
+* A turn shorter than this is never mostly secret. In a short turn one key or one long name is
+* most of the text, so the share says little, and masking already hides the key.
+*/
+const MOSTLY_SECRET_MIN_LENGTH = 200;
+/**
+* The share of `text`'s characters that are definite secrets, from 0 to 1: what the developer
+* shapes and the engine's known prefixes match. The engine's generic rule is left out. It
+* matches any long run mixing digits and both cases, so a name such as
+* handleOAuth2CallbackForGitHubProvider would count.
+*/
+function maskedShare(text) {
+	if (text.length === 0) return 0;
+	const masked = developerShapes(text).replace(KNOWN, SECRET_MARK);
+	const marks = (value) => value.split(SECRET_MARK).length - 1;
+	const added = marks(masked) - marks(text);
+	const kept = masked.length - added * 8;
+	return Math.min(1, Math.max(0, (text.length - kept) / text.length));
+}
+/** Whether the capture plugin should drop `text` rather than send it masked. */
+function mostlySecret(text) {
+	return text.length >= 200 && maskedShare(text) > .5;
+}
+
+// ../claude-code/src/clean.ts
+/** The longest text the server keeps for one turn, in characters (code points). */
+const MAX_TURN_TEXT = 32e3;
+/** Blocks removed whole, with what they hold, from prompts and replies alike. */
+const INJECTED = /* @__PURE__ */ new Set([
+	"system-reminder",
+	"system_reminder",
+	"system-note",
+	"local-command-stdout",
+	"local-command-stderr",
+	"local-command-caveat",
+	"user-prompt-submit-hook",
+	"task-notification",
+	"bash-input",
+	"bash-stdout",
+	"bash-stderr",
+	"cross-session-message",
+	"teammate-message",
+	"agent-message",
+	"non-user-message",
+	"coordinator-task",
+	"channel",
+	"webhook-payload",
+	"skill-watcher-idle-wake",
+	"persisted-output",
+	"truncated-output",
+	"interrupted-output",
+	"repl-output",
+	"new-diagnostics",
+	"ide_selection",
+	"ide_opened_file",
+	"mcp-resource",
+	"mcp-server-note",
+	"guidance-loaded"
+]);
+/** Claude Code's wrapper around a slash command, read for the typed line and then removed. */
+const COMMAND_TAGS = /* @__PURE__ */ new Set([
+	"command-name",
+	"command-message",
+	"command-args"
+]);
+/** Tags a person types at the start of a prompt, such as pasted HTML or XML. */
+const TYPED_TAGS = /* @__PURE__ */ new Set([
+	"!--",
+	"!doctype",
+	"?xml",
+	"a",
+	"body",
+	"button",
+	"code",
+	"div",
+	"form",
+	"h1",
+	"h2",
+	"h3",
+	"head",
+	"html",
+	"img",
+	"input",
+	"li",
+	"p",
+	"pre",
+	"script",
+	"section",
+	"span",
+	"style",
+	"svg",
+	"table",
+	"template",
+	"ul"
+]);
+/** The longest tag name read; a longer run of name characters is not a tag. */
+const MAX_TAG_NAME = 64;
+/**
+* Reads tags at increasing positions of one text. The search for each tag's `>` is shared, so
+* reading every tag of a text is linear in its length.
+*/
+var TagReader = class {
+	text;
+	/** Where the last `>` search ended: -2 before the first, -1 when there is none left. */
+	gt = -2;
+	constructor(text) {
+		this.text = text;
+	}
+	/** The tag starting at `at`, which holds `<`, or undefined when none starts there. */
+	at(at) {
+		const text = this.text;
+		let i = at + 1;
+		const close = text[i] === "/";
+		if (close) i += 1;
+		const start = i;
+		while (i < text.length && i - start <= MAX_TAG_NAME && /[A-Za-z0-9_:.!?-]/.test(text[i] ?? "")) i += 1;
+		if (i === start || i - start > MAX_TAG_NAME || !/[A-Za-z!?]/.test(text[start] ?? "")) return;
+		const next = text[i];
+		if (next !== void 0 && next !== ">" && next !== "/" && !/\s/.test(next)) return void 0;
+		if (this.gt !== -1 && this.gt < i) this.gt = text.indexOf(">", i);
+		const end = this.gt === -1 ? -1 : this.gt + 1;
+		return {
+			name: text.slice(start, i).toLowerCase(),
+			close,
+			selfClosing: end !== -1 && text[end - 2] === "/",
+			end
+		};
+	}
+};
+/**
+* `text` without any block whose tag is in `names`. Blocks are removed outermost first: inside
+* one, a nested block of the same name must close before the outer one does. A stray close tag
+* is removed, and an unclosed block runs to the end of the text.
+*/
+function stripBlocks(text, names) {
+	const tags = new TagReader(text);
+	let out = "";
+	let from = 0;
+	let open;
+	for (let at = text.indexOf("<"); at !== -1; at = text.indexOf("<", at + 1)) {
+		const tag = tags.at(at);
+		if (tag === void 0 || !names.has(tag.name)) continue;
+		if (open === void 0) {
+			out += text.slice(from, at);
+			if (tag.end === -1) return out;
+			from = tag.end;
+			if (!tag.close && !tag.selfClosing) open = {
+				name: tag.name,
+				depth: 1
+			};
+		} else if (tag.name === open.name) {
+			if (tag.end === -1) return out;
+			if (tag.selfClosing) continue;
+			open.depth += tag.close ? -1 : 1;
+			if (open.depth === 0) {
+				open = void 0;
+				from = tag.end;
+			}
+		}
+	}
+	return open === void 0 ? out + text.slice(from) : out;
+}
+/** `text` without `<<name>>` sentinels, which Claude Code sends as prompts of its own. */
+function stripSentinels(text) {
+	return text.replace(/<<[A-Za-z][A-Za-z0-9_-]{0,63}>>/g, "");
+}
+/**
+* `text` without the marker lines Claude Code puts around pasted text. The pasted text is the
+* person's own and stays.
+*/
+function stripPasteMarkers(text) {
+	return text.split("\n").filter((line) => !/^<\/?pasted_content(?: [^\n>]*)?>\s*$/.test(line)).join("\n");
+}
+/** The inner text of the first `<name>` block, or undefined. */
+function blockText(text, name) {
+	const tags = new TagReader(text);
+	for (let at = text.indexOf(`<${name}`); at !== -1; at = text.indexOf(`<${name}`, at + 1)) {
+		const tag = tags.at(at);
+		if (tag === void 0 || tag.name !== name || tag.close || tag.end === -1) continue;
+		const end = text.indexOf(`</${name}>`, tag.end);
+		return end === -1 ? void 0 : text.slice(tag.end, end);
+	}
+}
+/** A command name as Claude Code writes one: a slash, then letters, digits and `:._-`. */
+const COMMAND_NAME = /^\/?[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
+/**
+* The line a person typed as a slash command, rebuilt from Claude Code's command wrapper in
+* `text`, which injected blocks were already stripped from. Undefined when there is no wrapper,
+* and "bad" when the wrapper doesn't hold a command name.
+*/
+function typedCommand(text) {
+	const raw = blockText(text, "command-name");
+	if (raw === void 0) return void 0;
+	const name = raw.trim();
+	if (!COMMAND_NAME.test(name)) return "bad";
+	const command = name.startsWith("/") ? name : `/${name}`;
+	const args = stripPasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS)).replace(/\s+/g, " ").trim();
+	return args.length > 0 ? `${command} ${args}` : command;
+}
+/**
+* `text` with every injected block and sentinel removed and a slash command cut to its typed
+* line. Undefined when what is left is not the person's words.
+*/
+function stripInjected(text) {
+	const stripped = stripSentinels(stripBlocks(text, INJECTED));
+	const command = typedCommand(stripped);
+	if (command === "bad") return void 0;
+	if (command !== void 0) return command;
+	return stripPasteMarkers(stripBlocks(stripped, COMMAND_TAGS)).trim();
+}
+/**
+* Whether a prompt starts with something a person doesn't type: a `<<` sentinel or a tag not
+* in TYPED_TAGS. Claude Code wraps the turns it makes itself in such tags.
+*/
+function wrapped(text) {
+	const start = text.trimStart();
+	if (start.startsWith("<<")) return true;
+	if (!start.startsWith("<")) return false;
+	const tag = new TagReader(start).at(0);
+	return tag !== void 0 && !TYPED_TAGS.has(tag.name);
+}
+/**
+* `text` cut to MAX_TURN_TEXT characters, at the last paragraph break before the limit when
+* there is one. Characters are code points, as the server counts them.
+*/
+function truncate(text) {
+	const points = Array.from(text);
+	if (points.length <= 32e3) return {
+		text,
+		truncated: false
+	};
+	const head = points.slice(0, MAX_TURN_TEXT).join("");
+	const breakAt = head.lastIndexOf("\n\n");
+	return {
+		text: (breakAt > 0 ? head.slice(0, breakAt) : head).trimEnd(),
+		truncated: true
+	};
+}
+/** Whether `text` says nothing: no letter or digit in any script. */
+function trivial(text) {
+	return !/[\p{L}\p{N}]/u.test(text);
+}
+/** Cleans one side of a turn: what to spool, or why it is skipped. */
+function clean(text, role = "user") {
+	const stripped = stripInjected(text);
+	if (stripped === void 0) return { kind: "injected" };
+	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
+	if (mostlySecret(stripped)) return { kind: "secret" };
+	const masked = redactDeveloper(stripped).trim();
+	if (trivial(masked.replaceAll("[secret]", ""))) return { kind: "empty" };
+	const cut = truncate(masked);
+	return {
+		kind: "keep",
+		text: cut.text,
+		truncated: cut.truncated
+	};
+}
+
+// ../claude-code/src/keys.ts
+/** The namespace of every capture key. Never change it: every key already sent would change. */
+const CAPTURE_NAMESPACE = "ac2bdbcb-4648-46d3-b3a9-13203c55fa9d";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function isTurnKey(value) {
+	return typeof value === "string" && UUID.test(value);
+}
+/** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
+function uuidV5(namespace, name) {
+	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
+	const bytes = createHash("sha1").update(space).update(name, "utf8").digest().subarray(0, 16);
+	bytes.writeUInt8((bytes.readUInt8(6) & 15 | 80) >>> 0, 6);
+	bytes.writeUInt8((bytes.readUInt8(8) & 63 | 128) >>> 0, 8);
+	const hex = bytes.toString("hex");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+/** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
+function turnKey(session, turn, role) {
+	const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
+	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return key;
+}
+
+// ../../contract/src/capture.ts
+/**
+* The counts a plugin keeps on the machine and sends with its next capture, for turns it did not
+* send and sends that did not get through:
+*
+* - `skipped_headless`: turns of a run with no person at the keyboard.
+* - `skipped_subagent`: turns of a subagent.
+* - `skipped_denied`: turns in a folder the person told it to leave out.
+* - `skipped_paused`: turns while the person paused capture.
+* - `skipped_secret`: turns that were mostly a credential.
+* - `truncated`: turns cut to the longest a turn may be.
+* - `spool_dropped`: turns dropped from the machine's queue unsent: too old, too many, or refused.
+* - `retries`: sends that did not get through and were tried again.
+* - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
+*   documents it, a field missing, unknown or of another type, so it sent nothing rather than
+*   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
+*   the Claude Code plugin's hooks.
+*/
+const CAPTURE_COUNTS = [
+	"skipped_headless",
+	"skipped_subagent",
+	"skipped_denied",
+	"skipped_paused",
+	"skipped_secret",
+	"truncated",
+	"spool_dropped",
+	"retries",
+	"skipped_unreadable"
+];
+/** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
+const MAX_CAPTURE_COUNT = 1e5;
+/**
+* The name under which a body's `counts` carries its anchor: the key of one turn in the same body,
+* which the counts ride with. A plugin sends the same counts with the same anchor until a 200 for
+* them reaches it, so a 200 lost on the way back sends them again. The server writes the counts
+* only when the anchor turn is newly kept by this request (`accepted`): sent again, the anchor is
+* `same`, and the counts are not written twice. Counts with no anchor, from a plugin before it,
+* are written as they always were. An older server reads counts name by name and ignores it, so
+* either side may deploy first.
+*/
+const CAPTURE_ANCHOR = "anchor";
+/**
+* What each double holds, in order (double1 is the first). `count` is 1 on every point.
+* `turns` is how many the body held, once it was read as a capture; `accepted`, `same` and
+* `conflicts` what became of those answered before the request ended. `sourceTokens` estimates
+* the accepted turns' size as the meter does. The rest are the plugin's own counts
+* (CAPTURE_COUNTS), written only when the capture is `ok`: a plugin sends them again after any
+* other answer, so counting them then would count them twice.
+*/
+const CAPTURE_DOUBLES = [
+	"count",
+	"turns",
+	"accepted",
+	"same",
+	"conflicts",
+	"sourceTokens",
+	...CAPTURE_COUNTS
+];
+
+// ../claude-code/src/spool.ts
+const SPOOL_DIR = "spool";
+const COUNTS_FILE = "counts.log";
+/** Counts taken for a send that has not been answered yet. */
+const SENDING_SUFFIX = ".sending";
+const MAX_SPOOL_TURNS = 1e3;
+const MAX_SPOOL_BYTES = 10485760;
+const MAX_SPOOL_AGE_MS = 6048e5;
+/** A temporary file older than this was left by a run that was killed. */
+const STALE_TEMP_MS = 6e4;
+/** counts.log stops growing here; counts past it are lost, never the turns. */
+const MAX_COUNTS_BYTES = 1048576;
+/** The counts the server reads (@metaphoriclabs/contract/capture), and the plugin's own. */
+const SENT_COUNTS = CAPTURE_COUNTS;
+const LOCAL_COUNTS = [
+	"skipped_no_turn",
+	"skipped_injected",
+	"hook_errors",
+	"send_conflicts"
+];
+const ALL_COUNTS = [...SENT_COUNTS, ...LOCAL_COUNTS];
+function isCount(value) {
+	return ALL_COUNTS.some((name) => name === value);
+}
+const FILE_MODE$1 = 384;
+const DIR_MODE$1 = 448;
+/**
+* The spool directory, made 0700 if it is missing. Refuses a directory that is a symlink,
+* which could point the spool somewhere the person didn't choose.
+*/
+function spoolDir(dataDir) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE$1
+	});
+	const dir = join(dataDir, SPOOL_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: DIR_MODE$1
+	});
+	const stat = lstatSync(dir);
+	if (!stat.isDirectory()) throw new Error("The spool is not a directory");
+	if ((stat.mode & 511) !== DIR_MODE$1) chmodSync(dir, DIR_MODE$1);
+	return dir;
+}
+/** Writes `text` to `path` whole: a new 0600 file, renamed over `path`. */
+function writeAtomic(path, text) {
+	const temp = join(dirname(path), `.${randomBytes(8).toString("hex")}.tmp`);
+	const fd = openSync(temp, "wx", FILE_MODE$1);
+	try {
+		writeSync(fd, text);
+	} finally {
+		closeSync(fd);
+	}
+	try {
+		renameSync(temp, path);
+	} catch (error) {
+		rmSync(temp, { force: true });
+		throw error;
+	}
+}
+/** Adds one to the count `name`. */
+function count(dataDir, name) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE$1
+	});
+	const path = join(dataDir, COUNTS_FILE);
+	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE$1);
+	try {
+		const stat = fstatSync(fd);
+		if (!stat.isFile()) throw new Error("counts.log is not a file");
+		if (stat.size >= MAX_COUNTS_BYTES) return;
+		writeSync(fd, `${name}\n`);
+	} finally {
+		closeSync(fd);
+	}
+}
+/** The counts in one counts file, by name. Lines it doesn't know are ignored. */
+function tally(text) {
+	const counts = {};
+	for (const line of text.split("\n")) if (isCount(line)) counts[line] = (counts[line] ?? 0) + 1;
+	return counts;
+}
+function turnOf(text) {
+	let raw;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return;
+	}
+	if (typeof raw !== "object" || raw === null) return void 0;
+	const key = Reflect.get(raw, "key");
+	const role = Reflect.get(raw, "role");
+	const body = Reflect.get(raw, "text");
+	const at = Reflect.get(raw, "at");
+	if (!isTurnKey(key)) return void 0;
+	if (role !== "user" && role !== "assistant") return void 0;
+	if (typeof body !== "string" || typeof at !== "number" || !Number.isFinite(at)) return void 0;
+	return {
+		key,
+		role,
+		text: body,
+		at
+	};
+}
+function entries(dir) {
+	const turns = [];
+	const temps = [];
+	for (const name of readdirSync(dir)) {
+		const path = join(dir, name);
+		let stat;
+		try {
+			stat = lstatSync(path);
+		} catch {
+			continue;
+		}
+		if (!stat.isFile()) continue;
+		const entry = {
+			name,
+			path,
+			size: stat.size,
+			modified: stat.mtimeMs
+		};
+		if (name.endsWith(".tmp")) temps.push(entry);
+		else if (name.endsWith(".json")) turns.push(entry);
+	}
+	return {
+		turns,
+		temps
+	};
+}
+/** Removes what is past the spool's limits, oldest first, counting each turn dropped. */
+function enforceCaps(dataDir, now) {
+	const { turns, temps } = entries(spoolDir(dataDir));
+	for (const temp of temps) if (now - temp.modified > STALE_TEMP_MS) rmSync(temp.path, { force: true });
+	turns.sort((a, b) => a.modified - b.modified || a.name.localeCompare(b.name));
+	let bytes = turns.reduce((sum, entry) => sum + entry.size, 0);
+	let left = turns.length;
+	for (const entry of turns) {
+		if (!(now - entry.modified > 6048e5) && left <= 1e3 && bytes <= 10485760) break;
+		rmSync(entry.path, { force: true });
+		bytes -= entry.size;
+		left -= 1;
+		count(dataDir, "spool_dropped");
+	}
+}
+/** Spools one side of a turn and keeps the spool within its limits. */
+function spool(dataDir, turn) {
+	const dir = spoolDir(dataDir);
+	writeAtomic(join(dir, `${turn.key}.json`), JSON.stringify(turn));
+	enforceCaps(dataDir, turn.at);
+}
+/** Every turn in the spool, oldest first and a prompt before its reply. Bad files are removed. */
+function spooled(dataDir) {
+	const dir = spoolDir(dataDir);
+	const turns = [];
+	for (const entry of entries(dir).turns) {
+		let text;
+		try {
+			text = readFileSync(entry.path, "utf8");
+		} catch {
+			continue;
+		}
+		const turn = turnOf(text);
+		if (turn === void 0 || `${turn.key}.json` !== entry.name) {
+			rmSync(entry.path, { force: true });
+			continue;
+		}
+		turns.push(turn);
+	}
+	const order = (role) => role === "user" ? 0 : 1;
+	return turns.sort((a, b) => a.at - b.at || order(a.role) - order(b.role));
+}
+/**
+* Removes each of `turns` from the spool only if its file still holds that very turn. A turn
+* spooled again under the same key while the batch was out (a reply that grew) is newer than
+* what the server answered for, so it stays and goes with the next send. The file is moved
+* aside before it is compared, so a turn spooled during the compare is never the one removed.
+*/
+function unspoolSent(dataDir, turns) {
+	const dir = spoolDir(dataDir);
+	for (const turn of turns) {
+		if (!isTurnKey(turn.key)) continue;
+		const path = join(dir, `${turn.key}.json`);
+		const aside = join(dir, `.${randomBytes(8).toString("hex")}.sent.tmp`);
+		try {
+			renameSync(path, aside);
+		} catch {
+			continue;
+		}
+		let held;
+		try {
+			held = turnOf(readFileSync(aside, "utf8"));
+		} catch {
+			held = void 0;
+		}
+		if (!(held !== void 0 && held.key === turn.key && held.role === turn.role && held.text === turn.text && held.at === turn.at)) try {
+			linkSync(aside, path);
+		} catch {}
+		rmSync(aside, { force: true });
+	}
+}
+/**
+* Removes the turns spooled under `keys`, whatever they hold, and returns how many there were.
+* A forget-session runs this, under the sender lock, so no send has them out.
+*/
+function dropKeys(dataDir, keys) {
+	const dir = spoolDir(dataDir);
+	let dropped = 0;
+	for (const key of keys) {
+		if (!isTurnKey(key)) continue;
+		try {
+			unlinkSync(join(dir, `${key}.json`));
+			dropped += 1;
+		} catch {}
+	}
+	return dropped;
+}
+/** The counts taken for a send that no 200 has answered yet, with the turn they ride with. */
+const FROZEN_COUNTS_FILE = `counts.anchored${SENDING_SUFFIX}`;
+function readFrozen(path) {
+	let text;
+	try {
+		const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+		try {
+			if (!fstatSync(fd).isFile()) return void 0;
+			text = readFileSync(fd, "utf8");
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return;
+	}
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return;
+	}
+	if (typeof value !== "object" || value === null) return void 0;
+	const anchor = Reflect.get(value, "anchor");
+	const found = Reflect.get(value, "counts");
+	const sent = Reflect.get(value, "sent");
+	const counts = {};
+	if (typeof found === "object" && found !== null) for (const name of ALL_COUNTS) {
+		const number = Reflect.get(found, name);
+		if (Number.isSafeInteger(number) && number > 0) counts[name] = number;
+	}
+	return {
+		...isTurnKey(anchor) ? { anchor } : {},
+		counts,
+		sent: Array.isArray(sent) ? sent.filter(isTurnKey) : []
+	};
+}
+function writeFrozen(path, frozen) {
+	if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) rmSync(path, {
+		recursive: true,
+		force: true
+	});
+	writeAtomic(path, JSON.stringify(frozen));
+}
+/** Moves counts.log and any counts a plugin before anchors left into one sum, and returns it. */
+function takeLogged(dataDir) {
+	try {
+		renameSync(join(dataDir, COUNTS_FILE), join(dataDir, `counts.${randomBytes(8).toString("hex")}${SENDING_SUFFIX}`));
+	} catch {}
+	const counts = {};
+	for (const name of readdirSync(dataDir)) {
+		if (!name.endsWith(".sending") || name === "counts.anchored.sending") continue;
+		const found = tally(readFileSync(join(dataDir, name), "utf8"));
+		for (const count of ALL_COUNTS) {
+			const value = found[count];
+			if (value !== void 0) counts[count] = (counts[count] ?? 0) + value;
+		}
+	}
+	return counts;
+}
+function removeLogged(dataDir) {
+	for (const name of readdirSync(dataDir)) if (name.endsWith(".sending") && name !== "counts.anchored.sending") rmSync(join(dataDir, name), { force: true });
+}
+function takeCounts(dataDir, keys = [], spooledKeys = keys) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE$1
+	});
+	const path = join(dataDir, FROZEN_COUNTS_FILE);
+	const before = readFrozen(path) ?? {
+		counts: {},
+		sent: []
+	};
+	const sent = [.../* @__PURE__ */ new Set([...before.sent, ...keys])].slice(-1e3);
+	if (keys.length === 0) return Object.keys(before.counts).length > 0 ? before.counts : takeLogged(dataDir);
+	if (before.anchor !== void 0) {
+		if (keys.includes(before.anchor)) {
+			writeFrozen(path, {
+				...before,
+				sent
+			});
+			return {
+				...before.counts,
+				anchor: before.anchor
+			};
+		}
+		if (spooledKeys.includes(before.anchor)) {
+			writeFrozen(path, {
+				...before,
+				sent
+			});
+			return {};
+		}
+	}
+	let counts = before.anchor === void 0 ? before.counts : {};
+	const fresh = Object.keys(counts).length === 0;
+	if (fresh) counts = takeLogged(dataDir);
+	const anchor = keys.findLast((key) => !before.sent.includes(key));
+	const empty = Object.keys(counts).length === 0;
+	writeFrozen(path, {
+		...anchor && !empty ? { anchor } : {},
+		counts,
+		sent
+	});
+	if (fresh) removeLogged(dataDir);
+	return anchor === void 0 || empty ? {} : {
+		...counts,
+		anchor
+	};
+}
+/**
+* Applies a 200: the counts sent with it are the server's now. Counts that went without, whether
+* waiting for a turn or for their anchor's, stay frozen with their anchor.
+*/
+function answeredCounts(dataDir, countsSent) {
+	const path = join(dataDir, FROZEN_COUNTS_FILE);
+	const frozen = readFrozen(path);
+	if (countsSent || frozen === void 0 || Object.keys(frozen.counts).length === 0) {
+		clearSentCounts(dataDir);
+		return;
+	}
+	writeFrozen(path, {
+		...frozen,
+		sent: []
+	});
+	removeLogged(dataDir);
+}
+/** Forgets the counts taken for sends, once the server has them. */
+function clearSentCounts(dataDir) {
+	for (const name of readdirSync(dataDir)) if (name.endsWith(".sending")) unlinkSync(join(dataDir, name));
+}
+/** Deletes the spool and every count. Run when capture is turned off or the server says off. */
+function deleteSpool(dataDir) {
+	rmSync(join(dataDir, SPOOL_DIR), {
+		recursive: true,
+		force: true
+	});
+	rmSync(join(dataDir, COUNTS_FILE), { force: true });
+	let names;
+	try {
+		names = readdirSync(dataDir);
+	} catch {
+		return;
+	}
+	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
+}
+
+// ../claude-code/src/ledger.ts
+const LEDGER_DIR = "sessions";
+/** A ledger not written for this long is deleted. */
+const LEDGER_MAX_AGE_MS = 2592e6;
+/** One ledger stops growing here: about 27,000 keys. Keys past it can't be forgotten by session. */
+const MAX_LEDGER_BYTES = 1048576;
+/** Keys taken by a forget-session that has not finished. */
+const TAKING_SUFFIX = ".taking";
+const FILE_MODE = 384;
+const DIR_MODE = 448;
+function ledgerDir(dataDir) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	const dir = join(dataDir, LEDGER_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	const stat = lstatSync(dir);
+	if (!stat.isDirectory()) throw new Error("The ledger is not a directory");
+	if ((stat.mode & 511) !== DIR_MODE) chmodSync(dir, DIR_MODE);
+	return dir;
+}
+function fileOf(session) {
+	return `${createHash("sha256").update(session, "utf8").digest("hex")}.log`;
+}
+/** Notes that `session` spooled the turn `key`. */
+function record(dataDir, session, key) {
+	const path = join(ledgerDir(dataDir), fileOf(session));
+	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
+	try {
+		const stat = fstatSync(fd);
+		if (!stat.isFile()) throw new Error("A ledger is not a file");
+		if (stat.size >= MAX_LEDGER_BYTES) return;
+		writeSync(fd, `${key}\n`);
+	} finally {
+		closeSync(fd);
+	}
+}
+function keysIn(path) {
+	let text;
+	try {
+		if (!lstatSync(path).isFile()) return [];
+		text = readFileSync(path, "utf8");
+	} catch {
+		return [];
+	}
+	const keys = /* @__PURE__ */ new Set();
+	for (const line of text.split("\n")) if (isTurnKey(line)) keys.add(line);
+	return [...keys];
+}
+/**
+* Takes `session`'s ledger for a forget, and returns its keys, each once. The ledger is moved
+* aside first, so a hook that spools meanwhile starts a new one and no key is lost. Keys taken by
+* a forget that never finished are taken again. Only the holder of the sender lock calls this.
+*/
+function takeKeys(dataDir, session) {
+	const dir = ledgerDir(dataDir);
+	const name = fileOf(session);
+	const taking = join(dir, `${name}${TAKING_SUFFIX}`);
+	const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
+	try {
+		renameSync(join(dir, name), part);
+	} catch {}
+	const keys = /* @__PURE__ */ new Set([...keysIn(taking), ...keysIn(part)]);
+	if (keys.size === 0) {
+		rmSync(part, { force: true });
+		rmSync(taking, { force: true });
+		return [];
+	}
+	writeAtomic(taking, [...keys].map((key) => `${key}\n`).join(""));
+	rmSync(part, { force: true });
+	return [...keys];
+}
+/** Takes `forgotten` out of the keys taken for `session`'s forget; the file goes once empty. */
+function forgotten(dataDir, session, keys) {
+	const taking = join(ledgerDir(dataDir), `${fileOf(session)}${TAKING_SUFFIX}`);
+	const gone = new Set(keys);
+	const left = keysIn(taking).filter((key) => !gone.has(key));
+	if (left.length === 0) rmSync(taking, { force: true });
+	else writeAtomic(taking, left.map((key) => `${key}\n`).join(""));
+}
+/** How many keys `session` has to forget, taken or not. */
+function countKeys(dataDir, session) {
+	const dir = join(dataDir, LEDGER_DIR);
+	const name = fileOf(session);
+	return (/* @__PURE__ */ new Set([...keysIn(join(dir, name)), ...keysIn(join(dir, `${name}${TAKING_SUFFIX}`))])).size;
+}
+/**
+* The keys of every ledger written in the last `maxAgeMs`, taken or not, newest first: the
+* ledgers by when they were last written, and each one's keys from its last line back. At most
+* `limit`, each once; `more` says keys were left out past it, or that the ledgers' place is not a
+* directory. Reads only, and follows no link.
+* Run when capture is turned off, under the sender lock, to take back the turns still waiting.
+*/
+function recentKeys(dataDir, now, maxAgeMs, limit) {
+	const dir = join(dataDir, LEDGER_DIR);
+	let names;
+	try {
+		if (!lstatSync(dir).isDirectory()) return {
+			keys: [],
+			more: true
+		};
+		names = readdirSync(dir);
+	} catch {
+		return {
+			keys: [],
+			more: false
+		};
+	}
+	const ledgers = [];
+	for (const name of names) {
+		if (!name.endsWith(".log") && !name.endsWith(`.log${TAKING_SUFFIX}`)) continue;
+		const path = join(dir, name);
+		try {
+			const stat = lstatSync(path);
+			if (stat.isFile() && now - stat.mtimeMs <= maxAgeMs) ledgers.push({
+				path,
+				at: stat.mtimeMs
+			});
+		} catch {}
+	}
+	ledgers.sort((a, b) => b.at - a.at);
+	const keys = /* @__PURE__ */ new Set();
+	for (const { path } of ledgers) for (const key of keysIn(path).reverse()) {
+		if (keys.has(key)) continue;
+		if (keys.size === limit) return {
+			keys: [...keys],
+			more: true
+		};
+		keys.add(key);
+	}
+	return {
+		keys: [...keys],
+		more: false
+	};
+}
+/** Deletes every ledger not written for LEDGER_MAX_AGE_MS. */
+function pruneLedgers(dataDir, now) {
+	let names;
+	try {
+		names = readdirSync(join(dataDir, LEDGER_DIR));
+	} catch {
+		return;
+	}
+	for (const name of names) {
+		const path = join(dataDir, LEDGER_DIR, name);
+		try {
+			if (now - lstatSync(path).mtimeMs > 2592e6) rmSync(path, { force: true });
+		} catch {}
+	}
+}
+/** Deletes every ledger. Run when the person turns capture off. */
+function deleteLedgers(dataDir) {
+	rmSync(join(dataDir, LEDGER_DIR), {
+		recursive: true,
+		force: true
+	});
+}
+
+// ../claude-code/src/attended.ts
+/** The entry points that are a person at an interactive session. */
+const INTERACTIVE_ENTRYPOINTS = /* @__PURE__ */ new Set(["cli", "claude-vscode"]);
+/** Whether a person is at this run. All three variables in the header must say so. */
+function attended(env) {
+	const entrypoint = env.CLAUDE_CODE_ENTRYPOINT;
+	return entrypoint !== void 0 && INTERACTIVE_ENTRYPOINTS.has(entrypoint) && env.CLAUDE_CODE_SESSION_ATTENDED === "1" && env.CLAUDE_JOB_DIR === void 0;
+}
+
+// ../claude-code/src/host.ts
+const CLAUDE_CODE = {
+	client: "claude-code",
+	agent: "claude-code",
+	oauthClientName: "Metaphor capture for Claude Code",
+	keychainAccount: "claude-code",
+	assistant: "Claude",
+	product: "Claude Code",
+	command: "/metaphor:capture",
+	attended
+};
+let current = CLAUDE_CODE;
+/** The host this process serves. */
+function host() {
+	return current;
+}
+/** Names the host for the rest of this process. Entry points call it first. */
+function useHost(next) {
+	current = next;
+}
+
+// ../claude-code/src/policy.ts
+/** The controls file, in the plugin's data directory. */
+const CONFIG_FILE = "capture.json";
+/** A file that turns capture off for its directory and everything below it. */
+const REPO_OPT_OUT = join(".metaphor", "no-capture");
+const OFF = {
+	on: false,
+	pausedUntil: void 0,
+	pausedSession: void 0,
+	deny: [],
+	allow: []
+};
+/** The most entries one list may hold, and the longest entry. Beyond them the file is off. */
+const MAX_LIST = 500;
+const MAX_ENTRY = 1024;
+const CONFIG_KEYS = /* @__PURE__ */ new Set([
+	"on",
+	"paused_until",
+	"paused_session",
+	"deny",
+	"allow"
+]);
+function list(value) {
+	if (value === void 0) return [];
+	if (!Array.isArray(value) || value.length > MAX_LIST) return void 0;
+	const entries = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || entry.length === 0 || entry.length > MAX_ENTRY) return;
+		entries.push(entry);
+	}
+	return entries;
+}
+/** The controls `text` holds, or OFF when it is not exactly a controls file. */
+function configOf(text) {
+	let raw;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return OFF;
+	}
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return OFF;
+	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
+	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return OFF;
+	const on = read("on");
+	const pausedUntil = read("paused_until");
+	const pausedSession = read("paused_session");
+	const deny = list(read("deny"));
+	const allow = list(read("allow"));
+	if (on !== true) return OFF;
+	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0)) return OFF;
+	if (pausedSession !== void 0 && typeof pausedSession !== "string") return OFF;
+	if (deny === void 0 || allow === void 0) return OFF;
+	return {
+		on: true,
+		pausedUntil,
+		pausedSession,
+		deny,
+		allow
+	};
+}
+/** The controls in `dataDir`, or OFF when there are none or they can't be read. */
+function readConfig(dataDir) {
+	let text;
+	try {
+		text = readFileSync(join(dataDir, CONFIG_FILE), "utf8");
+	} catch {
+		return OFF;
+	}
+	return configOf(text);
+}
+/**
+* Present while a capture grant is kept. The grant store writes and deletes it with the grant,
+* so a hook can tell whether anyone is signed in without opening the keychain.
+*/
+const SIGNED_IN_FILE = "signed-in";
+/** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
+function signedIn(dataDir) {
+	try {
+		return lstatSync(join(dataDir, SIGNED_IN_FILE)).isFile();
+	} catch {
+		return false;
+	}
+}
+/** `path` with symlinks resolved by the system when it exists, so /tmp and /private/tmp match. */
+function real(path) {
+	try {
+		return realpathSync.native(path);
+	} catch {
+		return resolve(path);
+	}
+}
+/** `path` as compared: without letter case where the file systems usually ignore it. */
+function folded(path, platform) {
+	return platform === "darwin" || platform === "win32" ? path.toLowerCase() : path;
+}
+/** Whether `path` is `root` or inside it. */
+function within(path, root, platform) {
+	const p = folded(path, platform);
+	const r = folded(root, platform);
+	return p === r || p.startsWith(r.endsWith(sep) ? r : `${r}${sep}`);
+}
+/** The repo root holding `cwd`: the nearest directory with a `.git`, or undefined. */
+function repoRoot(cwd) {
+	let dir = cwd;
+	for (let depth = 0; depth < 4096; depth += 1) {
+		if (existsSync(join(dir, ".git"))) return dir;
+		const parent = dirname(dir);
+		if (parent === dir) return void 0;
+		dir = parent;
+	}
+}
+/**
+* A git remote URL as `host/path`, lowercase, without scheme, user, password, port or `.git`:
+* `git@github.com:Acme/App.git` and `https://github.com/acme/app` are both `github.com/acme/app`.
+*/
+function normalizeRemote(url) {
+	let rest = url.trim().toLowerCase();
+	const scheme = /^[a-z][a-z0-9+.-]*:\/\//.exec(rest);
+	if (scheme !== null) {
+		rest = rest.slice(scheme[0].length);
+		const slash = rest.indexOf("/");
+		const authority = slash === -1 ? rest : rest.slice(0, slash);
+		rest = `${authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "")}${slash === -1 ? "" : rest.slice(slash)}`;
+	} else {
+		const colon = rest.indexOf(":");
+		if (colon !== -1) {
+			const host = rest.slice(0, colon);
+			rest = `${host.slice(host.lastIndexOf("@") + 1)}/${rest.slice(colon + 1)}`;
+		}
+	}
+	return rest.replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+/g, "/");
+}
+/** How long one git command may take before the turn is skipped. */
+const GIT_TIMEOUT_MS = 1500;
+/** This process's environment with its GIT_* settings removed, so they can't redirect git. */
+function gitEnv() {
+	const env = {};
+	for (const [name, value] of Object.entries(process.env)) if (value !== void 0 && !name.startsWith("GIT_")) env[name] = value;
+	env.GIT_TERMINAL_PROMPT = "0";
+	return env;
+}
+/** Each fetch and push URL after insteadOf. No output is a repo with no remotes. */
+const LISTED = ["remote", "-v"];
+/** The URLs as written, which an entry may name instead. Exit 1 means there are none. */
+const WRITTEN = [
+	"config",
+	"--get-regexp",
+	"^remote\\..*\\.(url|pushurl)$"
+];
+/** Runs git in `root`. */
+function git(root, args) {
+	return execFileSync("git", [
+		"-C",
+		root,
+		...args
+	], {
+		encoding: "utf8",
+		env: gitEnv(),
+		stdio: [
+			"ignore",
+			"pipe",
+			"ignore"
+		],
+		timeout: GIT_TIMEOUT_MS,
+		maxBuffer: 1048576
+	});
+}
+/** Whether `error` is git exiting with `status`. */
+function exited(error, status) {
+	return error instanceof Error && Reflect.get(error, "status") === status;
+}
+/**
+* The remotes of the repo at `root`, normalized: every url and pushurl as written, and as git
+* rewrites them with insteadOf. Undefined when git fails or times out.
+*/
+function remotesOf(root) {
+	try {
+		const listed = git(root, LISTED);
+		let written = "";
+		try {
+			written = git(root, WRITTEN);
+		} catch (error) {
+			if (!exited(error, 1)) throw error;
+		}
+		return remotesIn(listed, written);
+	} catch {
+		return;
+	}
+}
+/** The remotes in git's two answers, normalized. */
+function remotesIn(listed, written) {
+	const urls = /* @__PURE__ */ new Set();
+	for (const line of listed.split("\n")) {
+		const url = /^\S+\t(\S+)/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
+	for (const line of written.split("\n")) {
+		const url = /^\S+\s+(.+)$/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
+	return [...urls];
+}
+/** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
+function remotesNeeded(config) {
+	return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
+}
+/** Whether a list entry is a path rather than a remote. */
+function isPathEntry(entry) {
+	return isAbsolute(entry) || entry === "~" || entry.startsWith("~/");
+}
+function expand(entry, home) {
+	return entry === "~" ? home : entry.startsWith("~/") ? join(home, entry.slice(2)) : entry;
+}
+/**
+* Whether a `.metaphor/no-capture` file sits in `cwd` or any directory above it, up to the
+* file system's root. It covers everything below it, nested repos and submodules included.
+*/
+function optedOut(cwd) {
+	let dir = cwd;
+	for (let depth = 0; depth < 4096; depth += 1) {
+		if (existsSync(join(dir, REPO_OPT_OUT))) return true;
+		const parent = dirname(dir);
+		if (parent === dir) return false;
+		dir = parent;
+	}
+	return true;
+}
+/** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
+function denied(cwdPath, config, homePath, platform = process.platform) {
+	const cwd = real(cwdPath);
+	const home = real(homePath);
+	if (folded(cwd, platform) === folded(home, platform)) return true;
+	for (const secret of [
+		".ssh",
+		".aws",
+		".config"
+	]) if (within(cwd, join(home, secret), platform)) return true;
+	if (optedOut(cwd)) return true;
+	let remotes = [];
+	if (remotesNeeded(config)) {
+		const root = repoRoot(cwd);
+		if (root !== void 0) {
+			const found = (host().remotes ?? remotesOf)(root);
+			if (found === void 0) return true;
+			remotes = found;
+		}
+	}
+	const matches = (entry) => {
+		if (isPathEntry(entry)) return within(cwd, real(expand(entry, home)), platform);
+		const pattern = normalizeRemote(entry);
+		return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
+	};
+	if (config.deny.some(matches)) return true;
+	if (config.allow.length === 0) return false;
+	return !config.allow.some(matches);
+}
+/** Whether to capture a turn at `where`, or why it is skipped. */
+function decide(where, config, env, home, now, platform = process.platform) {
+	if (!config.on) return {
+		capture: false,
+		skip: "off"
+	};
+	if (!host().attended(env)) return {
+		capture: false,
+		skip: "headless"
+	};
+	if (where.subagent) return {
+		capture: false,
+		skip: "subagent"
+	};
+	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return {
+		capture: false,
+		skip: "paused"
+	};
+	if (config.pausedSession !== void 0 && config.pausedSession === where.session) return {
+		capture: false,
+		skip: "paused"
+	};
+	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return {
+		capture: false,
+		skip: "denied"
+	};
+	if (denied(where.cwd, config, home, platform)) return {
+		capture: false,
+		skip: "denied"
+	};
+	return { capture: true };
+}
+
+// ../claude-code/src/version.ts
+/** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
+const PLUGIN_VERSION = "0.0.0";
+
+// ../claude-code/src/http.ts
+/** How long one request may take, from sending to the whole answer. */
+const REQUEST_TIMEOUT_MS = 15e3;
+/** The most of an answer read. Every answer the plugin reads is a few KiB. */
+const MAX_ANSWER_BYTES = 262144;
+/** The User-Agent of every request: the agent's name and the plugin's version, nothing more. */
+function userAgent() {
+	return `metaphor-${host().agent}/${PLUGIN_VERSION}`;
+}
+/** Why a step of sign-in or sending failed. The code is all it carries. */
+var CaptureError = class extends Error {
+	code;
+	constructor(code) {
+		super(`Metaphor capture: ${code}`);
+		this.name = "CaptureError";
+		this.code = code;
+	}
+};
+const LOOPBACK_HOSTS = /* @__PURE__ */ new Set([
+	"127.0.0.1",
+	"[::1]",
+	"localhost"
+]);
+/** Whether `url` names this machine. */
+function isLoopback(url) {
+	return LOOPBACK_HOSTS.has(url.hostname);
+}
+/**
+* `text` as an address the plugin may send to: https, or http to this machine. No user or
+* password in it, and no fragment.
+*/
+function safeUrl(text) {
+	if (typeof text !== "string") return void 0;
+	let url;
+	try {
+		url = new URL(text);
+	} catch {
+		return;
+	}
+	if (url.username !== "" || url.password !== "" || url.hash !== "") return void 0;
+	if (url.protocol === "https:") return url;
+	if (url.protocol === "http:" && isLoopback(url)) return url;
+}
+async function bodyOf$1(response) {
+	const reader = response.body?.getReader();
+	if (reader === void 0) return void 0;
+	const parts = [];
+	let size = 0;
+	for (;;) {
+		const next = await reader.read();
+		if (next.done) break;
+		size += next.value.byteLength;
+		if (size > MAX_ANSWER_BYTES) {
+			await reader.cancel();
+			return;
+		}
+		parts.push(next.value);
+	}
+	try {
+		return JSON.parse(Buffer.concat(parts).toString("utf8"));
+	} catch {
+		return;
+	}
+}
+/**
+* Sends one request. A network failure, a time-out or a redirect is `network`; any answer the
+* server gives comes back with its status.
+*/
+async function request(fetchFn, url, init) {
+	let response;
+	try {
+		response = await fetchFn(url, {
+			method: init.method,
+			headers: {
+				"user-agent": userAgent(),
+				accept: "application/json",
+				...init.headers
+			},
+			...init.body === void 0 ? {} : { body: init.body },
+			redirect: "manual",
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+	} catch {
+		throw new CaptureError("network");
+	}
+	if (response.status === 0 || response.status >= 300 && response.status < 400) {
+		await response.body?.cancel();
+		throw new CaptureError("redirected");
+	}
+	let json;
+	try {
+		json = await bodyOf$1(response);
+	} catch {
+		throw new CaptureError("network");
+	}
+	return {
+		status: response.status,
+		headers: response.headers,
+		json
+	};
+}
+/** A JSON object's own field, or undefined. */
+function fieldOf(value, name) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
+	return Object.hasOwn(value, name) ? Reflect.get(value, name) : void 0;
+}
+/** A form body, as OAuth's token and revoke endpoints read one. */
+function form(fields) {
+	return {
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams(fields).toString()
+	};
+}
+
+// ../claude-code/src/send.ts
+/** The most turns and bytes one request may carry (apps/api/src/mcp-capture.ts). */
+const MAX_BATCH_TURNS = 20;
+/**
+* The request body for `turns`, with the counts the server reads. A count is sent as at most
+* MAX_CAPTURE_COUNT, which the server takes; the rest of it is lost once the server answers.
+*/
+function bodyOf(turns, counts) {
+	const sent = {};
+	for (const name of SENT_COUNTS) {
+		const value = counts[name];
+		if (value !== void 0 && value > 0) sent[name] = Math.min(value, MAX_CAPTURE_COUNT);
+	}
+	if (Object.keys(sent).length > 0 && counts.anchor !== void 0 && turns.some((turn) => turn.key === counts.anchor)) sent[CAPTURE_ANCHOR] = counts.anchor;
+	return {
+		client: host().client,
+		plugin_version: PLUGIN_VERSION,
+		turns: turns.map(({ key, role, text }) => ({
+			key,
+			role,
+			text
+		})),
+		...Object.keys(sent).length > 0 ? { counts: sent } : {}
+	};
+}
+const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+/** The oldest turns that fit one request. A turn is at most MAX_TURN_TEXT, so one always fits. */
+function nextBatch(turns) {
+	const batch = [];
+	for (const turn of turns) {
+		if (batch.length === 20) break;
+		if (bytes(bodyOf([...batch, turn], {})) > 261120) break;
+		batch.push(turn);
+	}
+	return batch;
+}
+/** Whether a spooled text still meets the server's rules. Spooled text was cleaned, so it does. */
+function sendable(turn) {
+	return /\S/.test(turn.text) && Array.from(turn.text).length <= 32e3;
+}
+/**
+* Sends one batch of the spool through `sender` and applies the answer. Returns what happened,
+* so the run loop can decide whether to send the next batch now.
+*/
+async function flush(dataDir, sender) {
+	const all = spooled(dataDir);
+	const bad = all.filter((turn) => !sendable(turn));
+	unspoolSent(dataDir, bad);
+	const batch = nextBatch(all.filter(sendable));
+	if (batch.length === 0) return "empty";
+	const counts = takeCounts(dataDir, batch.map((turn) => turn.key), all.filter(sendable).map((turn) => turn.key));
+	const body = bodyOf(batch, counts);
+	const answer = await sender.send(body);
+	switch (answer.kind) {
+		case "answered": {
+			const sent = new Set(batch.map((turn) => turn.key));
+			const answered = answer.turns.filter((turn) => sent.has(turn.key));
+			if (answered.length === 0) {
+				count(dataDir, "retries");
+				return "retry";
+			}
+			const keys = new Set(answered.map((turn) => turn.key));
+			unspoolSent(dataDir, batch.filter((turn) => keys.has(turn.key)));
+			for (const turn of answered) if (turn.status === "conflict") count(dataDir, "send_conflicts");
+			answeredCounts(dataDir, counts.anchor !== void 0);
+			return answer.kind;
+		}
+		case "capture-off":
+			deleteSpool(dataDir);
+			return answer.kind;
+		case "retry":
+			count(dataDir, "retries");
+			return answer.kind;
+		case "unauthorized":
+		case "stop": return answer.kind;
+		case "refused":
+			unspoolSent(dataDir, batch);
+			for (const _ of batch) count(dataDir, "spool_dropped");
+			return answer.kind;
+	}
+}
+/** Where the server answers captures, under the MCP host. */
+const CAPTURE_PATH = "/capture";
+/** The longest wait a Retry-After is taken at. Longer is cut to this. */
+const MAX_RETRY_AFTER_MS = 36e5;
+/** Retry-After as milliseconds (RFC 9110: seconds or an HTTP date), capped, or undefined. */
+function retryAfterOf(value, now) {
+	if (value === null) return void 0;
+	const text = value.trim();
+	const wait = /^\d{1,10}$/.test(text) ? Number(text) * 1e3 : Date.parse(text) - now;
+	if (!Number.isFinite(wait) || wait < 0) return void 0;
+	return Math.min(wait, MAX_RETRY_AFTER_MS);
+}
+/** The per-turn statuses of a 200, or undefined when the body is not that. */
+function turnsOf(json) {
+	const turns = fieldOf(json, "turns");
+	if (!Array.isArray(turns)) return void 0;
+	const read = [];
+	for (const turn of turns) {
+		const key = fieldOf(turn, "key");
+		const status = fieldOf(turn, "status");
+		if (!isTurnKey(key)) return void 0;
+		if (status !== "accepted" && status !== "same" && status !== "conflict") return void 0;
+		read.push({
+			key,
+			status
+		});
+	}
+	return read;
+}
+/** What the server's answer to a capture means for the spool. */
+function answerOf(status, json, retryAfter, now) {
+	if (status === 200) {
+		const turns = turnsOf(json);
+		return turns === void 0 ? { kind: "retry" } : {
+			kind: "answered",
+			turns
+		};
+	}
+	if (status === 401) return { kind: "unauthorized" };
+	if (status === 403) return fieldOf(fieldOf(json, "error"), "code") === "capture-off" ? { kind: "capture-off" } : { kind: "stop" };
+	if (status === 408 || status === 429 || status >= 500) {
+		const wait = retryAfterOf(retryAfter, now);
+		return wait === void 0 ? { kind: "retry" } : {
+			kind: "retry",
+			retryAfterMs: wait
+		};
+	}
+	return { kind: "refused" };
+}
+/** Sends captures to the MCP host `origin` with `accessToken`. */
+function httpSender(options) {
+	const fetchFn = options.fetch ?? fetch;
+	const now = options.now ?? Date.now;
+	const origin = safeUrl(options.origin);
+	return { async send(body) {
+		if (origin === void 0) return { kind: "stop" };
+		let answer;
+		try {
+			answer = await request(fetchFn, new URL(CAPTURE_PATH, origin), {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${options.accessToken}`,
+					"content-type": "application/json"
+				},
+				body: JSON.stringify(body)
+			});
+		} catch {
+			return { kind: "retry" };
+		}
+		return answerOf(answer.status, answer.json, answer.headers.get("retry-after"), now());
+	} };
+}
+/** The built run loop, beside the built hook (package.json `build`). */
+const SENDER_ENTRY = "send-main.mjs";
+/** The variables the detached sender keeps: what Node, the keychain and the network need. */
+const SENDER_ENV = [
+	"PATH",
+	"HOME",
+	"USER",
+	"LOGNAME",
+	"TMPDIR",
+	"LANG",
+	"DBUS_SESSION_BUS_ADDRESS",
+	"XDG_RUNTIME_DIR",
+	"NODE_EXTRA_CA_CERTS",
+	"SystemRoot",
+	"APPDATA",
+	"LOCALAPPDATA",
+	"USERPROFILE"
+];
+const launchDetached = (entry, env) => {
+	const child = spawn(process.execPath, [entry], {
+		detached: true,
+		stdio: "ignore",
+		env,
+		shell: false,
+		windowsHide: true
+	});
+	child.on("error", () => {});
+	child.unref();
+};
+/**
+* Starts sending the spool in the background, as a detached `node send-main.mjs` that outlives the
+* hook, and returns at once. The run loop decides whether to send at all: capture off or
+* paused, no sign-in, a backoff not yet over, or another sender running each end it without a
+* request.
+*/
+function startSend(dataDir, options = {}) {
+	const entry = options.entry ?? fileURLToPath(new URL(`./${"send-main.mjs"}`, import.meta.url).href);
+	if (!existsSync(entry)) return;
+	const from = options.env ?? process.env;
+	const env = {};
+	for (const name of SENDER_ENV) {
+		const value = from[name];
+		if (value !== void 0) env[name] = value;
+	}
+	env.CLAUDE_PLUGIN_DATA = dataDir;
+	(options.launch ?? launchDetached)(entry, env);
+}
+
+// ../claude-code/src/capture.ts
+/** The plugin's data directory, which Claude Code names in CLAUDE_PLUGIN_DATA. */
+function dataDirOf(env) {
+	const dir = env.CLAUDE_PLUGIN_DATA;
+	return dir !== void 0 && dir.length > 0 && isAbsolute(dir) ? dir : void 0;
+}
+const SKIP_COUNT = {
+	headless: "skipped_headless",
+	subagent: "skipped_subagent",
+	paused: "skipped_paused",
+	denied: "skipped_denied"
+};
+/** Runs one hook. Throws only on a file error, which the entry point counts. */
+function handle(input, context) {
+	const dataDir = dataDirOf(context.env);
+	if (dataDir === void 0) return;
+	const config = readConfig(dataDir);
+	if (!config.on || !signedIn(dataDir)) {
+		if (existsSync(dataDir)) deleteSpool(dataDir);
+		return;
+	}
+	switch (input.kind) {
+		case "subagent-reply":
+			count(dataDir, "skipped_subagent");
+			return;
+		case "other-agent":
+			count(dataDir, "skipped_unreadable");
+			return;
+		case "session-end":
+			startSend(dataDir);
+			return;
+		case "prompt":
+		case "reply": {
+			const verdict = decide(input, config, context.env, context.home, context.now);
+			if (!verdict.capture) {
+				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
+				return;
+			}
+			if (input.turn === void 0) {
+				count(dataDir, "skipped_no_turn");
+				return;
+			}
+			const role = input.kind === "prompt" ? "user" : "assistant";
+			const cleaned = clean(input.text, role);
+			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
+			if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
+			if (cleaned.kind !== "keep") return;
+			if (cleaned.truncated) count(dataDir, "truncated");
+			const key = turnKey(input.session, input.turn, role);
+			spool(dataDir, {
+				key,
+				role,
+				text: cleaned.text,
+				at: context.now
+			});
+			record(dataDir, input.session, key);
+			if (input.kind === "reply") startSend(dataDir);
+			return;
+		}
+	}
+}
+/**
+* Turns capture off: the controls say off and the spool and counts are gone. The off command
+* calls disconnectCapture (account.ts), which also revokes the grant and deletes it and the
+* session ledger.
+*/
+function turnOff(dataDir) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: 448
+	});
+	writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: false })}\n`);
+	deleteSpool(dataDir);
+}
+
+// ../claude-code/src/loopback.ts
+const CALLBACK_PATH = "/callback";
+const LOOPBACK_PEERS = /* @__PURE__ */ new Set(["127.0.0.1", "::ffff:127.0.0.1"]);
+function page(response, status, text) {
+	response.writeHead(status, {
+		"content-type": "text/plain; charset=utf-8",
+		"cache-control": "no-store",
+		"x-content-type-options": "nosniff",
+		"referrer-policy": "no-referrer"
+	});
+	response.end(text);
+}
+/**
+* Listens for the redirect. `accept` reads a callback's query: a code ends the wait, undefined
+* refuses it and waits on, a throw ends the wait with that error.
+*/
+function listenLoopback(options) {
+	return new Promise((resolveListener, rejectListener) => {
+		let settle;
+		const code = new Promise((resolve, reject) => {
+			settle = {
+				resolve,
+				reject
+			};
+		});
+		code.catch(() => {});
+		let done = false;
+		let timer;
+		let host = "";
+		const server = createServer((request, response) => {
+			if (done) return page(response, 410, "This sign-in is finished. You can close this tab.");
+			if (!LOOPBACK_PEERS.has(request.socket.remoteAddress ?? "")) return page(response, 403, "Refused.");
+			if (request.method !== "GET" || request.headers.host !== host) return page(response, 400, "Refused.");
+			const target = request.url ?? "";
+			if (target !== "/callback" && !target.startsWith(`${"/callback"}?`)) return page(response, 404, "Not found.");
+			let url;
+			try {
+				url = new URL(target, `http://${host}`);
+			} catch {
+				return page(response, 400, "Refused.");
+			}
+			if (url.pathname !== "/callback") return page(response, 404, "Not found.");
+			let found;
+			try {
+				found = options.accept({ query: url.searchParams });
+			} catch (error) {
+				page(response, 400, "Sign-in did not finish. Go back to the terminal.");
+				finish(response);
+				settle?.reject(error instanceof CaptureError ? error : new CaptureError("callback"));
+				return;
+			}
+			if (found === void 0) return page(response, 400, "Refused.");
+			page(response, 200, "Signed in to Metaphor capture. You can close this tab.");
+			finish(response);
+			settle?.resolve(found);
+		});
+		/** Stops listening. Open connections close once `last`, the final answer, is sent. */
+		function finish(last) {
+			done = true;
+			if (timer !== void 0) clearTimeout(timer);
+			server.close();
+			if (last === void 0 || last.writableFinished) server.closeAllConnections();
+			else last.once("finish", () => server.closeAllConnections());
+		}
+		server.on("error", () => {
+			if (host === "") rejectListener(new CaptureError("listen-failed"));
+		});
+		server.listen({
+			host: "127.0.0.1",
+			port: 0,
+			exclusive: true
+		}, () => {
+			const address = server.address();
+			if (address === null || typeof address === "string") {
+				server.close();
+				rejectListener(new CaptureError("listen-failed"));
+				return;
+			}
+			const { port } = address;
+			host = `127.0.0.1:${port}`;
+			timer = setTimeout(() => {
+				finish();
+				settle?.reject(new CaptureError("sign-in-timed-out"));
+			}, options.timeoutMs);
+			timer.unref();
+			resolveListener({
+				redirectUri: `http://${host}${CALLBACK_PATH}`,
+				code,
+				close: () => {
+					if (!done) {
+						finish();
+						settle?.reject(new CaptureError("sign-in-closed"));
+					}
+				}
+			});
+		});
+	});
+}
+/**
+* The platform's own opener and its arguments, the address given as one argument and never
+* through a shell. Windows' `start` is a shell built-in, so rundll32 opens it there instead.
+*/
+function openerFor(platform, url) {
+	switch (platform) {
+		case "darwin": return {
+			file: "/usr/bin/open",
+			args: [url.href]
+		};
+		case "win32": return {
+			file: "rundll32.exe",
+			args: ["url.dll,FileProtocolHandler", url.href]
+		};
+		case "linux":
+		case "freebsd":
+		case "openbsd": return {
+			file: "xdg-open",
+			args: [url.href]
+		};
+		default: return;
+	}
+}
+/** Opens `url` with the platform's opener. Only https is ever opened. */
+const openBrowser = async (url) => {
+	if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") throw new CaptureError("unsafe-url");
+	const opener = openerFor(process.platform, url);
+	if (opener === void 0) return;
+	await new Promise((resolve) => {
+		const child = spawn(opener.file, opener.args, {
+			shell: false,
+			detached: true,
+			stdio: "ignore"
+		});
+		child.on("error", () => resolve());
+		child.on("spawn", () => {
+			child.unref();
+			resolve();
+		});
+	});
+};
+
+// ../claude-code/src/oauth.ts
+/** Where production's MCP host serves, as apps/mcp/wrangler.jsonc sets MCP_ORIGIN. */
+const PRODUCTION_ORIGIN = "https://mcp.metaphorlabs.io";
+/** The scopes the plugin asks for, and the one it must get. */
+const CAPTURE_SCOPE = "capture";
+const REQUESTED_SCOPE = `${CAPTURE_SCOPE} offline_access`;
+/**
+* Recall's sign-in, for a plugin that recalls before a prompt: `memory` to call the MCP host's
+* tools, offline_access for a refresh token. It is its own grant, never added to capture's, so
+* turning either off leaves the other as the person set it (token-store.ts, Slot).
+*/
+const RECALL_SCOPE = "memory";
+const RECALL_REQUESTED_SCOPE = `${RECALL_SCOPE} offline_access`;
+/** The scope each sign-in must be granted. A request for anything else is refused. */
+const REQUIRED = {
+	[REQUESTED_SCOPE]: CAPTURE_SCOPE,
+	[RECALL_REQUESTED_SCOPE]: RECALL_SCOPE
+};
+/** Whether a granted scope, absent meaning the one asked for (RFC 6749, 5.1), holds `required`. */
+function holds(granted, required) {
+	return granted === void 0 || granted.split(" ").includes(required);
+}
+/** Where the OAuth server's metadata is, under the MCP host (RFC 8414, issuer `<origin>/auth`). */
+const METADATA_PATH = "/.well-known/oauth-authorization-server/auth";
+/** The resource every token is issued for (packages/auth MCP_PATH). */
+const RESOURCE_PATH = "/mcp";
+/** How long the person has to say yes in the browser. */
+const SIGN_IN_TIMEOUT_MS = 3e5;
+/** An access token's life when the server doesn't say. The server's is an hour. */
+const DEFAULT_ACCESS_LIFETIME_S = 3600;
+/** The longest access token life taken from an answer. A longer one is cut to this. */
+const MAX_ACCESS_LIFETIME_S = 86400;
+/** Callback fields that must appear at most once. */
+const CALLBACK_SINGLES = [
+	"state",
+	"iss",
+	"code",
+	"error"
+];
+/** A PKCE verifier and its S256 challenge (RFC 7636). */
+function pkcePair() {
+	const verifier = randomBytes(32).toString("base64url");
+	return {
+		verifier,
+		challenge: createHash("sha256").update(verifier).digest("base64url")
+	};
+}
+/** A fresh, single-use state. */
+function newState() {
+	return randomBytes(32).toString("base64url");
+}
+/** Whether two secrets are equal, in time that doesn't depend on where they differ. */
+function sameSecret(a, b) {
+	const left = Buffer.from(a, "utf8");
+	const right = Buffer.from(b, "utf8");
+	return left.byteLength === right.byteLength && timingSafeEqual(left, right);
+}
+/** `origin` as the MCP host's origin: https, or http to this machine, and nothing past it. */
+function originOf(text) {
+	const url = safeUrl(text);
+	if (url === void 0 || url.pathname !== "/" || url.search !== "") throw new CaptureError("bad-origin");
+	return url;
+}
+/** Reads the server's metadata, holding each endpoint that gets a token to the MCP host. */
+async function discover(fetchFn, origin) {
+	const answer = await request(fetchFn, new URL(METADATA_PATH, origin), { method: "GET" });
+	if (answer.status !== 200) throw new CaptureError("metadata-unavailable");
+	const read = (name) => fieldOf(answer.json, name);
+	const sameHost = (name) => {
+		const url = safeUrl(read(name));
+		return url !== void 0 && url.origin === origin.origin ? url : void 0;
+	};
+	const issuer = read("issuer");
+	const authorizationEndpoint = safeUrl(read("authorization_endpoint"));
+	const tokenEndpoint = sameHost("token_endpoint");
+	const registrationEndpoint = sameHost("registration_endpoint");
+	const revocation = read("revocation_endpoint");
+	const revocationEndpoint = revocation === void 0 ? void 0 : sameHost("revocation_endpoint");
+	const methods = read("code_challenge_methods_supported");
+	if (typeof issuer !== "string" || issuer !== `${origin.origin}/auth` || authorizationEndpoint === void 0 || tokenEndpoint === void 0 || registrationEndpoint === void 0 || revocation !== void 0 && revocationEndpoint === void 0 || !(Array.isArray(methods) && methods.includes("S256"))) throw new CaptureError("metadata-invalid");
+	return {
+		issuer,
+		authorizationEndpoint,
+		tokenEndpoint,
+		registrationEndpoint,
+		revocationEndpoint,
+		issParameter: read("authorization_response_iss_parameter_supported") === true
+	};
+}
+/** Registers a public client for `redirectUri` and returns its client ID. */
+async function register(fetchFn, metadata, redirectUri, scope = REQUESTED_SCOPE, clientName = host().oauthClientName) {
+	const answer = await request(fetchFn, metadata.registrationEndpoint, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			client_name: clientName,
+			application_type: "native",
+			redirect_uris: [redirectUri],
+			token_endpoint_auth_method: "none",
+			grant_types: ["authorization_code", "refresh_token"],
+			response_types: ["code"],
+			scope
+		})
+	});
+	const clientId = fieldOf(answer.json, "client_id");
+	if (answer.status !== 201 && answer.status !== 200) throw new CaptureError("register-refused");
+	if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) throw new CaptureError("register-invalid");
+	return clientId;
+}
+/** The authorize URL the browser opens. */
+function authorizeUrl(metadata, fields) {
+	const url = new URL(metadata.authorizationEndpoint);
+	url.search = new URLSearchParams({
+		response_type: "code",
+		client_id: fields.clientId,
+		redirect_uri: fields.redirectUri,
+		scope: fields.scope ?? "capture offline_access",
+		state: fields.state,
+		code_challenge: fields.challenge,
+		code_challenge_method: "S256",
+		resource: fields.resource
+	}).toString();
+	return url;
+}
+/**
+* The code in a callback, once its state is the one sent and its `iss` the server's. Throws on
+* an error the server sent back. Returns undefined for a callback that is not the answer, which
+* the listener refuses and keeps waiting past.
+*/
+function codeOf(query, expected) {
+	if (CALLBACK_SINGLES.some((name) => query.getAll(name).length > 1)) return void 0;
+	const state = query.get("state");
+	if (state === null || !sameSecret(state, expected.state)) return void 0;
+	const iss = query.get("iss");
+	if (iss !== null ? iss !== expected.issuer : expected.issRequired) throw new CaptureError("issuer-mismatch");
+	if (query.get("error") !== null) throw new CaptureError("consent-refused");
+	const code = query.get("code");
+	if (code === null || code.length === 0 || code.length > 2048) throw new CaptureError("no-code");
+	return code;
+}
+function tokensOf(json) {
+	const access = fieldOf(json, "access_token");
+	const refresh = fieldOf(json, "refresh_token");
+	const type = fieldOf(json, "token_type");
+	const expires = fieldOf(json, "expires_in");
+	const scope = fieldOf(json, "scope");
+	if (typeof access !== "string" || access.length === 0) return void 0;
+	if (typeof type !== "string" || type.toLowerCase() !== "bearer") return void 0;
+	if (refresh !== void 0 && (typeof refresh !== "string" || refresh.length === 0)) return;
+	const granted = scope === void 0 ? void 0 : typeof scope === "string" ? scope : null;
+	if (granted === null) return void 0;
+	const lifetime = expires === void 0 ? DEFAULT_ACCESS_LIFETIME_S : typeof expires === "number" && Number.isSafeInteger(expires) && expires > 0 ? expires : void 0;
+	if (lifetime === void 0) return void 0;
+	return {
+		accessToken: access,
+		refreshToken: refresh,
+		expiresInS: Math.min(lifetime, MAX_ACCESS_LIFETIME_S),
+		scope: granted
+	};
+}
+/** Swaps the code for tokens and returns the grant to keep. */
+async function exchange(fetchFn, origin, metadata, fields) {
+	const required = fields.required ?? "capture";
+	const resource = new URL(RESOURCE_PATH, origin).href;
+	const answer = await request(fetchFn, metadata.tokenEndpoint, {
+		method: "POST",
+		...form({
+			grant_type: "authorization_code",
+			code: fields.code,
+			code_verifier: fields.verifier,
+			redirect_uri: fields.redirectUri,
+			client_id: fields.clientId,
+			resource
+		})
+	});
+	if (answer.status !== 200) throw new CaptureError("exchange-refused");
+	const tokens = tokensOf(answer.json);
+	if (tokens === void 0 || tokens.refreshToken === void 0) throw new CaptureError("exchange-invalid");
+	if (!holds(tokens.scope, required)) throw new CaptureError(`${required}-not-granted`);
+	return {
+		origin: origin.origin,
+		clientId: fields.clientId,
+		tokenEndpoint: metadata.tokenEndpoint.href,
+		revocationEndpoint: metadata.revocationEndpoint?.href,
+		refreshToken: tokens.refreshToken,
+		accessToken: tokens.accessToken,
+		accessExpiresAt: fields.now + tokens.expiresInS * 1e3,
+		grantedAt: fields.now
+	};
+}
+/**
+* Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
+* replaces the old, which no longer works: the caller must keep the result before using it.
+* A grant that comes back without `required`, capture's unless named, is signed out.
+*/
+async function refresh(fetchFn, grant, now, required = CAPTURE_SCOPE) {
+	const endpoint = safeUrl(grant.tokenEndpoint);
+	if (endpoint === void 0 || endpoint.origin !== grant.origin) return { kind: "signed-out" };
+	let answer;
+	try {
+		answer = await request(fetchFn, endpoint, {
+			method: "POST",
+			...form({
+				grant_type: "refresh_token",
+				refresh_token: grant.refreshToken,
+				client_id: grant.clientId,
+				resource: new URL(RESOURCE_PATH, grant.origin).href
+			})
+		});
+	} catch {
+		return { kind: "retry" };
+	}
+	if (answer.status === 429 || answer.status >= 500) return { kind: "retry" };
+	if (answer.status !== 200) return { kind: "signed-out" };
+	const tokens = tokensOf(answer.json);
+	if (tokens === void 0) return { kind: "retry" };
+	if (!holds(tokens.scope, required)) return { kind: "signed-out" };
+	return {
+		kind: "refreshed",
+		grant: {
+			...grant,
+			accessToken: tokens.accessToken,
+			refreshToken: tokens.refreshToken ?? grant.refreshToken,
+			accessExpiresAt: now + tokens.expiresInS * 1e3
+		}
+	};
+}
+/** Revokes the grant's refresh token, and so its access tokens (RFC 7009). Best effort. */
+async function revoke(fetchFn, grant) {
+	const endpoint = grant.revocationEndpoint === void 0 ? void 0 : safeUrl(grant.revocationEndpoint);
+	if (endpoint === void 0 || endpoint.origin !== grant.origin) return false;
+	try {
+		return (await request(fetchFn, endpoint, {
+			method: "POST",
+			...form({
+				token: grant.refreshToken,
+				token_type_hint: "refresh_token",
+				client_id: grant.clientId
+			})
+		})).status === 200;
+	} catch {
+		return false;
+	}
+}
+/**
+* Signs the person in for capture through their browser and returns the grant. Throws a
+* CaptureError when they say no, the time runs out or the server refuses.
+*/
+async function signIn(options = {}) {
+	const scope = options.scope ?? "capture offline_access";
+	const required = Object.hasOwn(REQUIRED, scope) ? REQUIRED[scope] : void 0;
+	if (required === void 0) throw new CaptureError("bad-scope");
+	const fetchFn = options.fetch ?? fetch;
+	const now = options.now ?? Date.now;
+	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io");
+	const metadata = await discover(fetchFn, origin);
+	const state = newState();
+	const { verifier, challenge } = pkcePair();
+	const listener = await (options.listen ?? listenLoopback)({
+		timeoutMs: options.timeoutMs ?? 3e5,
+		accept: (callback) => codeOf(callback.query, {
+			state,
+			issuer: metadata.issuer,
+			issRequired: metadata.issParameter
+		})
+	});
+	try {
+		const clientId = await register(fetchFn, metadata, listener.redirectUri, scope, options.clientName ?? host().oauthClientName);
+		const url = authorizeUrl(metadata, {
+			clientId,
+			redirectUri: listener.redirectUri,
+			state,
+			challenge,
+			resource: new URL(RESOURCE_PATH, origin).href,
+			scope
+		});
+		options.onUrl?.(url.href);
+		await (options.open ?? openBrowser)(url);
+		return await exchange(fetchFn, origin, metadata, {
+			clientId,
+			code: await listener.code,
+			verifier,
+			redirectUri: listener.redirectUri,
+			now: now(),
+			required
+		});
+	} finally {
+		listener.close();
+	}
+}
+
+// ../claude-code/src/token-store.ts
+/** Every grant ends this long after the person said yes, however often it is refreshed (D6). */
+const MAX_GRANT_AGE_MS = 7776e6;
+/** The file the grant falls back to, in the plugin's data directory. */
+const GRANT_FILE = "grant.json";
+/** Present once the person has been warned that the grant is kept in a file. */
+const WARNED_FILE = "grant-file-warned";
+const RECALL_GRANT_FILE = "recall-grant.json";
+const RECALL_SIGNED_IN_FILE = "recall-signed-in";
+const SLOTS = {
+	capture: {
+		grantFile: GRANT_FILE,
+		signedInFile: SIGNED_IN_FILE,
+		warnedFile: WARNED_FILE,
+		account: () => host().keychainAccount,
+		label: "Metaphor capture",
+		warning: () => fileWarningOf(host().command)
+	},
+	recall: {
+		grantFile: RECALL_GRANT_FILE,
+		signedInFile: RECALL_SIGNED_IN_FILE,
+		warnedFile: "recall-grant-file-warned",
+		account: () => `${host().keychainAccount}-recall`,
+		label: "Metaphor recall",
+		warning: () => fileWarningOf(host().command, "recall")
+	}
+};
+/**
+* The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
+* own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
+*/
+const KEYCHAIN_SERVICE = "io.metaphorlabs.capture";
+const KEYCHAIN_ACCOUNT = CLAUDE_CODE.keychainAccount;
+/** How long one keychain command may take. A locked keychain that prompts is a failure. */
+const KEYCHAIN_TIMEOUT_MS = 1e4;
+const runFile = (file, args, stdin) => new Promise((resolve) => {
+	const child = execFile(file, [...args], {
+		timeout: KEYCHAIN_TIMEOUT_MS,
+		encoding: "utf8",
+		maxBuffer: 1048576,
+		shell: false
+	}, (error, stdout, stderr) => {
+		resolve({
+			code: error === null ? 0 : typeof error.code === "number" ? error.code : NaN,
+			stdout: typeof stdout === "string" ? stdout : "",
+			stderr: typeof stderr === "string" ? stderr : ""
+		});
+	});
+	child.stdin?.on("error", () => {});
+	child.stdin?.end(stdin ?? "");
+});
+const MISSING = { status: "missing" };
+const UNREADABLE = { status: "unreadable" };
+/**
+* The grant is kept somewhere that couldn't be read just now. It may still be valid, so it is
+* neither used nor deleted. Carries no part of the grant.
+*/
+var GrantUnreadableError = class extends Error {
+	constructor() {
+		super("The capture sign-in couldn't be read from where it is kept.");
+		this.name = "GrantUnreadableError";
+	}
+};
+const HEX = /^[0-9a-f]*$/;
+/** `security`'s exit code for errSecItemNotFound: the only answer that means no item. */
+const SECURITY_ITEM_NOT_FOUND = 44;
+/** Whether reading back gave exactly `record`. */
+function isRecord(kept, record) {
+	return kept.status === "kept" && kept.record === record;
+}
+/** The macOS login keychain, through /usr/bin/security. */
+function macKeychain(run = runFile, security = "/usr/bin/security", account = host().keychainAccount) {
+	const read = async () => {
+		const found = await run(security, [
+			"find-generic-password",
+			"-s",
+			KEYCHAIN_SERVICE,
+			"-a",
+			account,
+			"-w"
+		]);
+		if (found.code === SECURITY_ITEM_NOT_FOUND) return MISSING;
+		if (found.code !== 0) return UNREADABLE;
+		const hex = found.stdout.trim();
+		if (hex.length === 0 || hex.length % 2 !== 0 || !HEX.test(hex)) return {
+			status: "kept",
+			record: ""
+		};
+		return {
+			status: "kept",
+			record: Buffer.from(hex, "hex").toString("utf8")
+		};
+	};
+	return {
+		kind: "keychain",
+		read,
+		async write(record) {
+			const hex = Buffer.from(record, "utf8").toString("hex");
+			await run(security, ["-i"], `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${account} -w ${hex}\n`);
+			return isRecord(await read(), record);
+		},
+		async remove() {
+			await run(security, [
+				"delete-generic-password",
+				"-s",
+				KEYCHAIN_SERVICE,
+				"-a",
+				account
+			]);
+		}
+	};
+}
+/** The Secret Service on Linux, through secret-tool, which reads the secret from stdin. */
+function secretService(run, secretTool, account = host().keychainAccount, label = "Metaphor capture") {
+	const attributes = [
+		"service",
+		KEYCHAIN_SERVICE,
+		"account",
+		account
+	];
+	const read = async () => {
+		const found = await run(secretTool, ["lookup", ...attributes]);
+		if (found.code === 0 && found.stdout.length > 0) return {
+			status: "kept",
+			record: found.stdout
+		};
+		if (found.code === 1 && found.stdout.length === 0 && (found.stderr ?? "").trim() === "") return MISSING;
+		return UNREADABLE;
+	};
+	return {
+		kind: "secret-service",
+		read,
+		async write(record) {
+			await run(secretTool, [
+				"store",
+				`--label=${label}`,
+				...attributes
+			], record);
+			return isRecord(await read(), record);
+		},
+		async remove() {
+			await run(secretTool, ["clear", ...attributes]);
+		}
+	};
+}
+/** `grant.json`, or the slot's own file, in the data directory: 0600, written whole. */
+function grantFile(dataDir, name = GRANT_FILE) {
+	const path = join(dataDir, name);
+	return {
+		kind: "file",
+		async read() {
+			try {
+				if (!lstatSync(path).isFile()) return MISSING;
+				return {
+					status: "kept",
+					record: readFileSync(path, "utf8")
+				};
+			} catch (error) {
+				return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? MISSING : UNREADABLE;
+			}
+		},
+		async write(record) {
+			mkdirSync(dataDir, {
+				recursive: true,
+				mode: 448
+			});
+			writeAtomic(path, record);
+			return true;
+		},
+		async remove() {
+			rmSync(path, { force: true });
+		}
+	};
+}
+/** The first `name` on PATH that is a file, or undefined. */
+function onPath(name, path) {
+	for (const dir of (path ?? "").split(delimiter)) {
+		if (dir.length === 0) continue;
+		const candidate = join(dir, name);
+		if (existsSync(candidate)) return candidate;
+	}
+}
+/** The OS keychain for this platform, or undefined when there is none to use. */
+function systemBackend(platform = process.platform, env = process.env, run = runFile, account = host().keychainAccount, label = "Metaphor capture") {
+	if (platform === "darwin") return macKeychain(run, void 0, account);
+	if (platform === "linux") {
+		const tool = onPath("secret-tool", env.PATH);
+		return tool === void 0 ? void 0 : secretService(run, tool, account, label);
+	}
+}
+/** What the person is told, once, when the grant is kept in a file. */
+function fileWarningOf(command, what = "capture") {
+	const kept = `This machine has no system keychain, so the Metaphor ${what} sign-in is kept in a file only your user can read, in the plugin's data directory.`;
+	return what === "recall" ? `${kept} Turning recall off deletes it.` : `${kept} Run ${command} off to delete it.`;
+}
+/** Claude Code's file warning. */
+const FILE_WARNING = fileWarningOf("/metaphor:capture");
+/** Parses a stored record, or undefined when it is not a whole grant. */
+function grantOf(text) {
+	let raw;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return;
+	}
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return void 0;
+	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
+	const text_ = (name) => {
+		const value = read(name);
+		return typeof value === "string" && value.length > 0 ? value : void 0;
+	};
+	const number = (name) => {
+		const value = read(name);
+		return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+	};
+	const origin = text_("origin");
+	const clientId = text_("clientId");
+	const tokenEndpoint = text_("tokenEndpoint");
+	const refreshToken = text_("refreshToken");
+	const accessToken = text_("accessToken");
+	const accessExpiresAt = number("accessExpiresAt");
+	const grantedAt = number("grantedAt");
+	const revocation = read("revocationEndpoint");
+	if (origin === void 0 || clientId === void 0 || tokenEndpoint === void 0 || refreshToken === void 0 || accessToken === void 0 || accessExpiresAt === void 0 || grantedAt === void 0 || !(revocation === void 0 || typeof revocation === "string")) return;
+	return {
+		origin,
+		clientId,
+		tokenEndpoint,
+		revocationEndpoint: revocation,
+		refreshToken,
+		accessToken,
+		accessExpiresAt,
+		grantedAt
+	};
+}
+/** The keychain didn't keep the grant. It is not put in a file instead: see GrantStore. */
+var GrantNotKeptError = class extends Error {
+	constructor() {
+		super("The system keychain didn't keep the capture sign-in.");
+		this.name = "GrantNotKeptError";
+	}
+};
+/**
+* Keeps the grant in the OS keychain when the machine has one, and in the file only when it
+* has none. With a keychain the file is never read: anyone who can write the data directory
+* could plant a grant there, and the grant decides whose account the turns go to.
+*/
+var GrantStore = class {
+	#dataDir;
+	#system;
+	#file;
+	#warn;
+	#slot;
+	constructor(dataDir, options = {}) {
+		this.#dataDir = dataDir;
+		this.#slot = SLOTS[options.slot ?? "capture"];
+		this.#system = "system" in options ? options.system : systemBackend(process.platform, process.env, runFile, this.#slot.account(), this.#slot.label);
+		this.#file = grantFile(dataDir, this.#slot.grantFile);
+		this.#warn = options.warn ?? (() => {});
+	}
+	/** The one place grants are kept on this machine. */
+	get #place() {
+		return this.#system ?? this.#file;
+	}
+	/** Where a grant is kept on this machine. */
+	get kind() {
+		return this.#place.kind;
+	}
+	/**
+	* The grant kept, or undefined when there surely is none or it is past its 90 days. Throws
+	* GrantUnreadableError when it can't be read just now, such as from a locked keychain: the
+	* person may well be signed in, so nothing is deleted.
+	*/
+	async read(now) {
+		const kept = await this.#place.read();
+		switch (kept.status) {
+			case "unreadable": throw new GrantUnreadableError();
+			case "missing": return;
+		}
+		const grant = grantOf(kept.record);
+		if (grant === void 0 || now - grant.grantedAt > 7776e6) {
+			await this.remove();
+			return;
+		}
+		return grant;
+	}
+	/**
+	* Every grant in the keychain and the file, even one the keychain makes the file ignore, so
+	* turning off can revoke them all. Expired or malformed ones are skipped.
+	*/
+	async readAll(now) {
+		const grants = [];
+		let unreadable = false;
+		for (const place of [this.#system, this.#file]) {
+			const kept = place === void 0 ? MISSING : await place.read();
+			if (kept.status === "unreadable") unreadable = true;
+			if (kept.status !== "kept") continue;
+			const grant = grantOf(kept.record);
+			if (grant !== void 0 && now - grant.grantedAt <= 7776e6) grants.push(grant);
+		}
+		return {
+			grants,
+			unreadable
+		};
+	}
+	/**
+	* Keeps `grant`, replacing any earlier one, and returns where it went. Throws
+	* GrantNotKeptError when the keychain didn't keep it: it is never put in the file instead.
+	*/
+	async write(grant) {
+		const record = JSON.stringify(grant);
+		mkdirSync(this.#dataDir, {
+			recursive: true,
+			mode: 448
+		});
+		if (!await this.#place.write(record)) throw new GrantNotKeptError();
+		if (this.#system !== void 0) await this.#file.remove();
+		else this.#warnOnce();
+		writeAtomic(join(this.#dataDir, this.#slot.signedInFile), "");
+		return this.#place.kind;
+	}
+	/** Deletes the grant from every place it could be. */
+	async remove() {
+		await this.#system?.remove();
+		await this.#file.remove();
+		rmSync(join(this.#dataDir, this.#slot.signedInFile), { force: true });
+	}
+	#warnOnce() {
+		const marker = join(this.#dataDir, this.#slot.warnedFile);
+		if (existsSync(marker)) return;
+		writeAtomic(marker, "");
+		this.#warn(this.#slot.warning());
+	}
+};
+
+// ../claude-code/src/sender.ts
+const LOCK_FILE = "send.lock";
+const STATE_FILE = "send-state.json";
+/** Present once the server answered capture-off: the person's setting or the owner's off. */
+const SERVER_OFF_FILE = "server-off";
+/** The longest one sender runs. Turns left over go with the next. */
+const MAX_RUN_MS = 12e4;
+/** A lock not touched for this long was left by a sender that died. */
+const LOCK_STALE_MS = 18e4;
+/** The most requests to /capture in one run. A full spool takes 50 batches. */
+const MAX_REQUESTS_PER_RUN = 60;
+/** The shortest wait before a retry, and the longest backoff. */
+const BASE_BACKOFF_MS = 2e3;
+const MAX_BACKOFF_MS = 9e5;
+/** Refresh an access token this long before it ends. */
+const EXPIRY_MARGIN_MS$1 = 6e4;
+/**
+* The wait before retry number `failures` (1 for the first): exponential from BASE_BACKOFF_MS,
+* capped at MAX_BACKOFF_MS, with full jitter so many machines don't retry in step.
+*/
+function backoffMs(failures, random = Math.random) {
+	const exponent = Math.min(Math.max(failures - 1, 0), 30);
+	const ceiling = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** exponent);
+	return Math.max(BASE_BACKOFF_MS, Math.floor(random() * ceiling));
+}
+/** The wait after a failed send: Retry-After when the server gave one, else the backoff. */
+function retryWait(failures, retryAfterMs, random = Math.random) {
+	if (retryAfterMs === void 0) return backoffMs(failures, random);
+	return Math.max(retryAfterMs, BASE_BACKOFF_MS);
+}
+const FRESH = {
+	failures: 0,
+	notBefore: 0
+};
+function readState(dataDir) {
+	let raw;
+	try {
+		raw = JSON.parse(readFileSync(join(dataDir, STATE_FILE), "utf8"));
+	} catch {
+		return FRESH;
+	}
+	if (typeof raw !== "object" || raw === null) return FRESH;
+	const failures = Reflect.get(raw, "failures");
+	const notBefore = Reflect.get(raw, "notBefore");
+	if (typeof failures !== "number" || !Number.isSafeInteger(failures) || failures < 0) return FRESH;
+	if (typeof notBefore !== "number" || !Number.isFinite(notBefore)) return FRESH;
+	return {
+		failures,
+		notBefore
+	};
+}
+function writeState(dataDir, state) {
+	writeAtomic(join(dataDir, STATE_FILE), JSON.stringify(state));
+}
+/** Reads the lock file at `path`, or undefined when there is none (or it is a link). */
+function readLock(path) {
+	let fd;
+	try {
+		fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+	} catch {
+		return;
+	}
+	try {
+		const stats = fstatSync(fd);
+		return {
+			text: stats.isFile() ? readFileSync(fd, "utf8") : "",
+			ino: stats.ino,
+			touched: stats.mtimeMs
+		};
+	} finally {
+		closeSync(fd);
+	}
+}
+/**
+* Makes a file at `path` holding `text`, or returns false when one is there already. The text
+* is written to a file of this sender's own first and then linked into place, so no one ever
+* reads the lock half written.
+*/
+function makeWith(path, text, id) {
+	const own = `${path}.${id}`;
+	try {
+		writeFileSync(own, text, {
+			mode: 384,
+			flag: "wx"
+		});
+		linkSync(own, path);
+		return true;
+	} catch {
+		return false;
+	} finally {
+		rmSync(own, { force: true });
+	}
+}
+/** Whether process `pid` is running. EPERM means it runs as someone else. */
+function running(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
+	}
+}
+/** Whether `lock` was left by a dead sender: untouched for too long, or its process gone. */
+function stale(lock, now) {
+	if (now - lock.touched > 18e4) return true;
+	let pid;
+	try {
+		const raw = JSON.parse(lock.text);
+		pid = typeof raw === "object" && raw !== null ? Reflect.get(raw, "pid") : void 0;
+	} catch {
+		return false;
+	}
+	return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
+}
+/**
+* A takeover guard older than this was left by a sender that died while holding it, which
+* takes a crash in the few microseconds the guard is held.
+*/
+const GUARD_STALE_MS = 1e4;
+/**
+* Removes the stale lock `seen` from `path`, one sender at a time: under a guard file made
+* like the lock, it moves the lock aside only if it is still the same file, and puts back a
+* lock that changed in the meantime. Returns false when another sender is taking it over.
+*/
+function removeStale(path, seen, id) {
+	const guard = `${path}.takeover`;
+	const left = readLock(guard);
+	if (left !== void 0 && Date.now() - left.touched > GUARD_STALE_MS) rmSync(guard, { force: true });
+	if (!makeWith(guard, id, `${id}.guard`)) return false;
+	const aside = `${path}.${id}.aside`;
+	try {
+		const current = readLock(path);
+		if (current === void 0) return true;
+		if (current.ino !== seen.ino || current.text !== seen.text) return false;
+		renameSync(path, aside);
+		if (readLock(aside)?.ino === seen.ino) return true;
+		try {
+			linkSync(aside, path);
+		} catch {}
+		return false;
+	} catch {
+		return false;
+	} finally {
+		rmSync(aside, { force: true });
+		rmSync(guard, { force: true });
+	}
+}
+/** A lock's name: one plain file name in the data directory, never a path. */
+const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
+/**
+* Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
+* holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
+* process has exited, is taken over through removeStale. `name` takes a lock of another name in
+* the same way, such as one another agent's plugin refreshes its recall grant under.
+*/
+function takeLock(dataDir, now, name = LOCK_FILE) {
+	if (!LOCK_NAME.test(name)) throw new Error("A lock name is one plain file name.");
+	const path = join(dataDir, name);
+	const id = randomBytes(16).toString("hex");
+	const record = JSON.stringify({
+		id,
+		pid: process.pid
+	});
+	const lock = {
+		held: () => readLock(path)?.text === record,
+		touch(at) {
+			if (lock.held()) utimesSync(path, new Date(at), new Date(at));
+		},
+		release() {
+			if (lock.held()) rmSync(path, { force: true });
+		}
+	};
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		if (makeWith(path, record, id)) {
+			lock.touch(now);
+			return lock.held() ? lock : void 0;
+		}
+		const seen = readLock(path);
+		if (seen === void 0) continue;
+		if (!stale(seen, now)) return void 0;
+		if (!removeStale(path, seen, id)) return void 0;
+	}
+}
+function paused(config, now) {
+	return config.pausedUntil !== void 0 && config.pausedUntil > now;
+}
+/** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
+async function captureOff(dataDir, store) {
+	turnOff(dataDir);
+	rmSync(join(dataDir, STATE_FILE), { force: true });
+	await store.remove();
+}
+/** The server said off: the controls say off and the spool and backoff go. The grant stays. */
+function serverOff$1(dataDir) {
+	turnOff(dataDir);
+	rmSync(join(dataDir, STATE_FILE), { force: true });
+	writeAtomic(join(dataDir, SERVER_OFF_FILE), "");
+}
+/** The kept grant, or `unreadable` when where it is kept can't be read just now. */
+async function readGrant(store, now) {
+	try {
+		return await store.read(now);
+	} catch (error) {
+		if (error instanceof GrantUnreadableError) return "unreadable";
+		throw error;
+	}
+}
+/**
+* Swaps the grant's refresh token for new tokens, under the lock. The kept grant is read again
+* first, so a newer one (a sign-in since this run began) is used rather than refreshed over.
+* The server rotates refresh tokens, so the new grant is kept the moment it comes back, before
+* it is used and whether or not this run goes on.
+*/
+async function renew(fetchFn, store, grant, now, origin, onRefreshed) {
+	const kept = await readGrant(store, now);
+	if (kept === "unreadable") return "retry";
+	if (kept === void 0 || kept.origin !== origin) return "signed-out";
+	if (kept.refreshToken !== grant.refreshToken && kept.accessExpiresAt > now + EXPIRY_MARGIN_MS$1) return {
+		grant: kept,
+		fresh: false
+	};
+	const result = await refresh(fetchFn, kept, now);
+	switch (result.kind) {
+		case "refreshed":
+			onRefreshed?.(result.grant);
+			try {
+				await store.write(result.grant);
+			} catch (error) {
+				if (!(error instanceof GrantNotKeptError)) throw error;
+			}
+			return {
+				grant: result.grant,
+				fresh: true
+			};
+		case "signed-out": return "signed-out";
+		case "retry": return "retry";
+	}
+}
+/** Sends what is spooled, as one run. A server's answer never makes it throw. */
+async function runSender(options) {
+	const { dataDir, store } = options;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+	const random = options.random ?? Math.random;
+	const log = options.log ?? (() => {});
+	const fetchFn = options.fetch ?? fetch;
+	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
+	pruneLedgers(dataDir, now());
+	if (!readConfig(dataDir).on) {
+		deleteSpool(dataDir);
+		return "off";
+	}
+	const lock = takeLock(dataDir, now());
+	if (lock === void 0) return "locked";
+	const started = now();
+	try {
+		const kept = await readGrant(store, now());
+		if (kept === "unreadable") {
+			const failures = readState(dataDir).failures + 1;
+			writeState(dataDir, {
+				failures,
+				notBefore: now() + backoffMs(failures, random)
+			});
+			log("sender.grant_unreadable", { failures });
+			return "unreadable";
+		}
+		let grant = kept;
+		if (grant === void 0 || grant.origin !== origin) {
+			await captureOff(dataDir, store);
+			return "signed-out";
+		}
+		let fresh = false;
+		let refreshedFor401 = false;
+		const backOff = (failures, event) => {
+			writeState(dataDir, {
+				failures,
+				notBefore: now() + backoffMs(failures, random)
+			});
+			log(event, { failures });
+		};
+		let sent = 0;
+		let requests = 0;
+		for (;;) {
+			if (now() - started > 12e4) return "out-of-time";
+			if (!lock.held()) return "locked";
+			lock.touch(now());
+			const config = readConfig(dataDir);
+			if (!config.on) {
+				deleteSpool(dataDir);
+				return "off";
+			}
+			if (paused(config, now())) return "paused";
+			const state = readState(dataDir);
+			if (state.notBefore > now()) {
+				const wait = state.notBefore - now();
+				if (now() - started + wait > 12e4) return "waiting";
+				await sleep(wait);
+				continue;
+			}
+			if (spooled(dataDir).length === 0) return "sent";
+			if (requests >= 60) {
+				log("sender.capped", {
+					sent,
+					requests
+				});
+				return "capped";
+			}
+			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$1 <= now()) {
+				const renewed = await renew(fetchFn, store, grant, now(), origin);
+				if (renewed === "signed-out") {
+					await captureOff(dataDir, store);
+					log("sender.signed_out", { sent });
+					return "signed-out";
+				}
+				if (renewed === "retry") {
+					backOff(state.failures + 1, "sender.refresh_retry");
+					continue;
+				}
+				grant = renewed.grant;
+				fresh = renewed.fresh;
+			}
+			const http = httpSender({
+				origin,
+				accessToken: grant.accessToken,
+				fetch: fetchFn,
+				now
+			});
+			let last;
+			switch (await flush(dataDir, { async send(body) {
+				requests += 1;
+				last = await http.send(body);
+				return last;
+			} })) {
+				case "empty": return "sent";
+				case "answered":
+				case "refused":
+					sent += 1;
+					if (state.failures > 0 || state.notBefore > 0) writeState(dataDir, FRESH);
+					refreshedFor401 = false;
+					fresh = false;
+					continue;
+				case "capture-off":
+					serverOff$1(dataDir);
+					log("sender.capture_off", { sent });
+					return "capture-off";
+				case "unauthorized": {
+					if (fresh) {
+						await captureOff(dataDir, store);
+						log("sender.signed_out", { sent });
+						return "signed-out";
+					}
+					if (refreshedFor401) {
+						backOff(state.failures + 1, "sender.unauthorized");
+						return "unauthorized";
+					}
+					refreshedFor401 = true;
+					if (!lock.held()) return "locked";
+					const renewed = await renew(fetchFn, store, grant, now(), origin);
+					if (renewed === "signed-out") {
+						await captureOff(dataDir, store);
+						log("sender.signed_out", { sent });
+						return "signed-out";
+					}
+					if (renewed === "retry") {
+						backOff(state.failures + 1, "sender.unauthorized");
+						return "unauthorized";
+					}
+					grant = renewed.grant;
+					fresh = renewed.fresh;
+					continue;
+				}
+				case "stop":
+					backOff(state.failures + 1, "sender.stopped");
+					return "stopped";
+				case "retry": {
+					const failures = state.failures + 1;
+					const answer = last;
+					const wait = retryWait(failures, answer?.kind === "retry" ? answer.retryAfterMs : void 0, random);
+					writeState(dataDir, {
+						failures,
+						notBefore: now() + wait
+					});
+					log("sender.retry", {
+						failures,
+						waitMs: wait
+					});
+					continue;
+				}
+			}
+		}
+	} finally {
+		lock.release();
+	}
+}
+
+// ../claude-code/src/forget.ts
+/** Where the server forgets captured turns, under the MCP host. */
+const FORGET_PATH = "/capture/forget";
+/** The most keys one forget names (packages/shared/src/mcp-gate.ts, MAX_CAPTURE_FORGET_KEYS). */
+const MAX_FORGET_KEYS = 50;
+/** The most keys an off takes back: 40 requests. */
+const MAX_DROP_KEYS = 2e3;
+/**
+* How far back an off looks for turns still waiting. A turn waits at most KEY_FAILED_DAYS (7,
+* open/contract) while the business's model key fails, and a day is added for clocks that differ.
+*/
+const DROP_MAX_AGE_MS = 6912e5;
+/**
+* How long an off spends taking turns back, lock wait included, before it signs out. The skill's
+* command has two minutes in all: past this, a request (REQUEST_TIMEOUT_MS) and the revoke still
+* fit, so a slow server never keeps the sign-in alive.
+*/
+const DROP_BUDGET_MS = 45e3;
+/** How long a forget-session waits for a send under way to finish. */
+const LOCK_WAIT_MS = 1e4;
+const LOCK_POLL_MS = 250;
+/** Refresh an access token this long before it ends. */
+const EXPIRY_MARGIN_MS = 6e4;
+async function forgetBatch(fetchFn, origin, accessToken, keys, now) {
+	let answer;
+	try {
+		answer = await request(fetchFn, new URL(FORGET_PATH, origin), {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${accessToken}`,
+				"content-type": "application/json"
+			},
+			body: JSON.stringify({ keys })
+		});
+	} catch {
+		return {
+			kind: "unavailable",
+			retryAfterMs: void 0
+		};
+	}
+	const retryAfterMs = retryAfterOf(answer.headers.get("retry-after"), now);
+	if (answer.status === 202) return {
+		kind: "forgotten",
+		taken: takenOf(answer.json, keys)
+	};
+	if (answer.status === 401) return { kind: "unauthorized" };
+	if (answer.status === 429) return {
+		kind: "limited",
+		retryAfterMs
+	};
+	if (answer.status === 408 || answer.status >= 500) return {
+		kind: "unavailable",
+		retryAfterMs
+	};
+	return { kind: "refused" };
+}
+/**
+* How many of `keys` the answer `json` names as taken back before they were saved. Only keys
+* this batch sent count, each once, so an answer can never say more were taken than were sent.
+*/
+function takenOf(json, keys) {
+	if (typeof json !== "object" || json === null) return 0;
+	const dropped = Reflect.get(json, "dropped");
+	if (!Array.isArray(dropped)) return 0;
+	const sent = new Set(keys);
+	return new Set(dropped.filter((key) => typeof key === "string" && sent.has(key))).size;
+}
+/**
+* Takes back the turns this machine sent that the server has kept but not yet saved, as capture
+* is turned off (docs/auto-capture-design.md, section 4). The keys come from every session's
+* ledger written in the last DROP_MAX_AGE_MS, newest first, at most MAX_DROP_KEYS, and go to POST
+* /capture/forget with `waiting_only`, MAX_FORGET_KEYS a request. The server takes back only what
+* still waits: nothing written is forgotten, and no forget is made, so what was kept before the
+* off stays. A key it never kept, or already wrote, takes nothing.
+*
+* It runs once capture is off, so nothing new is spooled, and under the sender lock, so no send
+* has a turn out: a turn sent before it is kept on the server by the time it asks. A send that
+* holds the lock past LOCK_WAIT_MS is not waited for, and the drop goes ahead. It sends no request
+* past DROP_BUDGET_MS, so the off always reaches its revoke. The ledgers are left as they are. A server's answer never makes it throw, and a failure stops at the batch it reached.
+*/
+async function dropWaiting(options) {
+	const { dataDir, store, onRenewed } = options;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+	const fetchFn = options.fetch ?? fetch;
+	const started = now();
+	let lock = takeLock(dataDir, now());
+	for (let waited = 0; lock === void 0 && waited < LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
+		await sleep(LOCK_POLL_MS);
+		lock = takeLock(dataDir, now());
+	}
+	try {
+		const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS);
+		if (keys.length === 0) return {
+			taken: 0,
+			incomplete: more
+		};
+		let incomplete = more || lock === void 0;
+		let taken = 0;
+		const kept = await readGrant(store, now());
+		if (kept === "unreadable" || kept === void 0) return {
+			taken,
+			incomplete: true
+		};
+		let origin;
+		try {
+			origin = originOf(kept.origin).origin;
+		} catch {
+			return {
+				taken,
+				incomplete: true
+			};
+		}
+		let grant = kept;
+		let refreshed = false;
+		try {
+			for (let done = 0; done < keys.length;) {
+				if (now() - started >= 45e3) return {
+					taken,
+					incomplete: true
+				};
+				lock?.touch(now());
+				if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
+					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					if (typeof renewed === "string") return {
+						taken,
+						incomplete: true
+					};
+					grant = renewed.grant;
+					refreshed = true;
+				}
+				const batch = keys.slice(done, done + 50);
+				const answer = await dropBatch(fetchFn, origin, grant.accessToken, batch);
+				if (answer === "unauthorized") {
+					if (refreshed) return {
+						taken,
+						incomplete: true
+					};
+					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					if (typeof renewed === "string") return {
+						taken,
+						incomplete: true
+					};
+					grant = renewed.grant;
+					refreshed = true;
+					continue;
+				}
+				if (answer === "failed") {
+					incomplete = true;
+					break;
+				}
+				taken += answer;
+				done += batch.length;
+				refreshed = false;
+			}
+		} catch {
+			return {
+				taken,
+				incomplete: true
+			};
+		}
+		return {
+			taken,
+			incomplete
+		};
+	} finally {
+		lock?.release();
+	}
+}
+/** Sends one drop: how many of `keys` were taken back, or why none were. */
+async function dropBatch(fetchFn, origin, accessToken, keys) {
+	let answer;
+	try {
+		answer = await request(fetchFn, new URL(FORGET_PATH, origin), {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${accessToken}`,
+				"content-type": "application/json"
+			},
+			body: JSON.stringify({
+				keys,
+				waiting_only: true
+			})
+		});
+	} catch {
+		return "failed";
+	}
+	if (answer.status === 200) return takenOf(answer.json, keys);
+	if (answer.status === 401) return "unauthorized";
+	return "failed";
+}
+/** Forgets `session`'s captured turns. A server's answer never makes it throw. */
+async function forgetSession(options) {
+	const { dataDir, session, store } = options;
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+	const fetchFn = options.fetch ?? fetch;
+	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
+	let lock = takeLock(dataDir, now());
+	for (let waited = 0; lock === void 0 && waited < LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
+		await sleep(LOCK_POLL_MS);
+		lock = takeLock(dataDir, now());
+	}
+	if (lock === void 0) return {
+		forgotten: 0,
+		taken: 0,
+		dropped: 0,
+		left: 0,
+		stop: "busy"
+	};
+	try {
+		const keys = takeKeys(dataDir, session);
+		const dropped = dropKeys(dataDir, keys);
+		let done = 0;
+		let taken = 0;
+		const stopped = (stop, retryAfterMs) => ({
+			forgotten: done - taken,
+			taken,
+			dropped,
+			left: keys.length - done,
+			stop,
+			...retryAfterMs === void 0 ? {} : { retryAfterMs }
+		});
+		if (keys.length === 0) return {
+			forgotten: 0,
+			taken: 0,
+			dropped,
+			left: 0
+		};
+		const kept = await readGrant(store, now());
+		if (kept === "unreadable") return stopped("unreadable");
+		if (kept === void 0 || kept.origin !== origin) return stopped("signed-out");
+		let grant = kept;
+		let refreshed = false;
+		while (done < keys.length) {
+			if (!lock.held()) return stopped("busy");
+			lock.touch(now());
+			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
+				const renewed = await renew(fetchFn, store, grant, now(), origin);
+				if (renewed === "signed-out") return stopped("signed-out");
+				if (renewed === "retry") return stopped("unavailable");
+				grant = renewed.grant;
+				refreshed = true;
+			}
+			const batch = keys.slice(done, done + 50);
+			const answer = await forgetBatch(fetchFn, origin, grant.accessToken, batch, now());
+			switch (answer.kind) {
+				case "forgotten":
+					forgotten(dataDir, session, batch);
+					done += batch.length;
+					taken += answer.taken;
+					refreshed = false;
+					continue;
+				case "unauthorized": {
+					if (refreshed) return stopped("signed-out");
+					const renewed = await renew(fetchFn, store, grant, now(), origin);
+					if (renewed === "signed-out") return stopped("signed-out");
+					if (renewed === "retry") return stopped("unavailable");
+					grant = renewed.grant;
+					refreshed = true;
+					continue;
+				}
+				case "limited": return stopped("limited", answer.retryAfterMs);
+				case "unavailable": return stopped("unavailable", answer.retryAfterMs);
+				case "refused": return stopped("refused");
+			}
+		}
+		return {
+			forgotten: done - taken,
+			taken,
+			dropped,
+			left: 0
+		};
+	} finally {
+		lock.release();
+	}
+}
+
+// ../claude-code/src/account.ts
+/**
+* Signs the person in through their browser and keeps the grant. Returns where it is kept;
+* `file` means the machine has no keychain, and `warn` has told the person so once.
+*
+* Refuses, before the browser opens, while the kept grant can't be read (a locked keychain):
+* the old grant couldn't be revoked, and would stay live on the server with no one holding it.
+* Otherwise the old grant is revoked, best effort, once the new one is granted. A new grant the
+* keychain won't keep is revoked too, so no grant is left live that nothing here holds.
+*/
+async function connectCapture(dataDir, options = {}) {
+	const store = options.store ?? new GrantStore(dataDir, options.warn ? { warn: options.warn } : {});
+	const now = options.now ?? Date.now;
+	const fetchFn = options.fetch ?? fetch;
+	let old;
+	try {
+		old = await store.read(now());
+	} catch (error) {
+		if (error instanceof GrantUnreadableError) throw new CaptureError("keychain-locked");
+		throw error;
+	}
+	const { scope: _scope, clientName: _clientName, ...asked } = options;
+	const grant = await signIn({
+		...asked,
+		scope: REQUESTED_SCOPE
+	});
+	if (old !== void 0 && old.refreshToken !== grant.refreshToken) await revoke(fetchFn, old);
+	try {
+		return await store.write(grant);
+	} catch (error) {
+		await revoke(fetchFn, grant);
+		if (error instanceof GrantNotKeptError) throw new CaptureError("keychain-refused");
+		throw error;
+	}
+}
+/**
+* Turns capture off: the controls say off, the turns sent but not yet saved are taken back
+* (`dropWaiting`) while the grant still works, every grant found is revoked on the server when it
+* can be reached and deleted here whether or not, then the spool, counts, backoff, session
+* ledgers and the server's off are deleted. The grant goes before the files, so a file that can't
+* be deleted never leaves it behind. `confirmed` is true only when there was a grant and the
+* server confirmed revoking every one found, with nowhere left unread; `waiting` says what was
+* taken back, and whether some turns may still be saved.
+*/
+async function disconnectCapture(dataDir, options = {}) {
+	turnOff(dataDir);
+	const store = options.store ?? new GrantStore(dataDir);
+	let confirmed = false;
+	let waiting = {
+		taken: 0,
+		incomplete: true
+	};
+	const renewed = [];
+	try {
+		try {
+			waiting = await dropWaiting({
+				dataDir,
+				store,
+				onRenewed: (grant) => renewed.push(grant),
+				...options.fetch ? { fetch: options.fetch } : {},
+				...options.now ? { now: options.now } : {},
+				...options.sleep ? { sleep: options.sleep } : {}
+			});
+		} catch {}
+		try {
+			const all = await store.readAll((options.now ?? Date.now)());
+			confirmed = !all.unreadable && all.grants.length > 0;
+			const tokens = new Set(all.grants.map((grant) => grant.refreshToken));
+			const grants = [...all.grants, ...renewed.filter((grant) => !tokens.has(grant.refreshToken))];
+			for (const grant of grants) if (!await revoke(options.fetch ?? fetch, grant)) confirmed = false;
+		} finally {
+			await store.remove();
+		}
+	} finally {
+		rmSync(join(dataDir, STATE_FILE), { force: true });
+		rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
+		deleteLedgers(dataDir);
+	}
+	return {
+		confirmed,
+		waiting
+	};
+}
+
+// ../claude-code/src/payload.ts
+/**
+* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
+* shape is refused, so an ID can't reach a path or carry text.
+*/
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** The longest text a hook reads. A longer one is not a turn worth keeping whole. */
+const MAX_HOOK_TEXT = 1e6;
+function isSessionId(value) {
+	return typeof value === "string" && ID.test(value);
+}
+/** `value` as a session ID, or undefined when it is not one. */
+function sessionIdOf(value) {
+	return isSessionId(value) ? value : void 0;
+}
+function isPromptId(value) {
+	return typeof value === "string" && ID.test(value);
+}
+/** `value` as a turn's ID, or undefined when it is not one. */
+function promptIdOf(value) {
+	return isPromptId(value) ? value : void 0;
+}
+
+// ../claude-code/src/command.ts
+/**
+* How long `allow` waits for the browser. The skill's command has two minutes in all, and one
+* that runs out aborts the skill with nothing said.
+*/
+const ALLOW_TIMEOUT_MS = 1e5;
+/** The usage line for a host's command. */
+function usageOf(command) {
+	return [
+		`Usage: ${command} [status | on | allow | off | forget-session]`,
+		"",
+		"  status          Whether capture is on, and what waits to be sent.",
+		"  on              What capture sends, and how to allow it.",
+		"  allow           Sign in if needed, and turn capture on.",
+		"  off             Turn capture off, sign this machine out and delete what waits here.",
+		"  forget-session  Forget what this session captured."
+	].join("\n");
+}
+/** Claude Code's usage, as the plugin's own command prints it. */
+const USAGE = usageOf("/metaphor:capture");
+const WHERE = {
+	keychain: "in the macOS keychain",
+	"secret-service": "in your system keychain",
+	file: "in a file only you can read, as this machine has no keychain"
+};
+const serverOffText = () => `Metaphor turned capture off: you turned it off in the console, or your business's owner turned it off for everyone. Turn it on in the console's Agents & MCP page, then run ${host().command} allow.`;
+const turns = (n) => `${n} ${n === 1 ? "turn" : "turns"}`;
+function serverOff(dataDir) {
+	return existsSync(join(dataDir, SERVER_OFF_FILE));
+}
+function status(context, origin) {
+	const { dataDir } = context;
+	const on = readConfig(dataDir).on;
+	const lines = [`Automatic capture is ${on ? "on" : "off"}.`];
+	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
+	const waiting = existsSync(join(dataDir, "spool")) ? spooled(dataDir).length : 0;
+	if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
+	const failures = readState(dataDir).failures;
+	if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
+	if (serverOff(dataDir)) lines.push(serverOffText());
+	if (context.session !== void 0) {
+		const left = countKeys(dataDir, context.session);
+		if (left > 0) lines.push(`This session captured ${turns(left)}. ${host().command} forget-session forgets them.`);
+	}
+	if (!on && !serverOff(dataDir)) lines.push("", `${host().command} on shows what capture sends, and how to allow it.`);
+	return lines.join("\n");
+}
+function notice(context, origin) {
+	if (readConfig(context.dataDir).on && signedIn(context.dataDir)) return `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+	return [
+		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
+		"",
+		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+		`Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
+		"Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
+		"",
+		`${host().command} off turns it off, deletes anything waiting here and signs this machine out.`,
+		`${host().command} forget-session forgets what a session captured.`,
+		"",
+		`To allow it, run ${host().command} allow. Your browser opens to sign in.`
+	].join("\n");
+}
+/** Turns the controls on, keeping any lists, and clears the server's off. */
+function turnOn(dataDir) {
+	if (!readConfig(dataDir).on) writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: true })}\n`);
+	rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
+}
+const signInFailed = () => ({
+	"sign-in-timed-out": `The sign-in didn't finish in time. Run ${host().command} allow again.`,
+	"sign-in-closed": `The sign-in didn't finish. Run ${host().command} allow again.`,
+	"consent-refused": "You said no in the browser, so capture stays off.",
+	"capture-not-granted": "The sign-in didn't allow capture, so it stays off.",
+	"keychain-locked": `Your keychain is locked. Unlock it, then run ${host().command} allow again.`,
+	"keychain-refused": "Your keychain didn't keep the sign-in, so capture stays off.",
+	network: "Metaphor couldn't be reached. Try again later.",
+	"metadata-unavailable": "Metaphor couldn't be reached. Try again later."
+});
+async function allow(context, origin) {
+	const { dataDir, store } = context;
+	const now = context.now ?? Date.now;
+	const wasOff = serverOff(dataDir);
+	const kept = await readGrant(store, now());
+	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
+	const lines = [];
+	if (kept === void 0 || kept.origin !== origin.origin) {
+		try {
+			await connectCapture(dataDir, {
+				store,
+				origin: origin.origin,
+				timeoutMs: ALLOW_TIMEOUT_MS,
+				...context.fetch ? { fetch: context.fetch } : {},
+				...context.now ? { now: context.now } : {},
+				...context.open ? { open: context.open } : {},
+				...context.listen ? { listen: context.listen } : {}
+			});
+		} catch (error) {
+			if (error instanceof CaptureError) return signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`;
+			return "The sign-in failed, so capture stays off.";
+		}
+		lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
+	}
+	turnOn(dataDir);
+	lines.push(`Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`);
+	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
+	lines.push(`${host().command} off turns it off.`);
+	return lines.join("\n");
+}
+async function off(context) {
+	const hadGrant = signedIn(context.dataDir);
+	const { confirmed, waiting } = await disconnectCapture(context.dataDir, {
+		store: context.store,
+		...context.fetch ? { fetch: context.fetch } : {},
+		...context.now ? { now: context.now } : {},
+		...context.sleep ? { sleep: context.sleep } : {}
+	});
+	const lines = ["Automatic capture is off. Nothing waiting here was sent, and this machine is signed out."];
+	if (waiting.taken > 0) lines.push(`${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
+	if (waiting.incomplete) lines.push("Some turns sent before the off may still be saved. Once they are, you can forget them in the console.");
+	if (hadGrant && !confirmed) lines.push("Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.");
+	lines.push("What was kept before stays in your memory. You can forget it in the console.");
+	return lines.join("\n");
+}
+function forgetText(result) {
+	const { forgotten, taken, dropped, left } = result;
+	const lines = [];
+	if (forgotten === 0 && taken === 0 && left === 0 && result.stop === void 0) return dropped > 0 ? `Deleted ${turns(dropped)} of this session that had not been sent.` : "This session has no captured turns to forget.";
+	if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} this session captured.`);
+	if (taken > 0) lines.push(`${turns(taken)} ${taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
+	if (dropped > 0) lines.push(`${turns(dropped)} had not been sent yet, and were deleted here.`);
+	const rest = `${turns(left)} ${left === 1 ? "is" : "are"} left to forget`;
+	switch (result.stop) {
+		case void 0: break;
+		case "busy":
+			lines.push("Capture is sending just now. Try again in a minute.");
+			break;
+		case "signed-out":
+			lines.push(`${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`);
+			break;
+		case "unreadable":
+			lines.push(`${rest}. Your keychain is locked: unlock it, then try again.`);
+			break;
+		case "limited": {
+			const minutes = Math.max(1, Math.ceil((result.retryAfterMs ?? 6e4) / 6e4));
+			lines.push(`${rest}. Your space has made as many forgets as it may for now: try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`);
+			break;
+		}
+		case "unavailable":
+			lines.push(`${rest}. Metaphor couldn't be reached: try again later.`);
+			break;
+		case "refused": lines.push(`${rest}. Metaphor refused the forget: forget them in the console.`);
+	}
+	return lines.join("\n");
+}
+async function forget(context, origin, named) {
+	const session = named === void 0 ? context.session : sessionIdOf(named);
+	if (session === void 0) return named === void 0 ? `No session to forget: run this inside a ${host().product} session.` : "That is not a session ID.";
+	return forgetText(await forgetSession({
+		dataDir: context.dataDir,
+		session,
+		store: context.store,
+		origin: origin.origin,
+		...context.fetch ? { fetch: context.fetch } : {},
+		...context.now ? { now: context.now } : {},
+		...context.sleep ? { sleep: context.sleep } : {}
+	}));
+}
+/** What the command prints for `args`, the words the person typed after it. */
+async function runCommand(args, context) {
+	const origin = originOf(context.origin ?? "https://mcp.metaphorlabs.io");
+	const [verb = "status", ...rest] = args.filter((word) => word.length > 0);
+	switch (verb.toLowerCase()) {
+		case "status":
+			if (rest.length > 0) break;
+			return status(context, origin);
+		case "on":
+			if (rest.length > 0) break;
+			return notice(context, origin);
+		case "allow":
+			if (rest.length > 0) break;
+			return allow(context, origin);
+		case "off":
+			if (rest.length > 0) break;
+			return off(context);
+		case "forget-session":
+			if (rest.length > 1) break;
+			return forget(context, origin, rest[0]);
+	}
+	return usageOf(host().command);
+}
+/** Reads `--data`, `--session` and the person's words after `--` from the command line. */
+function argsOf(argv, env) {
+	let data;
+	let session;
+	let i = 0;
+	for (; i < argv.length; i += 1) {
+		const arg = argv[i];
+		if (arg === "--") {
+			i += 1;
+			break;
+		}
+		if (arg === "--data") data = argv[++i];
+		else if (arg === "--session") session = argv[++i];
+	}
+	return {
+		dataDir: (data === void 0 ? void 0 : dataDirOf({ CLAUDE_PLUGIN_DATA: data })) ?? dataDirOf(env),
+		session: sessionIdOf(session),
+		words: argv.slice(i)
+	};
+}
+
+// src/host.ts
+const CODEX = {
+	client: "codex",
+	agent: "codex",
+	oauthClientName: "Metaphor capture for Codex",
+	keychainAccount: "codex",
+	assistant: "Codex",
+	product: "Codex",
+	command: "node <plugin>/dist/command.mjs --data <plugin data folder>",
+	attended: () => false
+};
+
+export { promptIdOf as a, GrantStore as c, readConfig as d, signedIn as f, MAX_HOOK_TEXT as i, dataDirOf as l, count as m, argsOf as n, sessionIdOf as o, useHost as p, runCommand as r, runSender as s, CODEX as t, handle as u };
+//# sourceMappingURL=host.mjs.map
