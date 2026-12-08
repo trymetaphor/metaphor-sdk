@@ -248,16 +248,95 @@ describe("empty and long turns", () => {
 });
 
 describe("time", () => {
-  it("strips in linear time on input built to defeat it", () => {
-    const opens = "<system-reminder>".repeat(20_000);
-    const halves = "<system-remind ".repeat(50_000);
-    const start = performance.now();
-    stripInjected(opens);
-    stripInjected(halves);
-    stripInjected("<command-name>".repeat(20_000));
-    stripInjected(`<system-reminder>${"<system-reminder>x</system-reminder>".repeat(20_000)}`);
-    stripInjected(`${"<".repeat(200_000)}${"a".repeat(200_000)}`);
-    clean(`${"<abc ".repeat(50_000)}`);
-    expect(performance.now() - start).toBeLessThan(1_000);
+  // Inputs built to defeat a stripper, each made of copies of one piece, with the count for the
+  // shorter input. Each runs through the stripper that would meet it.
+  const hostile: Record<string, { n: number; run: (n: number) => () => unknown }> = {
+    "opening tags with no close": {
+      n: 10_000,
+      run: (n) => () => stripInjected("<system-reminder>".repeat(n)),
+    },
+    "names cut short, with no >": {
+      n: 6_000,
+      run: (n) => () => stripInjected("<system-remind ".repeat(n)),
+    },
+    "command tags with no close": {
+      n: 6_000,
+      run: (n) => () => stripInjected("<command-name>".repeat(n)),
+    },
+    "closed blocks inside an unclosed one": {
+      n: 5_000,
+      run: (n) => () =>
+        stripInjected(`<system-reminder>${"<system-reminder>x</system-reminder>".repeat(n)}`),
+    },
+    "a run of < before the text": {
+      n: 100_000,
+      run: (n) => () => stripInjected(`${"<".repeat(n)}${"a".repeat(n)}`),
+    },
+    "short tags with no >, whole turn": {
+      n: 12_000,
+      run: (n) => () => clean("<abc ".repeat(n)),
+    },
+  };
+
+  // Milliseconds of CPU per call, not of the clock: on a crowded runner the clock also counts the
+  // time spent waiting for a CPU, and the longer input waits more. The inputs are made before the
+  // clock starts, so only the stripping counts. A call shorter than the CPU clock can measure is
+  // repeated until the calls together fill WINDOW_MS, so a short input's time is measured, not
+  // rounded up to the clock's grain.
+  const WINDOW_MS = 20;
+  const cpu = (strip: () => unknown): number => {
+    const started = process.cpuUsage();
+    let [calls, spentMs] = [0, 0];
+    do {
+      strip();
+      calls += 1;
+      const { user, system } = process.cpuUsage(started);
+      spentMs = (user + system) / 1000;
+    } while (spentMs < WINDOW_MS);
+    return spentMs / calls;
+  };
+
+  /** How many times the CPU time grows when the input grows sixteen times. */
+  const growth = (run: (n: number) => () => unknown, n: number): number => {
+    const [short, long] = [run(n), run(16 * n)];
+    let [shortMs, longMs] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    // Taking turns gives both lengths the same neighbours. The least of three drops a run
+    // that a collection or a busy neighbour slowed.
+    for (let turn = 0; turn < 3; turn++) {
+      shortMs = Math.min(shortMs, cpu(short));
+      longMs = Math.min(longMs, cpu(long));
+    }
+    return longMs / shortMs;
+  };
+
+  // Sixteen times the input: sixteen times the time if linear, 256 if quadratic. Measured 20
+  // times alone and 20 beside four more copies of this file and four busy CPUs, the code as it is
+  // gave 12.2 to 17.1 and the quadratic stripper below gave 219 to 247. The bound sits between,
+  // four times linear and a quarter of quadratic, and the CPU clock, unlike the wall clock, does
+  // not count time spent waiting for a CPU.
+  const BOUND = 64;
+
+  for (const [shape, { n, run }] of Object.entries(hostile)) {
+    it(`strips in time that grows with the input, not its square: ${shape}`, () => {
+      expect(growth(run, n)).toBeLessThan(BOUND);
+    });
+  }
+
+  // The mistake the shared search in clean.ts's TagReader avoids: looking for each tag's > from
+  // the tag itself. Text full of tags with no > then costs the square of its length.
+  const quadratic = (text: string): number => {
+    let found = 0;
+    for (let at = text.indexOf("<"); at !== -1; at = text.indexOf("<", at + 1)) {
+      if (text.indexOf(">", at) !== -1) found += 1;
+    }
+    return found;
+  };
+
+  it("fails a stripper that takes the square of the input's length", () => {
+    const run = (n: number) => {
+      const text = "<system-remind ".repeat(n);
+      return () => quadratic(text);
+    };
+    expect(growth(run, 2_000)).toBeGreaterThan(BOUND);
   });
 });
