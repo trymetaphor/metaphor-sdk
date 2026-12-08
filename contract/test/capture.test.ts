@@ -64,6 +64,7 @@ describe("what a capture's body names, as telemetry reads it", () => {
     const counts = captureCountsOf({
       retries: 2,
       spool_dropped: 3,
+      skipped_unreadable: 7,
       truncated: -4,
       skipped_secret: "5",
       someone_elses: 6,
@@ -77,6 +78,7 @@ describe("what a capture's body names, as telemetry reads it", () => {
       truncated: 0,
       spool_dropped: 3,
       retries: 2,
+      skipped_unreadable: 7,
     });
     expect(Object.keys(counts)).toEqual([...CAPTURE_COUNTS]);
     for (const nothing of [undefined, null, "retries", [1, 2], 5]) {

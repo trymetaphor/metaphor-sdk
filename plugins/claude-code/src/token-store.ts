@@ -21,6 +21,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { CLAUDE_CODE, host } from "./host.ts";
 import { SIGNED_IN_FILE } from "./policy.ts";
 import { writeAtomic } from "./spool.ts";
 
@@ -47,9 +48,12 @@ export const GRANT_FILE = "grant.json";
 /** Present once the person has been warned that the grant is kept in a file. */
 const WARNED_FILE = "grant-file-warned";
 
-/** The keychain item's service and account. Fixed names, safe to put in a command. */
+/**
+ * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
+ * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
+ */
 export const KEYCHAIN_SERVICE = "io.metaphorlabs.capture";
-export const KEYCHAIN_ACCOUNT = "claude-code";
+export const KEYCHAIN_ACCOUNT = CLAUDE_CODE.keychainAccount;
 
 /** How long one keychain command may take. A locked keychain that prompts is a failure. */
 const KEYCHAIN_TIMEOUT_MS = 10_000;
@@ -127,13 +131,14 @@ function isRecord(kept: Kept, record: string): boolean {
 
 /** The macOS login keychain, through /usr/bin/security. */
 export function macKeychain(run: Runner = runFile, security = "/usr/bin/security"): Backend {
+  const account = host().keychainAccount;
   const read = async (): Promise<Kept> => {
     const found = await run(security, [
       "find-generic-password",
       "-s",
       KEYCHAIN_SERVICE,
       "-a",
-      KEYCHAIN_ACCOUNT,
+      account,
       "-w",
     ]);
     if (found.code === SECURITY_ITEM_NOT_FOUND) return MISSING;
@@ -152,25 +157,20 @@ export function macKeychain(run: Runner = runFile, security = "/usr/bin/security
     async write(record) {
       const hex = Buffer.from(record, "utf8").toString("hex");
       // Fixed names and hex only, so the line splits into exactly these words.
-      const command = `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${KEYCHAIN_ACCOUNT} -w ${hex}\n`;
+      const command = `add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${account} -w ${hex}\n`;
       await run(security, ["-i"], command);
       return isRecord(await read(), record);
     },
     async remove() {
-      await run(security, [
-        "delete-generic-password",
-        "-s",
-        KEYCHAIN_SERVICE,
-        "-a",
-        KEYCHAIN_ACCOUNT,
-      ]);
+      await run(security, ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account]);
     },
   };
 }
 
 /** The Secret Service on Linux, through secret-tool, which reads the secret from stdin. */
 export function secretService(run: Runner, secretTool: string): Backend {
-  const attributes = ["service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT];
+  const account = host().keychainAccount;
+  const attributes = ["service", KEYCHAIN_SERVICE, "account", account];
   const read = async (): Promise<Kept> => {
     const found = await run(secretTool, ["lookup", ...attributes]);
     if (found.code === 0 && found.stdout.length > 0)

@@ -21,6 +21,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type CaptureClient, MAX_CAPTURE_COUNT } from "@metaphoriclabs/contract/capture";
 import { MAX_TURN_TEXT } from "./clean.ts";
+import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";
 import { isTurnKey, type Role, type TurnKey } from "./keys.ts";
 import {
@@ -34,9 +35,6 @@ import {
   unspoolSent,
 } from "./spool.ts";
 import { PLUGIN_VERSION } from "./version.ts";
-
-/** The client this plugin names in each capture, from the list the server takes. */
-const CLIENT = "claude-code" satisfies CaptureClient;
 
 /** The most turns and bytes one request may carry (apps/api/src/mcp-capture.ts). */
 export const MAX_BATCH_TURNS = 20;
@@ -83,7 +81,7 @@ export function bodyOf(
     if (value !== undefined && value > 0) sent[name] = Math.min(value, MAX_CAPTURE_COUNT);
   }
   return {
-    client: CLIENT,
+    client: host().client,
     plugin_version: PLUGIN_VERSION,
     turns: turns.map(({ key, role, text }) => ({ key, role, text })),
     ...(Object.keys(sent).length > 0 ? { counts: sent } : {}),

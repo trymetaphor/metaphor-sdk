@@ -7,6 +7,7 @@
 // Errors say what failed by a fixed code. They never hold a token, a body or an address, so an
 // error can be logged or shown as it is.
 
+import { host } from "./host.ts";
 import { PLUGIN_VERSION } from "./version.ts";
 
 /** How long one request may take, from sending to the whole answer. */
@@ -15,7 +16,10 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** The most of an answer read. Every answer the plugin reads is a few KiB. */
 const MAX_ANSWER_BYTES = 256 * 1024;
 
-export const USER_AGENT = `metaphor-claude-code/${PLUGIN_VERSION}`;
+/** The User-Agent of every request: the agent's name and the plugin's version, nothing more. */
+export function userAgent(): string {
+  return `metaphor-${host().agent}/${PLUGIN_VERSION}`;
+}
 
 export type Fetch = typeof fetch;
 
@@ -96,7 +100,7 @@ export async function request(
   try {
     response = await fetchFn(url, {
       method: init.method,
-      headers: { "user-agent": USER_AGENT, accept: "application/json", ...init.headers },
+      headers: { "user-agent": userAgent(), accept: "application/json", ...init.headers },
       ...(init.body === undefined ? {} : { body: init.body }),
       redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

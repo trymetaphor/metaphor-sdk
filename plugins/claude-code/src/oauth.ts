@@ -16,6 +16,7 @@
 // token must be on the MCP host itself; the browser may go to the console's host.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { host } from "./host.ts";
 import { CaptureError, type Fetch, fieldOf, form, request, safeUrl } from "./http.ts";
 import { type Callback, listenLoopback, type Opener, openBrowser } from "./loopback.ts";
 import type { Grant } from "./token-store.ts";
@@ -128,7 +129,7 @@ export async function register(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client_name: "Metaphor capture for Claude Code",
+      client_name: host().oauthClientName,
       application_type: "native",
       redirect_uris: [redirectUri],
       token_endpoint_auth_method: "none",

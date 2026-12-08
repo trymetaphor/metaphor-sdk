@@ -34,6 +34,9 @@ export const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(
  * - `truncated`: turns cut to the longest a turn may be.
  * - `spool_dropped`: turns dropped from the machine's queue unsent: too old, too many, or refused.
  * - `retries`: sends that did not get through and were tried again.
+ * - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
+ *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
+ *   guess.
  */
 export const CAPTURE_COUNTS = [
   "skipped_headless",
@@ -44,6 +47,7 @@ export const CAPTURE_COUNTS = [
   "truncated",
   "spool_dropped",
   "retries",
+  "skipped_unreadable",
 ] as const;
 export type CaptureCount = (typeof CAPTURE_COUNTS)[number];
 
@@ -90,6 +94,7 @@ export function captureCountsOf(value: unknown): Record<CaptureCount, number> {
     truncated: read("truncated"),
     spool_dropped: read("spool_dropped"),
     retries: read("retries"),
+    skipped_unreadable: read("skipped_unreadable"),
   };
 }
 

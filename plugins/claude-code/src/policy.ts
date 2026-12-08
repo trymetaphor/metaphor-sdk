@@ -13,21 +13,8 @@
 //
 // Paths and remotes are matched here and never leave the machine.
 //
-// Headless runs. Claude Code gives no hook field that says a run is headless, so this reads
-// three variables Claude Code sets in the processes it starts. None of them is in the
-// environment-variable reference (https://code.claude.com/docs/en/env-vars.md, read
-// 2026-12-03), so a missing or unknown value is a skip: a change on Claude Code's side stops
-// capture rather than widening it. A turn is captured only when all three hold:
-//
-// - CLAUDE_CODE_ENTRYPOINT is `cli` or `claude-vscode`, the interactive terminal and IDE. Its
-//   values are documented only as the `app.entrypoint` telemetry attribute
-//   (https://code.claude.com/docs/en/monitoring-usage.md). A real `claude -p` reports `sdk-cli`.
-// - CLAUDE_CODE_SESSION_ATTENDED is exactly `1`. A real `claude -p` and a background job set it
-//   to `0`.
-// - CLAUDE_JOB_DIR is unset. A background job sets it, and reports CLAUDE_CODE_ENTRYPOINT=cli.
-//
-// These values were observed by running Claude Code 2.1.334, not read in its documentation,
-// and must be checked again when Claude Code changes.
+// Headless runs are told apart by the host the plugin serves (host.ts): Claude Code's check is
+// in attended.ts.
 //
 // Paths are compared after the system resolves symlinks, and without letter case on macOS and
 // Windows, whose file systems usually ignore it. Git remotes are read by asking git, so
@@ -37,10 +24,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { host } from "./host.ts";
 import type { SessionId } from "./payload.ts";
 
-/** The entry points that are a person at an interactive session. */
-export const INTERACTIVE_ENTRYPOINTS: ReadonlySet<string> = new Set(["cli", "claude-vscode"]);
+export { attended, INTERACTIVE_ENTRYPOINTS } from "./attended.ts";
 
 /** The controls file, in the plugin's data directory. */
 export const CONFIG_FILE = "capture.json";
@@ -322,17 +309,6 @@ export interface Where {
   readonly subagent: boolean;
 }
 
-/** Whether a person is at this run. All three variables in the header must say so. */
-export function attended(env: Readonly<Record<string, string | undefined>>): boolean {
-  const entrypoint = env.CLAUDE_CODE_ENTRYPOINT;
-  return (
-    entrypoint !== undefined &&
-    INTERACTIVE_ENTRYPOINTS.has(entrypoint) &&
-    env.CLAUDE_CODE_SESSION_ATTENDED === "1" &&
-    env.CLAUDE_JOB_DIR === undefined
-  );
-}
-
 /** Whether to capture a turn at `where`, or why it is skipped. */
 export function decide(
   where: Where,
@@ -343,7 +319,7 @@ export function decide(
   platform: NodeJS.Platform = process.platform,
 ): { readonly capture: true } | { readonly capture: false; readonly skip: Skip } {
   if (!config.on) return { capture: false, skip: "off" };
-  if (!attended(env)) return { capture: false, skip: "headless" };
+  if (!host().attended(env)) return { capture: false, skip: "headless" };
   if (where.subagent) return { capture: false, skip: "subagent" };
   if (config.pausedUntil !== undefined && now < config.pausedUntil) {
     return { capture: false, skip: "paused" };
