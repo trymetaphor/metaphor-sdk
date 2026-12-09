@@ -332,14 +332,14 @@ class Forget(BaseModel):
     ]
     state: str
     """
-    Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and nothing of it can be read. `erased`: every key that could open a copy of it is destroyed too.
+    Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and what it took is deleted from the space, but an older copy of the space could still open it. `erased`: every key that could open a copy of it is destroyed too.
     """
     undo_until: Annotated[
         AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])
     ]
     erased_at: Annotated[AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])]
     """
-    When every key that could open a copy is, or will be, destroyed.
+    When the last key that could open a copy was destroyed. Null until `state` is `erased`.
     """
 
 
