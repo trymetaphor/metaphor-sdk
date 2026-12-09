@@ -17,6 +17,7 @@ This repository is a read-only copy of the `open/` directory in Metaphor's main 
 | `brand/`               | `@metaphorlabs/brand`      | Design tokens                                                       |
 | `secrets/`             | `@metaphorlabs/secrets`    | The rules that mask credentials before text is stored or sent       |
 | `bench/`               | `@metaphorlabs/bench`      | The published benchmark and its runner                              |
+| `brain/`               | `@metaphorlabs/brain`      | Imports a folder of markdown into a space                           |
 | `plugins/claude-code/` |                            | Claude Code plugin: the remote MCP server and automatic capture     |
 | `plugins/grok/`        |                            | Grok Build plugin: the remote MCP server                            |
 | `examples/`            |                            | Runnable examples                                                   |

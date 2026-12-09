@@ -1,0 +1,453 @@
+// An import: the folder's files written to a space as memories, each proven by reading it back,
+// and the memories of files changed or deleted since the last run forgotten.
+//
+// The record of what was sent stays in the folder (state.ts), so a run sends only what changed.
+// It is saved as the run goes, so a run that stops part way loses nothing it did.
+
+import { createHash } from "node:crypto";
+import type { Client } from "@metaphorlabs/sdk";
+import { MetaphorApiError, MetaphorConnectionError } from "@metaphorlabs/sdk";
+import { historyOf, listFiles, openInside } from "./files.ts";
+import { attemptOf, baseIdOf, idsOf, memoriesOf, pathRefusal } from "./memories.ts";
+import {
+  emptyTarget,
+  type FileRecord,
+  lockState,
+  readState,
+  type TargetRecord,
+  writeState,
+} from "./state.ts";
+
+/** The calls an import makes. */
+export interface BrainClient {
+  remember: Client["remember"];
+  forget: Client["forget"];
+  memories: Pick<Client["memories"], "waitUntilWritten">;
+}
+
+/** The largest file an import reads. */
+const FILE_MAX = 1024 * 1024;
+/** How many times one write waits on a full inbox before the run stops. */
+const FULL_TRIES = 20;
+/** How often one file may take new IDs in a run, after a conflict or a forgotten ID. */
+const REKEYS_MAX = 8;
+/** The most tries a file's content is named on, which keeps its source IDs short. */
+const ATTEMPTS_MAX = 99_999;
+
+export interface ImportOptions {
+  /** The folder to import. */
+  root: string;
+  client: BrainClient;
+  /**
+   * Names the place the memories go, such as the API's address, the space and the user. Each
+   * target keeps its own record, so one folder can be imported to several places.
+   */
+  target: string;
+  /** The source name the memories are written under. Defaults to `brain`. */
+  source?: string;
+  /** Files to take besides markdown, by path inside the folder. */
+  named?: readonly string[];
+  /** Says what a run would do, and sends nothing. */
+  dryRun?: boolean;
+  /** The most writes left waiting to be proven at once. The API keeps at most 1,000 waiting. */
+  waitingMax?: number;
+  /** How long to wait for one memory to be written, in milliseconds. Defaults to 10 minutes. */
+  proveTimeoutMs?: number;
+  signal?: AbortSignal;
+  /** Called as each file is proven written, with how many are done of how many to write. */
+  onProgress?: (done: number, total: number) => void;
+  /** How the run waits, where the API says to. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+export interface ImportReport {
+  /** Files the folder lists. */
+  files: number;
+  /** Files written and read back, or on a dry run, to write. */
+  written: number;
+  /** Files sent before and not changed since. */
+  unchanged: number;
+  /** Files sent but not yet read back written; the next run checks them again. */
+  waiting: number;
+  /** Files left out, and why. */
+  refused: Array<{ path: string; reason: string }>;
+  /** Memories forgotten, or on a dry run, to forget. */
+  forgotten: number;
+  /** Memories still to forget, on a later run. */
+  forgetsLeft: number;
+  /** Why the run stopped short, or null. */
+  stopped: string | null;
+}
+
+interface Planned {
+  path: string;
+  key: string;
+  date: number;
+  memories: string[];
+  hash: string;
+}
+
+const sha256 = (text: string | Buffer) => createHash("sha256").update(text).digest("hex");
+
+const defaultSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+
+const codeOf = (error: unknown) => (error instanceof MetaphorApiError ? error.code : null);
+
+/** A refusal that is about this one file, so the run goes on without it. */
+const FILE_REFUSALS = new Set(["invalid-request", "content-too-large", "payload-too-large"]);
+
+const isForgetLimit = (error: unknown) =>
+  error instanceof MetaphorApiError &&
+  error.status === 429 &&
+  (error.limit === "forgets-per-hour" || error.code === "open-forgets");
+
+/** What a file reads as, or why it is left out. */
+async function readText(root: string, path: string): Promise<string | { refused: string }> {
+  const refusal = pathRefusal(path);
+  if (refusal) return { refused: refusal };
+  const handle = await openInside(root, path);
+  if (!handle) return { refused: "a link" };
+  let bytes: Buffer;
+  try {
+    if ((await handle.stat()).size > FILE_MAX) return { refused: "over 1 MiB" };
+    bytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+  if (bytes.length > FILE_MAX) return { refused: "over 1 MiB" };
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return { refused: "not UTF-8 text" };
+  }
+}
+
+/** Writes a folder to a space, and forgets what it no longer holds. */
+export async function importBrain(options: ImportOptions): Promise<ImportReport> {
+  const {
+    root,
+    client,
+    target,
+    source = "brain",
+    dryRun = false,
+    waitingMax = 900,
+    proveTimeoutMs = 600_000,
+    signal,
+    onProgress,
+    sleep = defaultSleep,
+  } = options;
+  const call = signal === undefined ? {} : { signal };
+  if (!Number.isSafeInteger(waitingMax) || waitingMax < 1) {
+    throw new RangeError("waitingMax must be a whole number of at least 1.");
+  }
+
+  // Listing first: it checks the folder is one before anything is written into it.
+  const listing = await listFiles(
+    root,
+    options.named === undefined ? {} : { named: options.named },
+  );
+  const history = await historyOf(root);
+  const unlock = dryRun ? async () => {} : await lockState(root);
+  try {
+    const state = await readState(root);
+    const record: TargetRecord = state.targets[target] ?? emptyTarget();
+    const report: ImportReport = {
+      files: listing.files.length,
+      written: 0,
+      unchanged: 0,
+      waiting: 0,
+      refused: [...listing.refused],
+      forgotten: 0,
+      forgetsLeft: 0,
+      stopped: null,
+    };
+
+    if (listing.files.length === 0 && Object.keys(record.files).length > 0) {
+      throw new Error(
+        "The folder lists no files to import, so nothing was forgotten. Check the folder and its ignore files.",
+      );
+    }
+
+    // Each file's memories, in the order they are written: oldest first by their last change in
+    // git, then files git has no history of, each in path order.
+    const planned: Planned[] = [];
+    for (const path of listing.files) {
+      const text = await readText(root, path);
+      if (typeof text !== "string") {
+        report.refused.push({ path, reason: text.refused });
+        continue;
+      }
+      const seen = history.get(path);
+      const memories = memoriesOf({ path, text, authors: seen?.authors ?? [] });
+      planned.push({
+        path,
+        key: baseIdOf(path),
+        date: seen?.date ?? Number.POSITIVE_INFINITY,
+        memories,
+        hash: sha256(memories.join("\0")),
+      });
+    }
+    planned.sort((a, b) => a.date - b.date || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
+    // A file the folder no longer lists is forgotten. One it lists but left out, such as one
+    // grown over 1 MiB, keeps its memories until it is deleted.
+    const listed = new Set([
+      ...listing.files.map((path) => baseIdOf(path)),
+      ...listing.refused.map(({ path }) => baseIdOf(path)),
+    ]);
+    const forget = [...record.forget];
+    for (const [key, file] of Object.entries(record.files)) {
+      if (listed.has(key)) continue;
+      forget.push(...file.replaces, ...file.ids);
+      if (!dryRun) delete record.files[key];
+    }
+
+    // A file emptied of text holds no memory now: its old ones go as a deleted file's do.
+    for (const file of planned) {
+      const before = record.files[file.key];
+      if (file.memories.length > 0 || !before) continue;
+      forget.push(...before.replaces, ...before.ids);
+      if (!dryRun) delete record.files[file.key];
+    }
+
+    const toWrite = planned.filter((file) => {
+      const before = record.files[file.key];
+      const same = before !== undefined && before.content === file.hash && before.written;
+      if (same || file.memories.length === 0) report.unchanged++;
+      return !same && file.memories.length > 0;
+    });
+
+    if (dryRun) {
+      report.written = toWrite.length;
+      for (const file of toWrite) {
+        const before = record.files[file.key];
+        if (before && before.content !== file.hash) forget.push(...before.replaces, ...before.ids);
+      }
+      report.forgotten = new Set(forget).size;
+      report.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      return report;
+    }
+
+    record.forget = unique(forget);
+    state.targets[target] = record;
+    const save = () => writeState(root, state);
+    await save();
+
+    // Files sent and not yet proven, oldest first, and how many memories they hold.
+    const pending: Planned[] = [];
+    let waiting = 0;
+
+    // How often each file took new IDs this run: a few at most, so a run always ends.
+    const rekeys = new Map<string, number>();
+    const mayRekey = (file: Planned) => (rekeys.get(file.key) ?? 0) < REKEYS_MAX;
+    const rekeyed = (file: Planned) => rekeys.set(file.key, (rekeys.get(file.key) ?? 0) + 1);
+
+    const prove = async (file: Planned): Promise<"done" | "rekey"> => {
+      const entry = record.files[file.key];
+      if (!entry) return "done";
+      try {
+        for (const id of entry.memories) {
+          await client.memories.waitUntilWritten(id, {
+            timeoutMs: proveTimeoutMs,
+            ...(signal === undefined ? {} : { signal }),
+          });
+        }
+      } catch (error) {
+        const code = codeOf(error);
+        if (code === "not-found" && mayRekey(file)) {
+          // The memory under this ID was forgotten, by a run whose record is gone or before the
+          // file came back, and the same content sent again leaves it forgotten. Take new IDs.
+          return "rekey";
+        }
+        if (code === "not-saved" || code === "not-found") {
+          report.refused.push({ path: file.path, reason: code });
+          return "done";
+        }
+        if (code === "not-ready" || error instanceof MetaphorConnectionError) {
+          // Not written within the wait: the next run reads it again.
+          report.waiting++;
+          return "done";
+        }
+        throw error;
+      }
+      entry.written = true;
+      // The new version is in the space: only now is the old one forgotten.
+      record.forget = unique([...record.forget, ...entry.replaces]);
+      entry.replaces = [];
+      report.written++;
+      onProgress?.(report.written, toWrite.length);
+      return "done";
+    };
+
+    const proveOldest = async () => {
+      const file = pending.shift();
+      if (!file) return;
+      waiting -= file.memories.length;
+      if ((await prove(file)) === "rekey") {
+        const entry = record.files[file.key];
+        if (entry) {
+          rekeyed(file);
+          await sendAndQueue(
+            file,
+            freshIds(file, entry.ids),
+            unique([...entry.replaces, ...entry.ids]),
+          );
+        }
+      }
+      await save();
+    };
+
+    /**
+     * New IDs for a file's content: the first try after any of these IDs made for the same
+     * content, that no forget waiting in the record would take.
+     */
+    const freshIds = (file: Planned, before: readonly string[]): string[] => {
+      const queued = new Set([...record.forget, ...before]);
+      let attempt = Math.max(0, ...before.map((id) => attemptOf(id, file.hash) + 1));
+      let ids = idsOf(file.path, file.hash, file.memories.length, attempt);
+      while (ids.some((id) => queued.has(id)) && attempt < ATTEMPTS_MAX) {
+        attempt++;
+        ids = idsOf(file.path, file.hash, file.memories.length, attempt);
+      }
+      return ids;
+    };
+
+    const sendAndQueue = async (file: Planned, ids: string[], replaces: string[]) => {
+      if ((await send(file, ids, replaces)) === "refused") return;
+      pending.push(file);
+      waiting += file.memories.length;
+    };
+
+    for (const file of toWrite) {
+      signal?.throwIfAborted();
+      while (pending.length > 0 && waiting + file.memories.length > waitingMax) {
+        await proveOldest();
+      }
+
+      const before = record.files[file.key];
+      let ids: string[];
+      let replaces: string[];
+      if (!before) {
+        ids = file.memories.map((_, n) => baseIdOf(file.path, n + 1));
+        // A file deleted and added again may still have its old memories waiting to be
+        // forgotten: never write under an ID a waiting forget would take.
+        const queued = new Set(record.forget);
+        if (ids.some((id) => queued.has(id))) ids = freshIds(file, ids);
+        replaces = [];
+      } else if (before.content === file.hash) {
+        // Sent before and never proven: send the same memories again.
+        ids = before.ids;
+        replaces = before.replaces;
+      } else {
+        ids = freshIds(file, before.ids);
+        replaces = unique([...before.replaces, ...before.ids]);
+      }
+
+      await sendAndQueue(file, ids, replaces);
+    }
+    while (pending.length > 0) await proveOldest();
+
+    async function send(
+      file: Planned,
+      firstIds: string[],
+      replaces: string[],
+    ): Promise<"sent" | "refused"> {
+      let ids = firstIds;
+      const entry: FileRecord = { content: file.hash, ids, memories: [], written: false, replaces };
+      // Kept before the first send, so a run that stops here still knows what to forget.
+      record.files[file.key] = entry;
+      await save();
+      for (let part = 0; part < file.memories.length; part++) {
+        const content = file.memories[part];
+        for (let tries = 0; ; tries++) {
+          signal?.throwIfAborted();
+          const id = ids[part];
+          if (content === undefined || id === undefined) throw new Error("A part with no ID.");
+          try {
+            const written = await client.remember({ content, source: { name: source, id } }, call);
+            entry.memories[part] = written.id;
+            break;
+          } catch (error) {
+            const code = codeOf(error);
+            if (code === "conflict" && mayRekey(file)) {
+              // A memory under this ID holds other content: the file changed since a run whose
+              // record is gone. Write it under the next IDs, and forget these once it is in.
+              rekeyed(file);
+              const old = ids;
+              ids = freshIds(file, old);
+              entry.ids = ids;
+              entry.replaces = unique([...replaces, ...old]);
+              replaces = entry.replaces;
+              entry.memories = [];
+              part = -1;
+              await save();
+              break;
+            }
+            if (code !== null && FILE_REFUSALS.has(code)) {
+              report.refused.push({ path: file.path, reason: code });
+              await save();
+              return "refused";
+            }
+            if (error instanceof MetaphorApiError && error.status === 429 && tries < FULL_TRIES) {
+              // The space has too much waiting. Prove what this run sent, then wait as it says.
+              if (pending.length > 0) {
+                while (pending.length > 0) await proveOldest();
+              } else if (error.retryAfter !== null) {
+                await sleep(error.retryAfter * 1000, signal);
+              } else {
+                throw error;
+              }
+              continue;
+            }
+            throw error;
+          }
+        }
+      }
+      await save();
+      return "sent";
+    }
+
+    // Forgets last, after every new version is in.
+    while (record.forget.length > 0) {
+      signal?.throwIfAborted();
+      const id = record.forget[0];
+      if (id === undefined) break;
+      try {
+        await client.forget({ source: { name: source, id } }, call);
+      } catch (error) {
+        if (isForgetLimit(error)) {
+          report.stopped =
+            codeOf(error) === "open-forgets"
+              ? "The space has too many forgets open. The rest are forgotten on a later run."
+              : "The space's forgets for this hour are used. The rest are forgotten on a later run.";
+          break;
+        }
+        throw error;
+      }
+      record.forget.shift();
+      report.forgotten++;
+      await save();
+    }
+    report.forgetsLeft = record.forget.length;
+    report.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    await save();
+    return report;
+  } finally {
+    await unlock();
+  }
+}
+
+function unique(ids: readonly string[]): string[] {
+  return [...new Set(ids)];
+}
