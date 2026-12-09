@@ -2,7 +2,7 @@
 description: Turn Metaphor's automatic capture on or off, see where it stands, or forget what a session captured.
 argument-hint: "[status | on | allow | off | forget-session]"
 disable-model-invocation: true
-allowed-tools: Bash(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/command-main.mjs" *)
 ---
 
 !`node "${CLAUDE_PLUGIN_ROOT}/dist/command-main.mjs" --data "${CLAUDE_PLUGIN_DATA}" --session "${CLAUDE_SESSION_ID}" -- '$0' '$1'`

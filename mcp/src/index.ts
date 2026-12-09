@@ -19,12 +19,12 @@
 
 import {
   type Forget as ForgetAnswer,
+  ForgetMemoryIds,
   type Recall,
   RecallRequest,
   SHARED_SPACE_LABEL,
   WriteMemory,
   type WrittenMemory as WrittenAnswer,
-  WrittenMemory,
 } from "@metaphorlabs/contract";
 import { z } from "zod";
 import {
@@ -109,7 +109,7 @@ const forget = {
   title: "Forget",
   description: `Forget memories by their IDs, as remember and recall give them. They leave recall at once. You can't undo it. The person can, until the time the answer gives, with their own API key that may forget: POST /v1/spaces/personal/forgets/{forget_id}/undo, with the forget's ID from the answer. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
   inputSchema: {
-    memory_ids: z.array(WrittenMemory.shape.id).min(1).max(100),
+    memory_ids: ForgetMemoryIds,
   },
   annotations: {
     title: "Forget",

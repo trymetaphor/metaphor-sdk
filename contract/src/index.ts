@@ -615,10 +615,14 @@ const MemoryId = z
 /** A memory to keep, with where it came from and who may see it. */
 export const WriteMemory = z
   .strictObject({
-    content: z.string().min(1).max(32_000).regex(/\S/).openapi({
-      description:
+    content: z
+      .string()
+      .min(1)
+      .max(32_000)
+      .regex(/\S/)
+      .describe(
         "What to remember: up to 32,000 characters, not all of them white space. It is never written to a log.",
-    }),
+      ),
     source: Source,
     occurred_at: Time.nullable().default(null).openapi({
       description:
@@ -707,12 +711,17 @@ export const RECALL_LIMIT_MAX = 200;
 /** A question for recall, and how much it may return. */
 export const RecallRequest = z
   .strictObject({
-    question: z.string().min(1).max(4000).openapi({
-      description: "The question, in the user's words. It is never written to a log.",
-    }),
-    budget: z.int().min(100).max(10_000).default(2000).openapi({
-      description: "The most tokens the answer's lines may take together.",
-    }),
+    question: z
+      .string()
+      .min(1)
+      .max(4000)
+      .describe("The question, in the user's words. It is never written to a log."),
+    budget: z
+      .int()
+      .min(100)
+      .max(10_000)
+      .default(2000)
+      .describe("The most tokens the answer's lines may take together."),
     limit: z.int().min(1).max(RECALL_LIMIT_MAX).optional().openapi({
       description:
         "The most lines to return: the first `limit` of the lines the budget allows, in their order. Unset, every line the budget allows is returned.",
@@ -746,6 +755,15 @@ export type RecallItem = z.infer<typeof RecallItem>;
 export const Recall = z.object({ items: z.array(RecallItem) }).openapi("Recall");
 export type Recall = z.infer<typeof Recall>;
 
+/** The memories a forget names, by ID. */
+export const ForgetMemoryIds = z
+  .array(MemoryId)
+  .min(1)
+  .max(100)
+  .describe(
+    "The memories to forget. An ID that names no memory the acting user can forget is passed over without an error, and the answer reads the same.",
+  );
+
 /** What to forget. */
 export const ForgetRequest = z
   .union([
@@ -755,10 +773,7 @@ export const ForgetRequest = z
       }),
     }),
     z.strictObject({
-      memory_ids: z.array(MemoryId).min(1).max(100).openapi({
-        description:
-          "The memories to forget. An ID that names no memory the acting user can forget is passed over without an error, and the answer reads the same.",
-      }),
+      memory_ids: ForgetMemoryIds,
     }),
     z.strictObject({
       source: Source.pick({ name: true, id: true }),
