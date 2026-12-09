@@ -15,10 +15,10 @@ import {
   type Slot,
   usageOf,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
-import { wordsLast } from "@metaphoriclabs/cursor-plugin/args";
-import { pluginDataDir } from "@metaphoriclabs/cursor-plugin/data-dir";
-import { recallUsage, runRecallCommand } from "@metaphoriclabs/cursor-plugin/recall-command";
+} from "@metaphorlabs/claude-code-plugin/core";
+import { wordsLast } from "@metaphorlabs/cursor-plugin/args";
+import { pluginDataDir } from "@metaphorlabs/cursor-plugin/data-dir";
+import { recallUsage, runRecallCommand } from "@metaphorlabs/cursor-plugin/recall-command";
 import { OPENCODE } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

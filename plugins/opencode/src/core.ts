@@ -31,14 +31,14 @@ import {
   SPOOL_DIR,
   sessionIdOf,
   turnKey,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import {
   RECALL_DEADLINE_MS,
   recallFor,
   type StartRefresh,
-} from "@metaphoriclabs/cursor-plugin/recall";
-import { refreshRecall } from "@metaphoriclabs/cursor-plugin/refresh";
-import { captureOn, sessionContextOf } from "@metaphoriclabs/cursor-plugin/session-context";
+} from "@metaphorlabs/cursor-plugin/recall";
+import { refreshRecall } from "@metaphorlabs/cursor-plugin/refresh";
+import { captureOn, sessionContextOf } from "@metaphorlabs/cursor-plugin/session-context";
 import { ATTENDED_ENV } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

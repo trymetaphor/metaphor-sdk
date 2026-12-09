@@ -1,17 +1,17 @@
-# @metaphoriclabs/sdk
+# @metaphorlabs/sdk
 
-TypeScript SDK for the Metaphor API: remember, recall and forget, typed by `@metaphoriclabs/contract`. It needs Node.js 20 or later, or another runtime with `fetch`, `AbortSignal.any` and `crypto.randomUUID`.
+TypeScript SDK for the Metaphor API: remember, recall and forget, typed by `@metaphorlabs/contract`. It needs Node.js 20 or later, or another runtime with `fetch`, `AbortSignal.any` and `crypto.randomUUID`.
 
 ## Install
 
 ```sh
-npm install @metaphoriclabs/sdk
+npm install @metaphorlabs/sdk
 ```
 
 ## Quick start
 
 ```ts
-import { createClient } from "@metaphoriclabs/sdk";
+import { createClient } from "@metaphorlabs/sdk";
 
 const metaphor = createClient({
   apiKey: process.env.METAPHOR_API_KEY!,
@@ -84,7 +84,7 @@ It waits out a 429 or 503 that names a `Retry-After` of 60 seconds or less, such
 ## Development
 
 ```sh
-pnpm --filter @metaphoriclabs/sdk test
+pnpm --filter @metaphorlabs/sdk test
 ```
 
 The tests run against a local fake of the API, never a real one.

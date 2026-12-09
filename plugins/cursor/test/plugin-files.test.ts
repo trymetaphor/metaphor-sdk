@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RULE_LIST } from "@metaphoriclabs/mcp/rules";
+import { RULE_LIST } from "@metaphorlabs/mcp/rules";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EVENTS } from "../src/payload.ts";
 

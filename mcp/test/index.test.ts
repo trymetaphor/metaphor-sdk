@@ -1,6 +1,6 @@
 // How each tool's answer reads to the model, and the rules its input is held to.
 
-import { SHARED_SPACE_LABEL, undoForgetRoute } from "@metaphoriclabs/contract";
+import { SHARED_SPACE_LABEL, undoForgetRoute } from "@metaphorlabs/contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { BOUND_TOOLS, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";

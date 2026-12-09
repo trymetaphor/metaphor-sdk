@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/examples",
+  "name": "@metaphorlabs/examples",
   "private": true,
   "description": "Runnable examples. CI typechecks them against the current SDK.",
   "type": "module",
@@ -7,7 +7,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@metaphoriclabs/sdk": "workspace:*"
+    "@metaphorlabs/sdk": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

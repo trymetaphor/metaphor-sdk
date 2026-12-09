@@ -19,7 +19,7 @@ import {
   refresh,
   revoke,
   takeLock,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { clearRefused, RECALL_LOCK, REFRESH_MARGIN_MS, recallOn, wasRefused } from "./recall.ts";
 
 export type RefreshOutcome =

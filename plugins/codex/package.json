@@ -1,12 +1,12 @@
 {
-  "name": "@metaphoriclabs/codex-plugin",
+  "name": "@metaphorlabs/codex-plugin",
   "version": "0.0.0",
   "private": true,
   "description": "The Metaphor plugin for Codex: automatic capture, on the same core as Claude Code's.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/metaphoriclabs/metaphor-sdk.git",
+    "url": "git+https://github.com/trymetaphor/metaphor-sdk.git",
     "directory": "plugins/codex"
   },
   "type": "module",
@@ -16,8 +16,8 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@metaphoriclabs/claude-code-plugin": "workspace:*",
-    "@metaphoriclabs/contract": "workspace:*",
+    "@metaphorlabs/claude-code-plugin": "workspace:*",
+    "@metaphorlabs/contract": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",

@@ -1,5 +1,5 @@
 // The TypeScript SDK for the Metaphor API: remember, recall and forget, typed by
-// @metaphoriclabs/contract.
+// @metaphorlabs/contract.
 
 import { type Client, type ClientOptions, makeClient, realWaits } from "./client.ts";
 
@@ -17,7 +17,7 @@ export type {
   RecallRequest,
   WriteMemory,
   WrittenMemory,
-} from "@metaphoriclabs/contract";
+} from "@metaphorlabs/contract";
 export type {
   CallOptions,
   Client,

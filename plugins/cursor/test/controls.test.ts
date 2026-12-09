@@ -14,7 +14,7 @@ import {
   SIGNED_IN_FILE,
   takeLock,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Backend, Kept } from "../../claude-code/src/token-store.ts";
 import { browser, type FakeServer, fakeServer } from "../../claude-code/test/fake-server.ts";

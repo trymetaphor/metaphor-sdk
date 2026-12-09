@@ -17,7 +17,7 @@
 // (https://code.claude.com/docs/en/hooks.md). Every step runs in time linear in the text's
 // length: each scan moves forward only.
 
-import { mostlySecret, redactDeveloper, SECRET_MARK } from "@metaphoriclabs/secrets";
+import { mostlySecret, redactDeveloper, SECRET_MARK } from "@metaphorlabs/secrets";
 import type { Role } from "./keys.ts";
 
 /** The longest text the server keeps for one turn, in characters (code points). */

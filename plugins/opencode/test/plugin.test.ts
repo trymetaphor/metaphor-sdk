@@ -12,8 +12,8 @@ import {
   spooled,
   takeCounts,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
-import { MAX_INJECTED_CHARS, setRecall } from "@metaphoriclabs/cursor-plugin/recall";
+} from "@metaphorlabs/claude-code-plugin/core";
+import { MAX_INJECTED_CHARS, setRecall } from "@metaphorlabs/cursor-plugin/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
   ContextMessage,

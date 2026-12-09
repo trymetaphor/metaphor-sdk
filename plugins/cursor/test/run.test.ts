@@ -16,7 +16,7 @@ import {
   spooled,
   takeCounts,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cursorDataDir } from "../src/data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "../src/host.ts";

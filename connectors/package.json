@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/connectors",
+  "name": "@metaphorlabs/connectors",
   "version": "0.0.0",
   "description": "Connectors that turn other tools' data into Metaphor memories.",
   "license": "Apache-2.0",

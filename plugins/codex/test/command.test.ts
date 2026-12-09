@@ -7,7 +7,7 @@ import {
   runCommand,
   usageOf,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { wordsLast } from "../src/args.ts";
 import { CODEX } from "../src/host.ts";

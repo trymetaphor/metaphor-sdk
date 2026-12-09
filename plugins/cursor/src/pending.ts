@@ -32,7 +32,7 @@ import {
   readConfig,
   type SessionId,
   signedIn,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 
 export const PENDING_DIR = "pending";
 

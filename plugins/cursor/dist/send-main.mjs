@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/send-main.ts 844ae24f4d24732d80fef8a79804d16497274d20
+//   src/send-main.ts 95fdd13f021fc4a0be0130491b6c63e87c56dd54
 
 import { O as useHost, b as dataDirOf, d as GrantStore, k as count, l as runSender, n as CURSOR } from "./host.mjs";
 

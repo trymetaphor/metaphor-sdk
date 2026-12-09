@@ -4,7 +4,7 @@
 // No error holds the API key, the acting user's ID, or a request or answer body: errors are
 // logged, and what they hold is then out of the caller's hands.
 
-import type { ErrorCode, Forget } from "@metaphoriclabs/contract";
+import type { ErrorCode, Forget } from "@metaphorlabs/contract";
 
 /** Every error a call made through the client rejects with, apart from the caller's own abort. */
 export class MetaphorError extends Error {

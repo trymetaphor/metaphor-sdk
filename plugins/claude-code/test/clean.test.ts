@@ -1,4 +1,4 @@
-import { SECRET_MARK } from "@metaphoriclabs/secrets";
+import { SECRET_MARK } from "@metaphorlabs/secrets";
 import { describe, expect, it } from "vitest";
 import { clean, MAX_TURN_TEXT, stripInjected, truncate } from "../src/clean.ts";
 import { GITHUB_TOKEN, j, PEM } from "./fixtures.ts";

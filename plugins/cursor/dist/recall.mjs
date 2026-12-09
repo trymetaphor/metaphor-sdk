@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/recall.ts ec71623064fb25f04d1ccb5b5e23b126c1034dec
+//   src/recall.ts 6613b16d097e9a69ca442244afd564af9264b57e
 
 import { A as clean, C as request, D as host, T as readConfig, d as GrantStore, m as PRODUCTION_ORIGIN, p as recallSignedIn, w as denied } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";

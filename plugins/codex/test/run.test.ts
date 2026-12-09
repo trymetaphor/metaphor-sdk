@@ -8,7 +8,7 @@ import {
   spooled,
   takeCounts,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as hostModule from "../src/host.ts";
 import { run } from "../src/run.ts";

@@ -4,9 +4,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLAUDE_CODE, GrantStore, host, useHost } from "@metaphoriclabs/claude-code-plugin/core";
-import { pluginDataDir } from "@metaphoriclabs/cursor-plugin/data-dir";
-import { recallOn } from "@metaphoriclabs/cursor-plugin/recall";
+import { CLAUDE_CODE, GrantStore, host, useHost } from "@metaphorlabs/claude-code-plugin/core";
+import { pluginDataDir } from "@metaphorlabs/cursor-plugin/data-dir";
+import { recallOn } from "@metaphorlabs/cursor-plugin/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandOutput } from "../src/controls.ts";
 import { OPENCODE } from "../src/host.ts";

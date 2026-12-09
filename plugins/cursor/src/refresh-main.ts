@@ -1,7 +1,7 @@
 // The detached refresher recall starts (recall.ts, startRefresh): `node dist/refresh-main.mjs`,
 // with CLAUDE_PLUGIN_DATA naming Cursor's data folder. It prints nothing and always exits 0.
 
-import { dataDirOf, GrantStore, useHost } from "@metaphoriclabs/claude-code-plugin/core";
+import { dataDirOf, GrantStore, useHost } from "@metaphorlabs/claude-code-plugin/core";
 import { CURSOR } from "./host.ts";
 import { refreshRecall } from "./refresh.ts";
 

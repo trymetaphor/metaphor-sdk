@@ -1,10 +1,10 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../cursor/src/refresh.ts 2cc2a6de71d0c14294ab43293334d7de65ce54bd
-//   ../cursor/src/session-context.ts 1cc90c734eacd8a01f8efc4860f59807939aecdf
-//   src/core.ts 6ff948b895a73f4c621eb286fe3956b8aa116e80
-//   src/plugin.ts 9f0ccf2c358f53cd245846614f6f794aab4184d6
+//   ../cursor/src/refresh.ts 984110eeeb9636b8854b8f72e7db644b98815fcd
+//   ../cursor/src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
+//   src/core.ts aed879dc4b43125ec5c57d9d2aa035ef74a8b8f4
+//   src/plugin.ts c90251441609ccffb6d7578dc148b7ec9bdd29b7
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
 import { A as handle, B as count, C as recallSignedIn, D as refresh, E as RECALL_SCOPE, F as remotesRootOf, I as signedIn, M as readConfig, N as readRemotes, O as revoke, P as remotesNeeded, R as useHost, V as turnKey, _ as promptIdOf, a as RECALL_DEADLINE_MS, b as takeLock, c as clearRefused, f as wasRefused, i as RECALLED_TAG, l as recallFor, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, r as MAX_INJECTED_CHARS, s as REFRESH_MARGIN_MS, t as ATTENDED_ENV, u as recallOn, v as sessionIdOf, x as GrantStore, y as runSender, z as SPOOL_DIR } from "./host.mjs";

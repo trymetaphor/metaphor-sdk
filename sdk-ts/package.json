@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/sdk",
+  "name": "@metaphorlabs/sdk",
   "version": "0.0.0",
   "description": "TypeScript SDK for the Metaphor API.",
   "license": "Apache-2.0",
@@ -31,7 +31,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@metaphoriclabs/contract": "workspace:^"
+    "@metaphorlabs/contract": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "catalog:",

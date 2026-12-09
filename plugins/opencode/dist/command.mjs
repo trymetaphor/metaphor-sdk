@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../cursor/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../cursor/src/recall-command.ts c387cf0f2c807d887e3d22a87d257cc67eccff6e
+//   ../cursor/src/recall-command.ts 1ea5588d6d1a08d9438b72db75b5409322585360
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
-//   src/controls.ts 7218e0bbd7fc3af22eae3d2a29233b2baa65ee98
+//   src/controls.ts b3b364d58779123a79f758bd679f482298dc3a1c
 
 import { C as recallSignedIn, L as host, O as revoke, R as useHost, S as GrantUnreadableError, T as RECALL_REQUESTED_SCOPE, a as RECALL_DEADLINE_MS, b as takeLock, d as setRecall, g as usageOf, h as runCommand, j as CaptureError, k as signIn, m as argsOf, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, u as recallOn, w as PRODUCTION_ORIGIN, x as GrantStore } from "./host.mjs";
 import { homedir } from "node:os";

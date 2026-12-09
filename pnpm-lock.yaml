@@ -274,7 +274,7 @@ importers:
 
   examples:
     dependencies:
-      '@metaphoriclabs/sdk':
+      '@metaphorlabs/sdk':
         specifier: workspace:*
         version: link:../sdk-ts
     devDependencies:
@@ -287,7 +287,7 @@ importers:
 
   mcp:
     dependencies:
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../contract
       zod:
@@ -306,10 +306,10 @@ importers:
 
   plugins/claude-code:
     devDependencies:
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../../contract
-      '@metaphoriclabs/secrets':
+      '@metaphorlabs/secrets':
         specifier: workspace:*
         version: link:../../secrets
       '@types/node':
@@ -327,10 +327,10 @@ importers:
 
   plugins/codex:
     devDependencies:
-      '@metaphoriclabs/claude-code-plugin':
+      '@metaphorlabs/claude-code-plugin':
         specifier: workspace:*
         version: link:../claude-code
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../../contract
       '@types/node':
@@ -348,13 +348,13 @@ importers:
 
   plugins/cursor:
     devDependencies:
-      '@metaphoriclabs/claude-code-plugin':
+      '@metaphorlabs/claude-code-plugin':
         specifier: workspace:*
         version: link:../claude-code
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../../contract
-      '@metaphoriclabs/mcp':
+      '@metaphorlabs/mcp':
         specifier: workspace:*
         version: link:../../mcp
       '@types/node':
@@ -372,13 +372,13 @@ importers:
 
   plugins/opencode:
     devDependencies:
-      '@metaphoriclabs/claude-code-plugin':
+      '@metaphorlabs/claude-code-plugin':
         specifier: workspace:*
         version: link:../claude-code
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../../contract
-      '@metaphoriclabs/cursor-plugin':
+      '@metaphorlabs/cursor-plugin':
         specifier: workspace:*
         version: link:../cursor
       '@types/node':
@@ -398,7 +398,7 @@ importers:
 
   sdk-ts:
     dependencies:
-      '@metaphoriclabs/contract':
+      '@metaphorlabs/contract':
         specifier: workspace:^
         version: link:../contract
     devDependencies:

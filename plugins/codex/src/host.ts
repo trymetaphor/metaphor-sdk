@@ -2,7 +2,7 @@
 // the User-Agent, the name its OAuth client registers, and its keychain entry, kept apart from
 // Claude Code's so signing out of one leaves the other signed in.
 
-import type { Host } from "@metaphoriclabs/claude-code-plugin/core";
+import type { Host } from "@metaphorlabs/claude-code-plugin/core";
 
 export const CODEX: Host = {
   client: "codex",

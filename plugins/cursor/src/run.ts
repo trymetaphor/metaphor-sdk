@@ -27,7 +27,7 @@ import {
   type GrantStore,
   handle,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "./host.ts";
 import { cursorInputOf } from "./payload.ts";

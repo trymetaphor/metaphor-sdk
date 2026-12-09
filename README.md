@@ -6,20 +6,20 @@ This repository is a read-only copy of the `open/` directory in Metaphor's main 
 
 ## Packages
 
-| Path                   | Package                      | What it is                                                          |
-| ---------------------- | ---------------------------- | ------------------------------------------------------------------- |
-| `contract/`            | `@metaphoriclabs/contract`   | Zod schemas and the OpenAPI document for the public API             |
-| `sdk-ts/`              | `@metaphoriclabs/sdk`        | TypeScript client                                                   |
-| `sdk-py/`              | `metaphor-sdk` on PyPI       | Python client                                                       |
-| `mcp/`                 | `@metaphoriclabs/mcp`        | MCP tool definitions and the rules agents follow                    |
-| `ai-sdk/`              | `@metaphoriclabs/ai-sdk`     | Vercel AI SDK middleware                                            |
-| `connectors/`          | `@metaphoriclabs/connectors` | Slack, GitHub, Gmail, Google Calendar, Docs and Directory, meetings |
-| `brand/`               | `@metaphoriclabs/brand`      | Design tokens                                                       |
-| `secrets/`             | `@metaphoriclabs/secrets`    | The rules that mask credentials before text is stored or sent       |
-| `bench/`               | `@metaphoriclabs/bench`      | The published benchmark and its runner                              |
-| `plugins/claude-code/` |                              | Claude Code plugin: the remote MCP server and automatic capture     |
-| `plugins/grok/`        |                              | Grok Build plugin: the remote MCP server                            |
-| `examples/`            |                              | Runnable examples                                                   |
+| Path                   | Package                    | What it is                                                          |
+| ---------------------- | -------------------------- | ------------------------------------------------------------------- |
+| `contract/`            | `@metaphorlabs/contract`   | Zod schemas and the OpenAPI document for the public API             |
+| `sdk-ts/`              | `@metaphorlabs/sdk`        | TypeScript client                                                   |
+| `sdk-py/`              | `metaphor-sdk` on PyPI     | Python client                                                       |
+| `mcp/`                 | `@metaphorlabs/mcp`        | MCP tool definitions and the rules agents follow                    |
+| `ai-sdk/`              | `@metaphorlabs/ai-sdk`     | Vercel AI SDK middleware                                            |
+| `connectors/`          | `@metaphorlabs/connectors` | Slack, GitHub, Gmail, Google Calendar, Docs and Directory, meetings |
+| `brand/`               | `@metaphorlabs/brand`      | Design tokens                                                       |
+| `secrets/`             | `@metaphorlabs/secrets`    | The rules that mask credentials before text is stored or sent       |
+| `bench/`               | `@metaphorlabs/bench`      | The published benchmark and its runner                              |
+| `plugins/claude-code/` |                            | Claude Code plugin: the remote MCP server and automatic capture     |
+| `plugins/grok/`        |                            | Grok Build plugin: the remote MCP server                            |
+| `examples/`            |                            | Runnable examples                                                   |
 
 ## Development
 
@@ -36,6 +36,15 @@ pnpm build
 ## Releases
 
 Versions are set in the main repository. When a sync brings a version that isn't on its registry yet, `.github/workflows/publish.yml` publishes it: npm packages with provenance, and the Python SDK to PyPI. Both use trusted publishing, so no tokens are stored.
+
+## Moved from `@metaphoriclabs`
+
+The packages were published as `@metaphoriclabs/*` until December 2026, and are now `@metaphorlabs/*`. Only `@metaphoriclabs/brand` was ever on npm; it is deprecated and points here. To move, change the scope in your imports and `package.json`:
+
+```sh
+npm uninstall @metaphoriclabs/brand
+npm install @metaphorlabs/brand
+```
 
 ## License
 

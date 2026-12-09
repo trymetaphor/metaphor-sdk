@@ -51,7 +51,7 @@ import {
   recallSignedIn,
   request,
   type SessionId,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 
 export const RECALL_CONFIG_FILE = "recall.json";
 export const RECALL_CACHE_DIR = "recall-cache";

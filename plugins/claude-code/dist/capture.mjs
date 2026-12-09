@@ -5,14 +5,14 @@
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
-//   src/clean.ts 9ebd9e6da6de8bfcc67108c631a95468bcf678fc
-//   src/host.ts 0825e439a7dc60936088c8feabe4a7ec4967be16
+//   src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
+//   src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
 //   src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
-//   src/send.ts 5648478f1554548e33829fbf7ae14b0a0a02798c
-//   src/spool.ts f0049a25d6432c2f9d88a15c5b8c81cbf2ec8678
+//   src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
+//   src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
 
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -554,7 +554,7 @@ const MAX_SPOOL_AGE_MS = 6048e5;
 const STALE_TEMP_MS = 6e4;
 /** counts.log stops growing here; counts past it are lost, never the turns. */
 const MAX_COUNTS_BYTES = 1048576;
-/** The counts the server reads (@metaphoriclabs/contract/capture), and the plugin's own. */
+/** The counts the server reads (@metaphorlabs/contract/capture), and the plugin's own. */
 const SENT_COUNTS = CAPTURE_COUNTS;
 const LOCAL_COUNTS = [
 	"skipped_no_turn",

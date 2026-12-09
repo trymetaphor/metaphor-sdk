@@ -1,5 +1,5 @@
 // Checks the API is reachable. Run with: METAPHOR_API_KEY=... node src/health-check.ts
-import { createClient } from "@metaphoriclabs/sdk";
+import { createClient } from "@metaphorlabs/sdk";
 
 const client = createClient({
   baseUrl: process.env.METAPHOR_BASE_URL ?? "http://localhost:8787",

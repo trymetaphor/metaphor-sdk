@@ -33,7 +33,7 @@ import {
   type WriteMemory,
   type WrittenMemory,
   WrittenMemory as WrittenMemorySchema,
-} from "@metaphoriclabs/contract";
+} from "@metaphorlabs/contract";
 import { MetaphorApiError, MetaphorConnectionError, MetaphorResponseError } from "./errors.ts";
 import { backoffMs, nextAfter, retryAfterOf } from "./retry.ts";
 

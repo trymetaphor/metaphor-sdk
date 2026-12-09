@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/contract",
+  "name": "@metaphorlabs/contract",
   "version": "0.0.0",
   "description": "The Metaphor API contract: Zod schemas, routes and the OpenAPI document.",
   "license": "Apache-2.0",

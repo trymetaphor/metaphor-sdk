@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/mcp",
+  "name": "@metaphorlabs/mcp",
   "version": "0.0.0",
   "description": "Metaphor's MCP tool definitions and the rules agents follow.",
   "license": "Apache-2.0",
@@ -40,7 +40,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@metaphoriclabs/contract": "workspace:*",
+    "@metaphorlabs/contract": "workspace:*",
     "zod": "catalog:"
   }
 }

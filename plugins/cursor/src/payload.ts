@@ -24,7 +24,7 @@ import {
   promptIdOf,
   type SessionId,
   sessionIdOf,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 
 export type StopStatus = "completed" | "aborted" | "error" | "other";
 

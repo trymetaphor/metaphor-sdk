@@ -1,4 +1,4 @@
-# @metaphoriclabs/brand
+# @metaphorlabs/brand
 
 ## 0.1.0
 

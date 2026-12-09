@@ -19,7 +19,7 @@ import {
   captureCountsOf,
   captureVersionOf,
   MAX_CAPTURE_COUNT,
-} from "@metaphoriclabs/contract/capture";
+} from "@metaphorlabs/contract/capture";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connectCapture, disconnectCapture } from "../src/account.ts";
 import { CAPTURE_NAMESPACE, isTurnKey, type TurnKey, uuidV5 } from "../src/keys.ts";

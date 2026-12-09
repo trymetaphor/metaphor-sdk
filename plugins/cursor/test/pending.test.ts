@@ -18,7 +18,7 @@ import {
   promptIdOf,
   type SessionId,
   sessionIdOf,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   dropAll,

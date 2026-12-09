@@ -158,7 +158,7 @@ From its [guidelines](https://opencode.cafe/guidelines). "All submissions go thr
 
 ### Before either
 
-- Left to the operator: publish `@metaphoriclabs/opencode-plugin` to npm. It is marked private until then.
+- Left to the operator: publish `@metaphorlabs/opencode-plugin` to npm. It is marked private until then.
 - Left to the operator: a test in the OpenCode app and under `opencode serve`.
 
 ## Install
@@ -167,7 +167,7 @@ The plugin is not on npm yet. To try it, build it from a checkout of [metaphor-s
 
 ```sh
 pnpm install
-pnpm --filter @metaphoriclabs/opencode-plugin build
+pnpm --filter @metaphorlabs/opencode-plugin build
 ```
 
 Then add the folder to `plugins` in your `opencode.json`, as OpenCode's [plugins page](https://opencode.ai/docs/plugins/) describes:
@@ -178,7 +178,7 @@ Then add the folder to `plugins` in your `opencode.json`, as OpenCode's [plugins
 }
 ```
 
-Once it is on npm, the entry is `"@metaphoriclabs/opencode-plugin"`.
+Once it is on npm, the entry is `"@metaphorlabs/opencode-plugin"`.
 
 ## Develop
 

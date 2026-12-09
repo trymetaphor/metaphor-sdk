@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/cursor-plugin",
+  "name": "@metaphorlabs/cursor-plugin",
   "version": "0.0.0",
   "private": true,
   "description": "The Metaphor plugin for Cursor: the MCP connection, rules, opt-in recall before a prompt and opt-in capture.",
@@ -24,9 +24,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@metaphoriclabs/claude-code-plugin": "workspace:*",
-    "@metaphoriclabs/contract": "workspace:*",
-    "@metaphoriclabs/mcp": "workspace:*",
+    "@metaphorlabs/claude-code-plugin": "workspace:*",
+    "@metaphorlabs/contract": "workspace:*",
+    "@metaphorlabs/mcp": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",

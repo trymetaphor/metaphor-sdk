@@ -3,7 +3,7 @@
 // apps/mcp, and later a local stdio server), and how each tool's answer reads to the model.
 //
 // Each tool's input is held to the same rules as the Metaphor API's own field
-// (@metaphoriclabs/contract), and each answer has the API's shape, so the text here reads
+// (@metaphorlabs/contract), and each answer has the API's shape, so the text here reads
 // the API's answers.
 //
 // Each description ends with the person's rules for that tool (./rules.ts), and the rule on a
@@ -25,7 +25,7 @@ import {
   WriteMemory,
   type WrittenMemory as WrittenAnswer,
   WrittenMemory,
-} from "@metaphoriclabs/contract";
+} from "@metaphorlabs/contract";
 import { z } from "zod";
 import {
   ABOUT_EXAMPLES,

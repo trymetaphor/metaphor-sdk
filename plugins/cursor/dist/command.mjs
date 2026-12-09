@@ -3,8 +3,8 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
-//   src/controls.ts 5401c01906ff0e41c22e646dce784ed95aa85b43
-//   src/recall-command.ts c387cf0f2c807d887e3d22a87d257cc67eccff6e
+//   src/controls.ts 4f05f13d23eede331d359769d4bd780b7544d67e
+//   src/recall-command.ts 1ea5588d6d1a08d9438b72db75b5409322585360
 
 import { D as host, O as useHost, S as CaptureError, a as usageOf, d as GrantStore, f as GrantUnreadableError, h as RECALL_REQUESTED_SCOPE, i as runCommand, m as PRODUCTION_ORIGIN, n as CURSOR, p as recallSignedIn, r as argsOf, u as takeLock, v as revoke, y as signIn } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";

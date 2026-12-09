@@ -13,7 +13,7 @@ import {
   runCommand,
   usageOf,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "./args.ts";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { CURSOR } from "./host.ts";

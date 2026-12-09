@@ -19,7 +19,7 @@ import {
   MAX_HOOK_TEXT,
   promptIdOf,
   sessionIdOf,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 
 /** What a hook input is to capture: a turn to handle, nothing to do, or a shape we don't know. */
 export type CodexInput = HookInput | "ignore" | "unreadable";

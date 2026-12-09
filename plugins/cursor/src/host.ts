@@ -2,7 +2,7 @@
 // the User-Agent, the name its OAuth client registers, and its keychain entry, kept apart from
 // Claude Code's and Codex's so signing out of one leaves the others signed in.
 
-import type { Host } from "@metaphoriclabs/claude-code-plugin/core";
+import type { Host } from "@metaphorlabs/claude-code-plugin/core";
 
 /** Set in a session's environment by the sessionStart hook when a person is at it. */
 export const ATTENDED_ENV = "METAPHOR_CURSOR_ATTENDED";

@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   src/command.ts 42da08ad0a92acccb84adc7c1f0596b2a26e8fc7
+//   src/command.ts 38ba5f3795e01c361a8dce4bd49039e38b55a2c9
 
 import { c as GrantStore, n as argsOf, p as useHost, r as runCommand, t as CODEX } from "./host.mjs";
 

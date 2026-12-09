@@ -16,7 +16,7 @@ import {
   type SignInOptions,
   signIn,
   takeLock,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
 
 /** The name Cursor's recall sign-in registers, which the consent page and the console show. */

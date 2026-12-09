@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/ai-sdk",
+  "name": "@metaphorlabs/ai-sdk",
   "version": "0.0.0",
   "description": "Vercel AI SDK middleware that gives a model Metaphor memory.",
   "license": "Apache-2.0",

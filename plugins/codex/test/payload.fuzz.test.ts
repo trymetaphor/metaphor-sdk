@@ -6,7 +6,7 @@
 // a matching one is a HookInput, "ignore" (SessionStart, an over-long prompt or reply, a Stop with
 // no reply), or "unreadable" when an ID is refused.
 
-import { MAX_HOOK_TEXT } from "@metaphoriclabs/claude-code-plugin/core";
+import { MAX_HOOK_TEXT } from "@metaphorlabs/claude-code-plugin/core";
 import { describe, expect, it } from "vitest";
 import { codexInputOf } from "../src/payload.ts";
 import { CWD, SESSION, sessionEnd, stop, subagentStop, userPromptSubmit } from "./fixtures.ts";

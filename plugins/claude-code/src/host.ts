@@ -8,7 +8,7 @@
 // The host sets what an agent's captures are known by, and how a run with no person at it is
 // told apart. Everything else, from cleaning to sending, is the same for every agent.
 
-import type { CaptureClient } from "@metaphoriclabs/contract/capture";
+import type { CaptureClient } from "@metaphorlabs/contract/capture";
 import { attended } from "./attended.ts";
 
 export interface Host {

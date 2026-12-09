@@ -23,7 +23,7 @@ import {
   CAPTURE_ANCHOR,
   type CaptureClient,
   MAX_CAPTURE_COUNT,
-} from "@metaphoriclabs/contract/capture";
+} from "@metaphorlabs/contract/capture";
 import { MAX_TURN_TEXT } from "./clean.ts";
 import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";

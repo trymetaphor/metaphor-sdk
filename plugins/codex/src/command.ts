@@ -4,7 +4,7 @@
 // always exits 0. An unexpected error prints a fixed line, never its message, which could hold a
 // path.
 
-import { argsOf, GrantStore, runCommand, useHost } from "@metaphoriclabs/claude-code-plugin/core";
+import { argsOf, GrantStore, runCommand, useHost } from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "./args.ts";
 import { CODEX } from "./host.ts";
 

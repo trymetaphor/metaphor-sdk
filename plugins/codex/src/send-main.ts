@@ -11,7 +11,7 @@ import {
   GrantStore,
   runSender,
   useHost,
-} from "@metaphoriclabs/claude-code-plugin/core";
+} from "@metaphorlabs/claude-code-plugin/core";
 import { CODEX } from "./host.ts";
 
 async function main(): Promise<void> {

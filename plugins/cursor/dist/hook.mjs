@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 80bc13c9c32114ace6996c9f2c8b22f949bbeb9f
-//   src/payload.ts 0bcec315a099325c461ed61a1c09cfefdf465184
-//   src/run.ts 218d9f5698e6c5edfbd13c0853c47183da367047
-//   src/session-context.ts 1cc90c734eacd8a01f8efc4860f59807939aecdf
+//   src/payload.ts a70b492c656614b161a7acb06cfbc95e85ba9e7b
+//   src/run.ts f5a8b7814f1d951f0267978be9bcd5ffaa42403a
+//   src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
 
 import { E as signedIn, O as useHost, T as readConfig, c as sessionIdOf, k as count, n as CURSOR, o as MAX_HOOK_TEXT, p as recallSignedIn, s as promptIdOf, t as ATTENDED_ENV, x as handle } from "./host.mjs";
 import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";

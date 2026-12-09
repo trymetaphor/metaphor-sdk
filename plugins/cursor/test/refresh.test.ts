@@ -6,7 +6,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Grant, GrantStore, takeLock } from "@metaphoriclabs/claude-code-plugin/core";
+import { type Grant, GrantStore, takeLock } from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markRefused, RECALL_LOCK, setRecall } from "../src/recall.ts";
 import { refreshRecall } from "../src/refresh.ts";

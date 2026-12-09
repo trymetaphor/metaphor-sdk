@@ -2,8 +2,8 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 8e265c6fb7db5e2efad21b977dbb6da2e28b98b2
-//   src/payload.ts 156b035b5f49b6db0d2ac022ef66f71eb4c5d48c
-//   src/run.ts 83adc5a6af7f1b6d0816fd1ef5443ca28e62f421
+//   src/payload.ts b2613fd85a2ff155584b027e2ded4406e29eb8ed
+//   src/run.ts 742dfbd2eef2d764e30590fe274a01ba9d1ab903
 
 import { a as promptIdOf, d as readConfig, f as signedIn, i as MAX_HOOK_TEXT, l as dataDirOf, m as count, o as sessionIdOf, p as useHost, t as CODEX, u as handle } from "./host.mjs";
 import { homedir } from "node:os";

@@ -66,8 +66,8 @@ describe("the bundle", () => {
     const text = bundles()
       .map((name) => readFileSync(join(out, name), "utf8"))
       .join("\n");
-    expect(text).not.toContain("@metaphoriclabs/cursor-plugin");
-    expect(text).not.toContain("@metaphoriclabs/claude-code-plugin");
+    expect(text).not.toContain("@metaphorlabs/cursor-plugin");
+    expect(text).not.toContain("@metaphorlabs/claude-code-plugin");
     expect(text).toContain("metaphor-recalled-memory");
   });
 

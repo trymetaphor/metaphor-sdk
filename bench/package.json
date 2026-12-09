@@ -1,5 +1,5 @@
 {
-  "name": "@metaphoriclabs/bench",
+  "name": "@metaphorlabs/bench",
   "version": "0.0.0",
   "description": "The published benchmark: questions, expected answers, prompts and a runner.",
   "license": "Apache-2.0",

@@ -1,4 +1,4 @@
-# @metaphoriclabs/brand
+# @metaphorlabs/brand
 
 Metaphor's design tokens: colour, type and corner radius, as TypeScript values and a Tailwind 4 theme. The values are neutral placeholders until the brand is designed.
 
@@ -8,7 +8,7 @@ In a Tailwind 4 stylesheet, import the theme after Tailwind:
 
 ```css
 @import "tailwindcss";
-@import "@metaphoriclabs/brand/theme.css";
+@import "@metaphorlabs/brand/theme.css";
 ```
 
 That gives you `bg-accent`, `text-error`, `font-mono`, the `neutral` scale and a single `rounded` radius. Spacing is Tailwind's default scale.
@@ -16,7 +16,7 @@ That gives you `bg-accent`, `text-error`, `font-mono`, the `neutral` scale and a
 In TypeScript:
 
 ```ts
-import { colors, fonts, radius } from "@metaphoriclabs/brand";
+import { colors, fonts, radius } from "@metaphorlabs/brand";
 ```
 
 ## Changing a token

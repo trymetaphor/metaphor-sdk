@@ -2,7 +2,7 @@
 // is the plugin's own words, never the person's data, so a host may put it where the agent reads
 // its instructions.
 
-import { readConfig, recallSignedIn, signedIn } from "@metaphoriclabs/claude-code-plugin/core";
+import { readConfig, recallSignedIn, signedIn } from "@metaphorlabs/claude-code-plugin/core";
 import { RECALLED_TAG, recallOn } from "./recall.ts";
 
 /** Whether capture is on and signed in, as handle's own gate reads it. */
