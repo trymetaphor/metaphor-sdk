@@ -46,6 +46,10 @@ npm uninstall @metaphoriclabs/brand
 npm install @metaphorlabs/brand
 ```
 
+## Security
+
+Report a vulnerability privately, as `SECURITY.md` says, never in a public issue.
+
 ## License
 
 Apache-2.0. See `LICENSE`.
