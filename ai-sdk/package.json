@@ -1,7 +1,7 @@
 {
   "name": "@metaphorlabs/ai-sdk",
   "version": "0.0.0",
-  "description": "Vercel AI SDK middleware that gives a model Metaphor memory.",
+  "description": "Metaphor memory for the Vercel AI SDK: middleware that recalls before a model call, and remember, recall and forget tools.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -13,7 +13,8 @@
     ".": "./src/index.ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "publishConfig": {
     "access": "public",
@@ -26,10 +27,22 @@
   },
   "scripts": {
     "build": "tsdown src/index.ts --dts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@metaphorlabs/mcp": "workspace:^",
+    "@metaphorlabs/sdk": "workspace:^",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "ai": "^7.0.0"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "ai": "catalog:",
     "tsdown": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

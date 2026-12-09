@@ -1,16 +1,26 @@
 {
   "name": "@metaphorlabs/examples",
   "private": true,
-  "description": "Runnable examples. CI typechecks them against the current SDK.",
+  "description": "Runnable examples. CI typechecks them against the current SDK, and tests them with mock models.",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@metaphorlabs/sdk": "workspace:*"
+    "@langchain/core": "catalog:",
+    "@langchain/langgraph": "catalog:",
+    "@metaphorlabs/ai-sdk": "workspace:*",
+    "@metaphorlabs/mcp": "workspace:*",
+    "@metaphorlabs/sdk": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "ai": "catalog:",
+    "langchain": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
