@@ -94,7 +94,7 @@ Read on 2026-12-08: [plugins reference](https://code.claude.com/docs/en/plugins-
 
 ## Support
 
-Write to support@metaphoric.io. The [docs](https://docs.metaphorlabs.io) cover the API and the MCP server.
+Write to support@metaphorlabs.io. The [docs](https://docs.metaphorlabs.io) cover the API and the MCP server.
 
 ## Listing checklist
 
