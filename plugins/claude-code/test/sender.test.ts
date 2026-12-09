@@ -638,24 +638,48 @@ describe("the lock", () => {
     expect(takeLock(dataDir, Date.now())?.held()).toBe(true);
   });
 
+  /**
+   * Races 16 processes for a stale lock and counts how they ended. The holder stays alive until
+   * every racer has tried (lock-racer.ts), so `held: 1` means no try took the lock from a live
+   * holder. `late` racers start that long after the others.
+   */
+  async function race(name: string, late: readonly number[] = []) {
+    const dir = join(root, name);
+    const tried = join(root, `${name}-tried`);
+    mkdirSync(dir, { mode: 0o700 });
+    mkdirSync(tried, { mode: 0o700 });
+    const path = join(dir, LOCK_FILE);
+    writeFileSync(path, JSON.stringify({ id: "dead", pid: 0 }));
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    utimesSync(path, old, old);
+    const startAt = Date.now() + 1_000;
+    const results = await Promise.all(
+      Array.from({ length: 16 }, (_, racer) =>
+        runNode([
+          join(import.meta.dirname, "lock-racer.ts"),
+          dir,
+          String(startAt + (late[racer] ?? 0)),
+          tried,
+          "16",
+        ]),
+      ),
+    );
+    return {
+      held: results.filter((out) => out === "held").length,
+      lost: results.filter((out) => out === "lost").length,
+    };
+  }
+
   it("lets exactly one of 16 processes take a stale lock, in every trial", async () => {
-    const racer = join(import.meta.dirname, "lock-racer.ts");
     for (let trial = 0; trial < 8; trial += 1) {
-      const dir = join(root, `race-${trial}`);
-      mkdirSync(dir, { mode: 0o700 });
-      const path = join(dir, LOCK_FILE);
-      writeFileSync(path, JSON.stringify({ id: "dead", pid: 0 }));
-      const old = new Date(Date.now() - 10 * 60 * 1000);
-      utimesSync(path, old, old);
-      const startAt = String(Date.now() + 1_000);
-      const results = await Promise.all(
-        Array.from({ length: 16 }, () => runNode([racer, dir, startAt])),
-      );
-      const held = results.filter((out) => out === "held").length;
-      const lost = results.filter((out) => out === "lost").length;
-      expect({ trial, held, lost }).toEqual({ trial, held: 1, lost: 0 });
+      expect({ trial, ...(await race(`race-${trial}`)) }).toEqual({ trial, held: 1, lost: 0 });
     }
   }, 120_000);
+
+  it("keeps the lock from a racer that comes once the first holder would have finished", async () => {
+    // A racer whose process starts late, as on a busy machine, still meets a live holder.
+    expect(await race("race-late", [0, 2_500])).toEqual({ held: 1, lost: 0 });
+  }, 30_000);
 
   it("refreshes once when two senders start together", async () => {
     config({ on: true });
