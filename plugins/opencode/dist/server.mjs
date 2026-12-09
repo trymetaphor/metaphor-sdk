@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../cursor/src/refresh.ts 984110eeeb9636b8854b8f72e7db644b98815fcd
 //   ../cursor/src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
-//   src/core.ts aed879dc4b43125ec5c57d9d2aa035ef74a8b8f4
+//   src/core.ts 75556be112f3c0171ab3757de6dcdce79d00eec2
 //   src/plugin.ts c90251441609ccffb6d7578dc148b7ec9bdd29b7
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
@@ -126,11 +126,11 @@ function lastPromptOf(entries) {
 	return -1;
 }
 const keychainStore = (dataDir, slot) => slot === "recall" ? new GrantStore(dataDir, { slot: "recall" }) : new GrantStore(dataDir);
-/** Puts `key` last in `map`, dropping the oldest past MAX_SESSIONS. */
-function remember(map, key, value) {
+/** Puts `key` last in `map`, dropping the oldest past `max`. */
+function remember(map, key, value, max) {
 	map.delete(key);
 	map.set(key, value);
-	while (map.size > MAX_SESSIONS) {
+	while (map.size > max) {
 		const oldest = map.keys().next().value;
 		if (oldest === void 0) break;
 		map.delete(oldest);
@@ -140,6 +140,8 @@ var Core = class {
 	#options;
 	#storeOf;
 	#background;
+	/** The most sessions each map keeps. */
+	maxSessions;
 	/** Each session's prompt still waiting for its reply. */
 	#waiting = /* @__PURE__ */ new Map();
 	/** The sessions whose reply is being read now, so a second idle reads nothing. */
@@ -151,6 +153,9 @@ var Core = class {
 	constructor(options) {
 		this.#options = options;
 		this.#storeOf = options.storeOf ?? keychainStore;
+		const max = options.maxSessions ?? 1e3;
+		if (!Number.isSafeInteger(max) || max < 1) throw new RangeError("maxSessions must be a whole number of 1 or more.");
+		this.maxSessions = max;
 		this.#background = options.background ?? ((work) => {
 			work().catch(() => this.countError());
 		});
@@ -178,7 +183,7 @@ var Core = class {
 		const left = Math.floor(RECALL_DEADLINE_MS - (this.#clock() - startedAt));
 		if (left <= 0) return;
 		const found = await readRemotes(root, AbortSignal.timeout(left));
-		if (found !== void 0) remember(this.#remotes, root, found);
+		if (found !== void 0) remember(this.#remotes, root, found, this.maxSessions);
 	}
 	/** Counts an error a hook caught. A count that can't be kept is dropped. */
 	countError() {
@@ -219,7 +224,7 @@ var Core = class {
 				home,
 				now: this.#now()
 			});
-			if (turn !== void 0 && attended && existsSync(join(dataDir, "spool", `${turnKey(session, turn, "user")}.json`))) remember(this.#waiting, session, turn);
+			if (turn !== void 0 && attended && existsSync(join(dataDir, "spool", `${turnKey(session, turn, "user")}.json`))) remember(this.#waiting, session, turn, this.maxSessions);
 			else this.#waiting.delete(session);
 		} catch {
 			this.countError();
@@ -270,7 +275,7 @@ var Core = class {
 			this.#lines.delete(session.id);
 			return { remove: true };
 		}
-		remember(this.#lines, session.id, line);
+		remember(this.#lines, session.id, line, this.maxSessions);
 		return { put: line };
 	}
 	/**

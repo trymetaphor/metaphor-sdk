@@ -243,10 +243,11 @@ describe("capture", () => {
     expect(work).toEqual([]);
   });
 
-  it("keeps no more than MAX_SESSIONS waiting turns", async () => {
+  it("keeps no more than its cap of waiting turns, dropping the oldest", async () => {
     captureOn();
-    const plugin = core();
-    for (let i = 0; i <= MAX_SESSIONS; i += 1) {
+    const cap = 3;
+    const plugin = core({ maxSessions: cap });
+    for (let i = 0; i <= cap; i += 1) {
       await plugin.onPrompt({
         session: session({ id: `ses_${i}` }),
         messageID: MESSAGE,
@@ -254,7 +255,14 @@ describe("capture", () => {
       });
     }
     expect(plugin.idleTurn("ses_0", [])).toBeUndefined();
-    expect(plugin.idleTurn(`ses_${MAX_SESSIONS}`, [])).toBe(MESSAGE);
+    for (let i = 1; i <= cap; i += 1) expect(plugin.idleTurn(`ses_${i}`, [])).toBe(MESSAGE);
+  });
+
+  it("caps waiting turns at MAX_SESSIONS unless told otherwise, and refuses a cap below 1", () => {
+    expect(core().maxSessions).toBe(MAX_SESSIONS);
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      expect(() => core({ maxSessions: bad })).toThrow(RangeError);
+    }
   });
 
   it("does nothing, and never throws, without a data folder or with an ID it can't use", async () => {

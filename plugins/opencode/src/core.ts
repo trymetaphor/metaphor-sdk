@@ -79,6 +79,8 @@ export interface CoreOptions {
   readonly storeOf?: (dataDir: string, slot: Slot) => GrantStore;
   /** Runs work after the hook has returned. Never awaited by a hook. */
   readonly background?: (work: () => Promise<unknown>) => void;
+  /** The sessions whose waiting turn, remotes and instructions line are kept. MAX_SESSIONS by default. */
+  readonly maxSessions?: number;
 }
 
 /** Whether a person is at `session`: a session of their own, not a subagent's or an automation's. */
@@ -136,11 +138,11 @@ export type InstructionsChange = { readonly put: string } | { readonly remove: t
 const keychainStore = (dataDir: string, slot: Slot): GrantStore =>
   slot === "recall" ? new GrantStore(dataDir, { slot: "recall" }) : new GrantStore(dataDir);
 
-/** Puts `key` last in `map`, dropping the oldest past MAX_SESSIONS. */
-function remember<V>(map: Map<string, V>, key: string, value: V): void {
+/** Puts `key` last in `map`, dropping the oldest past `max`. */
+function remember<V>(map: Map<string, V>, key: string, value: V, max: number): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > MAX_SESSIONS) {
+  while (map.size > max) {
     const oldest = map.keys().next().value;
     if (oldest === undefined) break;
     map.delete(oldest);
@@ -151,6 +153,8 @@ export class Core {
   readonly #options: CoreOptions;
   readonly #storeOf: (dataDir: string, slot: Slot) => GrantStore;
   readonly #background: (work: () => Promise<unknown>) => void;
+  /** The most sessions each map keeps. */
+  readonly maxSessions: number;
   /** Each session's prompt still waiting for its reply. */
   readonly #waiting = new Map<string, string>();
   /** The sessions whose reply is being read now, so a second idle reads nothing. */
@@ -163,6 +167,11 @@ export class Core {
   constructor(options: CoreOptions) {
     this.#options = options;
     this.#storeOf = options.storeOf ?? keychainStore;
+    const max = options.maxSessions ?? MAX_SESSIONS;
+    if (!Number.isSafeInteger(max) || max < 1) {
+      throw new RangeError("maxSessions must be a whole number of 1 or more.");
+    }
+    this.maxSessions = max;
     this.#background =
       options.background ??
       ((work) => {
@@ -196,7 +205,7 @@ export class Core {
     const left = Math.floor(RECALL_DEADLINE_MS - (this.#clock() - startedAt));
     if (left <= 0) return;
     const found = await readRemotes(root, AbortSignal.timeout(left));
-    if (found !== undefined) remember(this.#remotes, root, found);
+    if (found !== undefined) remember(this.#remotes, root, found, this.maxSessions);
   }
 
   /** Counts an error a hook caught. A count that can't be kept is dropped. */
@@ -254,7 +263,7 @@ export class Core {
         attended &&
         existsSync(join(dataDir, SPOOL_DIR, `${turnKey(session, turn, "user")}.json`))
       ) {
-        remember(this.#waiting, session, turn);
+        remember(this.#waiting, session, turn, this.maxSessions);
       } else this.#waiting.delete(session);
     } catch {
       this.countError();
@@ -308,7 +317,7 @@ export class Core {
       this.#lines.delete(session.id);
       return { remove: true };
     }
-    remember(this.#lines, session.id, line);
+    remember(this.#lines, session.id, line, this.maxSessions);
     return { put: line };
   }
 
