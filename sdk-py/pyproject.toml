@@ -6,13 +6,19 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "httpx>=0.28",
+    "pydantic>=2.10",
+]
 
 [project.urls]
 Repository = "https://github.com/trymetaphor/metaphor-sdk"
 
 [dependency-groups]
-dev = ["pytest>=9"]
+dev = [
+    "datamodel-code-generator==0.108.0",
+    "pytest>=9",
+]
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
@@ -20,3 +26,20 @@ build-backend = "uv_build"
 
 [tool.uv]
 exclude-newer = "3 days"
+
+# The models in src/metaphor_sdk/_models.py are made from the API's contract by this one pinned
+# generator: `uv run datamodel-codegen`. tests/test_models.py fails when they no longer match.
+[tool.datamodel-codegen]
+input = "../contract/openapi.yaml"
+input-file-type = "openapi"
+output = "src/metaphor_sdk/_models.py"
+output-model-type = "pydantic_v2.BaseModel"
+target-python-version = "3.11"
+disable-timestamp = true
+use-annotated = true
+use-standard-collections = true
+use-union-operator = true
+use-schema-description = true
+use-field-description = true
+enum-field-as-literal = "all"
+formatters = ["builtin"]
