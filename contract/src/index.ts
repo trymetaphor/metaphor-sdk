@@ -1069,6 +1069,131 @@ export const recallRoute = createRoute({
   },
 });
 
+/** The most items what's next may be asked for: the most a space holds open at once. */
+export const NEXT_LIMIT_MAX = 64;
+
+/** A time with its offset, as what's next writes one: at the offset of the zone asked for. */
+const ZonedTime = z.iso
+  .datetime({ offset: true })
+  .openapi({ example: "2026-12-10T16:00:00+01:00" });
+
+/** An IANA time zone's name: letters, digits, `_`, `+` and `-`, in up to three parts. */
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]{0,31}(\/[A-Za-z0-9_+-]{1,31}){0,2}$/;
+
+/** Whether `name` is a time zone this runtime knows, as the API's own does. */
+function isKnownZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const nextQuery = z.strictObject({
+  budget: z
+    .string()
+    .regex(/^[1-9][0-9]{2,3}$|^10000$/)
+    .default("2000")
+    // A query parameter is text, so the parse takes plain digits alone, and an SDK sends a whole
+    // number.
+    .openapi({
+      type: "integer",
+      minimum: 100,
+      maximum: 10_000,
+      default: 2000,
+      description:
+        "The most tokens the items' text may take together, counted as recall counts them: 100 to 10,000, written in plain digits. 2,000 when left out.",
+    }),
+  limit: z
+    .string()
+    .regex(/^[1-9]$|^[1-5][0-9]$|^6[0-4]$/)
+    .default("20")
+    .openapi({
+      type: "integer",
+      minimum: 1,
+      maximum: NEXT_LIMIT_MAX,
+      default: 20,
+      description: `The most items to return: 1 to ${NEXT_LIMIT_MAX}, written in plain digits. 20 when left out. A space holds at most ${NEXT_LIMIT_MAX} open items.`,
+    }),
+  before: z.iso.datetime({ offset: true }).optional().openapi({
+    description:
+      "Only items due before this time are returned, and items with no date are left out. Unset, every open item is returned.",
+    example: "2026-12-11T00:00:00+01:00",
+  }),
+  time_zone: z
+    .string()
+    .regex(ZONE_NAME)
+    .refine(isKnownZone, "Not a time zone")
+    .default("UTC")
+    .openapi({
+      description:
+        "The user's IANA time zone, such as `Europe/Berlin`. A time of day or a day the user named, such as 3pm or tomorrow, is read on its clock, and every time in the answer is written at its offset. `UTC` when left out. An unknown zone is refused with `invalid-request`.",
+      example: "Europe/Berlin",
+    }),
+});
+
+/** One thing the user said they will do, or left open, that has not been told done. */
+export const WhatsNextItem = z
+  .object({
+    text: z.string().openapi({ description: "The line, in the user's words." }),
+    kind: z.string().openapi({
+      example: "timed",
+      description:
+        "What it is. `timed`: something to do at a time or by a day. `left`: something left in a state for now, such as keys moved. `rule`: something to do whenever a condition holds. `set_aside`: a task put off. `code`: a shortcut left in code to come back to. Other values may be added.",
+    }),
+    status: z.string().openapi({
+      example: "due",
+      description:
+        "`overdue`: its time passed and no later line said how it went. `due`: due within 3 hours, or a range of days under way or starting by this time tomorrow. `upcoming`: dated, and later than that. `open`: no date. Other values may be added.",
+    }),
+    due_at: ZonedTime.nullable().openapi({
+      description: "When it falls due: its time, or the start of its first day. Null when `open`.",
+    }),
+    due_until: ZonedTime.nullable().openapi({
+      description:
+        'The end of a range of days, such as "this weekend". Null when the line named a time, or no date.',
+    }),
+    has_time: z.boolean().openapi({ description: "Whether the line named a time of day." }),
+    told_at: ZonedTime.openapi({ description: "When the user said it." }),
+    memory_ids: z.array(MemoryId).max(20).openapi({
+      description:
+        "Up to 20 of the memories it was read from, each one a memory the user can see. For a rule, the latest memory that tells how its condition stands comes after.",
+    }),
+  })
+  .openapi("WhatsNextItem");
+export type WhatsNextItem = z.infer<typeof WhatsNextItem>;
+
+export const WhatsNext = z
+  .object({
+    as_of: ZonedTime.openapi({ description: "The time the items' status is for: now." }),
+    time_zone: z.string().openapi({
+      description: "The zone the answer's times are written in: the one asked for, or `UTC`.",
+    }),
+    items: z.array(WhatsNextItem),
+  })
+  .openapi("WhatsNext");
+export type WhatsNext = z.infer<typeof WhatsNext>;
+
+export const nextRoute = createRoute({
+  method: "get",
+  path: "/v1/spaces/{space_id}/next",
+  summary: "What's next",
+  description:
+    'Needs `memories:read`. What the user said they will do and has not yet told done, from one space, with no question: things due at a time or by a day, things left in a state, rules, tasks set aside and shortcuts left in code. First come the items overdue or due, soonest first, then those due later, soonest first, then those with no date, newest first. An item stays open until a later memory says how it went, and a forgotten memory takes its item with it at once. Only lines the user wrote in the first person are read, such as "I need to call the bank at 3pm": a line about the user, such as "The user needs to call the bank", opens no item. The call changes nothing.',
+  security,
+  request: { headers: actingUser, params: spaceParams, query: nextQuery },
+  responses: {
+    200: {
+      description: "The open items. None when the space holds none.",
+      content: { "application/json": { schema: WhatsNext } },
+    },
+    ...acting,
+    409: erasedOrRefused,
+    503: refused("The request could not be checked. Try again later."),
+  },
+});
+
 /** The header that makes a forget sent again the same forget. */
 export const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
 
@@ -1286,6 +1411,7 @@ export const routes = [
   revokeApiKeyRoute,
   writeMemoryRoute,
   recallRoute,
+  nextRoute,
   forgetRoute,
   getForgetRoute,
   undoForgetRoute,

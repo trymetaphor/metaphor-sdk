@@ -30,6 +30,8 @@ import {
   Recall as RecallSchema,
   SpaceId,
   UserId,
+  type WhatsNext,
+  WhatsNext as WhatsNextSchema,
   type WriteMemory,
   type WrittenMemory,
   WrittenMemory as WrittenMemorySchema,
@@ -117,6 +119,17 @@ export interface ListMemoriesQuery {
   agent?: string;
 }
 
+export interface NextQuery {
+  /** How much of the space to read, 100 to 10,000. The API's default is 2,000. */
+  budget?: number;
+  /** 1 to 64 items. The API's default is 20. */
+  limit?: number;
+  /** Only items due before this instant, such as `2027-02-01T00:00:00Z`. */
+  before?: string;
+  /** The IANA time zone the answer's times are written in, such as `Europe/Berlin`. Defaults to UTC. */
+  timeZone?: string;
+}
+
 export interface Client {
   /** Whether the API is up. Sends no key. */
   health(options?: CallOptions): Promise<Health>;
@@ -127,6 +140,8 @@ export interface Client {
   remember(input: string | RememberInput, options?: SpaceCallOptions): Promise<WrittenMemory>;
   /** The lines of context a question gets from the space. */
   recall(input: string | RecallRequest, options?: SpaceCallOptions): Promise<Recall>;
+  /** What the user said they would do, and when: what is due first comes first. Changes nothing. */
+  next(query?: NextQuery, options?: SpaceCallOptions): Promise<WhatsNext>;
   /** Forgets memories, by ID or by source. It can be undone until the forget's `undo_until`. */
   forget(input: ForgetRequest, options?: ForgetOptions): Promise<Forget>;
   memories: {
@@ -457,6 +472,24 @@ export function makeClient(options: ClientOptions, waits: Waits): Client {
       return request(
         { method: "POST", ...inSpace("/recall", options), body, keyed: true, idempotent: true },
         RecallSchema,
+      );
+    },
+
+    next: async (query = {}, options) => {
+      const params = new URLSearchParams();
+      if (query.budget !== undefined) params.set("budget", String(query.budget));
+      if (query.limit !== undefined) params.set("limit", String(query.limit));
+      if (query.before !== undefined) params.set("before", query.before);
+      if (query.timeZone !== undefined) params.set("time_zone", query.timeZone);
+      return request(
+        {
+          method: "GET",
+          ...inSpace("/next", options),
+          query: params,
+          keyed: true,
+          idempotent: true,
+        },
+        WhatsNextSchema,
       );
     },
 

@@ -325,6 +325,45 @@ class RecallRequest(BaseModel):
     """
 
 
+class WhatsNextItem(BaseModel):
+    text: str
+    """
+    The line, in the user's words.
+    """
+    kind: Annotated[str, Field(examples=['timed'])]
+    """
+    What it is. `timed`: something to do at a time or by a day. `left`: something left in a state for now, such as keys moved. `rule`: something to do whenever a condition holds. `set_aside`: a task put off. `code`: a shortcut left in code to come back to. Other values may be added.
+    """
+    status: Annotated[str, Field(examples=['due'])]
+    """
+    `overdue`: its time passed and no later line said how it went. `due`: due within 3 hours, or a range of days under way or starting by this time tomorrow. `upcoming`: dated, and later than that. `open`: no date. Other values may be added.
+    """
+    due_at: Annotated[
+        AwareDatetime | None, Field(examples=['2026-12-10T16:00:00+01:00'])
+    ]
+    """
+    When it falls due: its time, or the start of its first day. Null when `open`.
+    """
+    due_until: Annotated[
+        AwareDatetime | None, Field(examples=['2026-12-10T16:00:00+01:00'])
+    ]
+    """
+    The end of a range of days, such as "this weekend". Null when the line named a time, or no date.
+    """
+    has_time: bool
+    """
+    Whether the line named a time of day.
+    """
+    told_at: Annotated[AwareDatetime, Field(examples=['2026-12-10T16:00:00+01:00'])]
+    """
+    When the user said it.
+    """
+    memory_ids: Annotated[list[MemoryId], Field(max_length=20)]
+    """
+    Up to 20 of the memories it was read from, each one a memory the user can see. For a rule, the latest memory that tells how its condition stands comes after.
+    """
+
+
 class Forget(BaseModel):
     id: Annotated[
         str,
@@ -542,6 +581,18 @@ class WriteMemory(BaseModel):
 
 class Recall(BaseModel):
     items: list[RecallItem]
+
+
+class WhatsNext(BaseModel):
+    as_of: Annotated[AwareDatetime, Field(examples=['2026-12-10T16:00:00+01:00'])]
+    """
+    The time the items' status is for: now.
+    """
+    time_zone: str
+    """
+    The zone the answer's times are written in: the one asked for, or `UTC`.
+    """
+    items: list[WhatsNextItem]
 
 
 class MemoryList(BaseModel):

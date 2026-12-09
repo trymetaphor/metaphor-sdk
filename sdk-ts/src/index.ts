@@ -15,6 +15,8 @@ export type {
   NewApiKey,
   Recall,
   RecallRequest,
+  WhatsNext,
+  WhatsNextItem,
   WriteMemory,
   WrittenMemory,
 } from "@metaphorlabs/contract";
@@ -24,6 +26,7 @@ export type {
   ClientOptions,
   ForgetOptions,
   ListMemoriesQuery,
+  NextQuery,
   RememberInput,
   SpaceCallOptions,
   WaitOptions,

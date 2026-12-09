@@ -35,6 +35,7 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 | ----------------------------------------- | ------------------------------------------------ |
 | `remember(text or memory)`                | `POST /v1/spaces/{space}/memories`               |
 | `recall(question or request)`             | `POST /v1/spaces/{space}/recall`                 |
+| `next(query)`                             | `GET /v1/spaces/{space}/next`                    |
 | `forget(request)`                         | `POST /v1/spaces/{space}/forget`                 |
 | `memories.list(query)`                    | `GET /v1/spaces/{space}/memories`                |
 | `memories.get(id)`                        | `GET /v1/spaces/{space}/memories/{id}`           |

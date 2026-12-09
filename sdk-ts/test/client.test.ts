@@ -164,6 +164,50 @@ describe("recall", () => {
   });
 });
 
+describe("next", () => {
+  const ITEM = {
+    text: "I need to call the bank at 3pm.",
+    kind: "timed",
+    status: "due",
+    due_at: "2027-01-31T15:00:00+01:00",
+    due_until: null,
+    has_time: true,
+    told_at: "2027-01-31T09:30:00+01:00",
+    memory_ids: [MEMORY_ID],
+  };
+  const NEXT = { as_of: "2027-01-31T14:30:00+01:00", time_zone: "Europe/Berlin", items: [ITEM] };
+
+  it("reads what's next, with nothing in its query by default", async () => {
+    server.answer({ body: NEXT });
+    expect(await client().next()).toEqual(NEXT);
+    expect(server.seen[0]?.method).toBe("GET");
+    expect(server.seen[0]?.path).toBe("/v1/spaces/personal/next");
+    expect(server.seen[0]?.headers["metaphor-user"]).toBe("customer-4821");
+  });
+
+  it("passes the budget, limit, instant and time zone in the query", async () => {
+    server.answer({ body: NEXT });
+    await client().next({
+      budget: 500,
+      limit: 5,
+      before: "2027-02-01T00:00:00Z",
+      timeZone: "Europe/Berlin",
+    });
+    const asked = new URL(server.seen[0]?.path ?? "", "http://x").searchParams;
+    expect(Object.fromEntries(asked)).toEqual({
+      budget: "500",
+      limit: "5",
+      before: "2027-02-01T00:00:00Z",
+      time_zone: "Europe/Berlin",
+    });
+  });
+
+  it("refuses an answer that is not what's next", async () => {
+    server.answer({ body: { items: [{ text: "x" }] } });
+    await expect(client({ maxRetries: 0 }).next()).rejects.toBeInstanceOf(MetaphorResponseError);
+  });
+});
+
 describe("forget", () => {
   it("sends a new idempotency key, and the same one when it sends the forget again", async () => {
     server.answer(

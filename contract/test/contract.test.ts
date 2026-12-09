@@ -12,6 +12,8 @@ import {
   ForgetRequest,
   KEY_NAME_PATTERN,
   listMemoriesRoute,
+  NEXT_LIMIT_MAX,
+  nextRoute,
   openApiDocument,
   Principal,
   PutGroup,
@@ -25,6 +27,8 @@ import {
   Source,
   Space,
   UserId,
+  WhatsNext,
+  WhatsNextItem,
   WriteMemory,
 } from "../src/index.ts";
 
@@ -61,12 +65,16 @@ describe("contract v0 drafts", () => {
     }
   });
 
-  it("takes no query parameter but paging and the agent filter", () => {
+  it("takes no query parameter but paging, the agent filter and what's next's own", () => {
     for (const route of everyRoute) {
       const names = (operation(route)?.parameters ?? [])
         .filter((p) => "in" in p && p.in === "query")
         .map((p) => ("name" in p ? p.name : ""));
-      for (const name of names) expect(["after", "limit", "agent"], route.path).toContain(name);
+      const known =
+        route === nextRoute
+          ? ["budget", "limit", "before", "time_zone"]
+          : ["after", "limit", "agent"];
+      for (const name of names) expect(known, route.path).toContain(name);
     }
   });
 
@@ -574,5 +582,91 @@ describe("space routes", () => {
     const params = route.request.params;
     expect(params.safeParse({ space_id: "personal" }).success).toBe(false);
     expect(params.safeParse({ space_id: "support" }).success).toBe(true);
+  });
+});
+
+describe("what's next", () => {
+  const query = nextRoute.request.query;
+
+  it("is served, and needs no body", () => {
+    expect(routes).toContain(nextRoute);
+    expect(nextRoute.method).toBe("get");
+    expect(nextRoute.path).toBe("/v1/spaces/{space_id}/next");
+  });
+
+  it("asks for nothing, and takes the defaults", () => {
+    expect(query.parse({})).toEqual({ budget: "2000", limit: "20", time_zone: "UTC" });
+  });
+
+  it.each(["99", "10001", "1e3", "0", " 200", "200.0", "+200"])("refuses the budget %j", (budget) =>
+    expect(query.safeParse({ budget }).success).toBe(false),
+  );
+
+  it.each(["100", "2000", "10000"])("takes the budget %s", (budget) =>
+    expect(query.safeParse({ budget }).success).toBe(true),
+  );
+
+  it.each(["0", "65", "5.0", "01"])("refuses the limit %j", (limit) =>
+    expect(query.safeParse({ limit }).success).toBe(false),
+  );
+
+  it.each(["1", "20", `${NEXT_LIMIT_MAX}`])("takes the limit %s", (limit) =>
+    expect(query.safeParse({ limit }).success).toBe(true),
+  );
+
+  it.each(["2026-12-09T14:02:00Z", "2026-12-09T15:02:00+01:00", "2026-12-09T14:02:00.250Z"])(
+    "takes the time %s for before",
+    (before) => expect(query.safeParse({ before }).success).toBe(true),
+  );
+
+  it.each(["2026-12-09", "tomorrow", "2026-12-09T14:02:00", ""])(
+    "refuses %j for before",
+    (before) => expect(query.safeParse({ before }).success).toBe(false),
+  );
+
+  it.each(["UTC", "Europe/Berlin", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "Asia/Kolkata"])(
+    "takes the time zone %s",
+    (time_zone) => expect(query.safeParse({ time_zone }).success).toBe(true),
+  );
+
+  it.each([
+    "Mars/Olympus_Mons",
+    "Europe Berlin",
+    "Europe/../UTC",
+    "+01:00",
+    "",
+    `Europe/${"B".repeat(64)}`,
+  ])("refuses the time zone %j", (time_zone) =>
+    expect(query.safeParse({ time_zone }).success).toBe(false),
+  );
+
+  it("refuses a name it does not know", () => {
+    expect(query.safeParse({ timezone: "UTC" }).success).toBe(false);
+  });
+
+  it("answers each item's kind and status in plain words, and its times at an offset", () => {
+    // Open lists, so a later kind or status breaks no client.
+    const item = {
+      text: "I need to call the bank at 3pm.",
+      kind: "timed",
+      status: "due",
+      due_at: "2026-12-10T16:00:00+01:00",
+      due_until: null,
+      has_time: true,
+      told_at: "2026-12-10T11:00:00+01:00",
+      memory_ids: ["93d3c4c83851162a7b1285e6d4c12457"],
+    };
+    const answer = { as_of: "2026-12-10T14:02:00+01:00", time_zone: "Europe/Berlin" };
+    expect(WhatsNext.safeParse({ ...answer, items: [item] }).success).toBe(true);
+    for (const kind of ["timed", "left", "rule", "set_aside", "code"]) {
+      expect(WhatsNextItem.safeParse({ ...item, kind }).success).toBe(true);
+    }
+    for (const status of ["overdue", "due", "upcoming", "open"]) {
+      expect(WhatsNextItem.safeParse({ ...item, status }).success).toBe(true);
+    }
+  });
+
+  it("says it reads first-person lines alone", () => {
+    expect(nextRoute.description).toMatch(/first person/);
   });
 });
