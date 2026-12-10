@@ -1,0 +1,53 @@
+{
+  "name": "@metaphorlabs/setup",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One command that connects your coding agents to Metaphor's MCP server.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trymetaphor/metaphor-sdk.git",
+    "directory": "setup"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "metaphor-setup": "./dist/bin.mjs"
+  },
+  "exports": {
+    "./addresses": "./src/addresses.ts",
+    "./agents": "./src/agents.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./addresses": {
+        "types": "./dist/addresses.d.mts",
+        "default": "./dist/addresses.mjs"
+      },
+      "./agents": {
+        "types": "./dist/agents.d.mts",
+        "default": "./dist/agents.mjs"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jsonc-parser": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

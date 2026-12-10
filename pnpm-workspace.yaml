@@ -12,6 +12,7 @@ catalog:
   ai: 7.1.1
   ajv: 8.20.0
   hono: 4.13.16
+  jsonc-parser: 3.3.1
   langchain: 1.6.10
   tsdown: 0.23.4
   typescript: 7.0.2
