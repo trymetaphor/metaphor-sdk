@@ -19,6 +19,7 @@ This repository is a read-only copy of the `open/` directory in Metaphor's main 
 | `bench/`               | `@metaphorlabs/bench`      | The published benchmark and its runner                              |
 | `brain/`               | `@metaphorlabs/brain`      | Imports a folder of markdown into a space                           |
 | `plugins/claude-code/` |                            | Claude Code plugin: the remote MCP server and automatic capture     |
+| `plugins/chatgpt/`     |                            | ChatGPT plugin: the package OpenAI's plugin directory takes         |
 | `plugins/grok/`        |                            | Grok Build plugin: the remote MCP server                            |
 | `examples/`            |                            | Runnable examples                                                   |
 

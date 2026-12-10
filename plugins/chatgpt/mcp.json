@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "metaphor": {
+      "type": "streamable-http",
+      "url": "https://mcp.metaphorlabs.io/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://app.metaphorlabs.io/auth/oauth2/authorize",
+            "tokenUrl": "https://mcp.metaphorlabs.io/auth/oauth2/token",
+            "registrationUrl": "https://mcp.metaphorlabs.io/auth/oauth2/register",
+            "client": { "mode": "dcr" },
+            "resource": "https://mcp.metaphorlabs.io/mcp",
+            "defaultScopes": ["memory", "offline_access"]
+          }
+        }
+      }
+    }
+  }
+}

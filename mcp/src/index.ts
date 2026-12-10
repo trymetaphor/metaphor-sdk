@@ -57,6 +57,14 @@ export interface ToolDefinition<Shape extends z.ZodRawShape> {
   readonly description: string;
   readonly inputSchema: Shape;
   readonly annotations: ToolAnnotations;
+  /**
+   * What a client shows while the tool runs and once it is done. ChatGPT reads these two keys,
+   * hides them from the model and holds each to 64 characters; other clients pass them by.
+   */
+  readonly _meta: {
+    readonly "openai/toolInvocation/invoking": string;
+    readonly "openai/toolInvocation/invoked": string;
+  };
 }
 
 /**
@@ -80,6 +88,10 @@ const remember = {
         "A new UUID for this memory, in lowercase. Send the same one only to retry this call, such as after a timeout: the retry then finds the memory the first call made instead of keeping it twice. Without one, every call keeps a new memory. The key comes back as the memory's source.id when the API lists or reads it.",
       ),
   },
+  _meta: {
+    "openai/toolInvocation/invoking": "Remembering",
+    "openai/toolInvocation/invoked": "Remembered",
+  },
   annotations: {
     title: "Remember",
     readOnlyHint: false,
@@ -96,6 +108,10 @@ const recall = {
     question: RecallRequest.shape.question,
     budget: RecallRequest.shape.budget,
   },
+  _meta: {
+    "openai/toolInvocation/invoking": "Recalling",
+    "openai/toolInvocation/invoked": "Recalled",
+  },
   annotations: {
     title: "Recall",
     readOnlyHint: true,
@@ -110,6 +126,10 @@ const forget = {
   description: `Forget memories by their IDs, as remember and recall give them. They leave recall at once. You can't undo it. The person can, until the time the answer gives, with their own API key that may forget: POST /v1/spaces/personal/forgets/{forget_id}/undo, with the forget's ID from the answer. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
   inputSchema: {
     memory_ids: ForgetMemoryIds,
+  },
+  _meta: {
+    "openai/toolInvocation/invoking": "Forgetting",
+    "openai/toolInvocation/invoked": "Forgotten",
   },
   annotations: {
     title: "Forget",

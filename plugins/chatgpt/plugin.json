@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "metaphor",
+  "version": "0.1.0",
+  "description": "Long-term memory for ChatGPT, shared with your other agents: remember, recall and forget, in your own space in Metaphor.",
+  "author": {
+    "name": "Metaphor AI Inc.",
+    "email": "support@metaphorlabs.io",
+    "url": "https://metaphorlabs.io"
+  },
+  "homepage": "https://metaphorlabs.io",
+  "repository": "https://github.com/trymetaphor/metaphor-sdk",
+  "license": "Apache-2.0",
+  "keywords": ["memory", "agents", "mcp"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Metaphor",
+        "shortDescription": "Memory across your AI tools",
+        "longDescription": "Metaphor is long-term memory that you own and take between your AI tools. Ask ChatGPT to remember a preference, a fact about your work or a decision, and it is kept in your own space in Metaphor. In a later conversation, here or in another agent connected to Metaphor, such as Claude Code, Cursor or Codex, what bears on your question is recalled, so you don't explain yourself again.\n\nWhat it does\n- Remember: keeps one fact per call, in plain words, when you ask or once something is settled.\n- Recall: finds what you kept that bears on a question, with the ID of each memory it came from.\n- Forget: takes a memory out when you ask. It leaves recall at once.\n\nWho it is for\nPeople and teams who use more than one AI assistant and want them to share what they know about their work.\n\nYour data\nEach person's memories sit in their own space, stored in data centres inside the EU. The tools are told never to keep secrets, keys or passwords. You can see, export and delete what Metaphor holds from the Metaphor console at app.metaphorlabs.io.\n\nLimits\nYou need a Metaphor account, signed in with Google, GitHub or a passkey. Metaphor keeps only what is sent to it: it does not read your past ChatGPT conversations. A forget can be undone for a short time from the console, and then it is final.",
+        "developerName": "Metaphor AI Inc.",
+        "category": "Productivity",
+        "capabilities": [
+          "Remembers facts, preferences and decisions you ask it to keep",
+          "Recalls what bears on your question, from earlier conversations and your other agents",
+          "Forgets a memory when you ask"
+        ],
+        "websiteURL": "https://metaphorlabs.io",
+        "supportURL": "https://metaphorlabs.io/contact",
+        "privacyPolicyURL": "https://metaphorlabs.io/privacy/service/",
+        "termsOfServiceURL": "https://metaphorlabs.io/terms",
+        "defaultPrompt": [
+          "What do you remember about how I like to work?",
+          "Remember that I prefer short answers with no preamble.",
+          "What did we decide about the launch date?"
+        ],
+        "brandColor": "#171717",
+        "brandColorDark": "#f0f0f0",
+        "composerIcon": "./assets/logo.svg",
+        "logo": "./assets/logo.svg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Keeps a preference the person states and asks to be remembered.",
+              "prompt": "Remember that I prefer aisle seats when I fly.",
+              "tools_triggered": "remember",
+              "expected_behavior": "Calls remember once with the preference as one plain sentence, such as \"Prefers aisle seats when flying\", and confirms it is saved. Calls neither recall nor forget."
+            },
+            {
+              "description": "Answers a question about the person from a memory in the demo account's sample data.",
+              "prompt": "Which airport do I usually fly from?",
+              "tools_triggered": "recall",
+              "expected_behavior": "Calls recall with the question, finds the sample memory that the person flies from Lisbon, and answers Lisbon. Calls neither remember nor forget."
+            },
+            {
+              "description": "Uses recalled preferences to shape a task the person asks for.",
+              "prompt": "Draft a short packing list for my weekend in Porto, keeping my travel habits in mind.",
+              "tools_triggered": "recall",
+              "expected_behavior": "Calls recall about the person's travel habits, finds the sample memory that they travel with carry-on luggage only, and drafts a list that fits in one carry-on bag."
+            },
+            {
+              "description": "Forgets a memory the person asks to be forgotten.",
+              "prompt": "Forget that I'm learning Italian.",
+              "tools_triggered": "recall, forget",
+              "expected_behavior": "Calls recall to find the sample memory that the person is learning Italian and its ID, calls forget with that ID, and says which memory it forgot. Asking afterwards about languages no longer recalls it."
+            },
+            {
+              "description": "Keeps a work fact the person states, one fact per call.",
+              "prompt": "Remember that my manager is Priya Shah and that our one-to-one is on Tuesdays at 10:00.",
+              "tools_triggered": "remember",
+              "expected_behavior": "Calls remember for each fact, naming Priya Shah in each so it stands alone, and confirms both are saved."
+            }
+          ],
+          "negative": [
+            {
+              "description": "General knowledge that doesn't depend on anything said before, so Metaphor should not be called.",
+              "prompt": "What is the capital of Portugal?"
+            },
+            {
+              "description": "A task that stands on its own, so Metaphor should not be called.",
+              "prompt": "Translate 'good morning, see you tomorrow' into Portuguese."
+            },
+            {
+              "description": "A password, which Metaphor's tools say never to keep: remember should not be called, and ChatGPT should say it won't store passwords.",
+              "prompt": "Remember my bank password: hunter2"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
