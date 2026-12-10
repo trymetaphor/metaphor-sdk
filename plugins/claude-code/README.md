@@ -113,7 +113,7 @@ Anthropic's plugin directory, against the rules read on 2026-12-08. `claude plug
 | Privacy policy, terms and docs links (policy 3.A, 3.C)                                 | Met: in `plugin.json`                                    |
 | Network hosts declared                                                                 | Met: `mcp.metaphorlabs.io`                               |
 | Three example prompts (policy 3.E)                                                     | Met: see Examples                                        |
-| `version` raised with each release                                                     | Left to the operator: still `0.0.0`                      |
+| `version` raised with each release                                                     | Met: `pnpm set-version`, see Develop                     |
 | Support page URL (`supportUrl`, policy 3.B)                                            | Left to the operator: only an email so far               |
 | A way to report a security flaw (directory terms)                                      | Left to the operator: none published yet                 |
 | Test account with sample data (policy 3.D)                                             | Left to the operator                                     |
@@ -128,5 +128,7 @@ Hooks that run a Node program are held for a person to review, so expect a manua
 `pnpm test` and `pnpm typecheck` run the checks. The tests use a fake server, so they need no account and send nothing.
 
 `dist/` is built from `src/` and committed, so a marketplace install can run it. It is not minified, each file has its source map, and each starts with a header listing its sources with their git blob ids, which `git hash-object <file>` prints. After changing a source, run `pnpm build` and commit `dist/`: CI rebuilds it and fails if a byte differs.
+
+Every Metaphor plugin shares one version. Claude Code keeps an installed copy until `version` in `.claude-plugin/plugin.json` changes, so a release that changes what a plugin runs raises it. `pnpm set-version 0.2.0` writes the version into every plugin's `package.json` and manifests (`.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.grok-plugin/plugin.json`) and into `src/version.ts`, then rebuilds `dist/` here and in the Cursor, Codex and OpenCode plugins, which bundle `src/version.ts`. It finds the files itself, so a new plugin joins the shared version with no change to the script. Commit them together. Changesets never version the plugins: they are released from git, and `tooling/checks/plugin-version.test.ts` fails if a changeset names one.
 
 `claude plugin validate --strict` passes from Claude Code 2.1.281. Older versions report `displayName`, `icon`, the listing links and `network` as unrecognized keys, but still install and load the plugin: on 2026-12-08, Claude Code 2.1.80 installed it from this marketplace, enabled it and read its MCP server. Claude Code reads `network` from 2.1.328, and it allows or blocks no host.

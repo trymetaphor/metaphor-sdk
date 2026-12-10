@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/cursor-plugin",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "The Metaphor plugin for Cursor: the MCP connection, rules, opt-in recall before a prompt and opt-in capture.",
   "license": "Apache-2.0",

@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/plugin-core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "What Metaphor's plugins for Cursor, OpenCode and Codex share beyond capture: recall before a prompt, its sign-in's refresh and controls, and the plugin data folder.",
   "license": "Apache-2.0",

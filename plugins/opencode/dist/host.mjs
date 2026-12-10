@@ -22,7 +22,7 @@
 //   ../claude-code/src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
-//   ../claude-code/src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
+//   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
 //   ../core/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../core/src/recall.ts 18d51f55677ba9f6a82afa6876b7e7a841a63d69
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
@@ -1455,7 +1455,7 @@ function decide(where, config, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.0.0";
+const PLUGIN_VERSION = "0.1.0";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */

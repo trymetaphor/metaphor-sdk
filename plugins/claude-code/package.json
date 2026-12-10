@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/claude-code-plugin",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "The Metaphor plugin for Claude Code: the MCP connection and automatic capture.",
   "license": "Apache-2.0",
@@ -16,7 +16,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc",
-    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
+    "set-version": "node scripts/set-version.ts"
   },
   "devDependencies": {
     "@metaphorlabs/contract": "workspace:*",

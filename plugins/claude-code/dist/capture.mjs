@@ -13,7 +13,7 @@
 //   src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
 //   src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
 //   src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
-//   src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
+//   src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
 
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -1386,7 +1386,7 @@ function decide(where, config, env, home, now, platform = process.platform) {
 
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.0.0";
+const PLUGIN_VERSION = "0.1.0";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */
