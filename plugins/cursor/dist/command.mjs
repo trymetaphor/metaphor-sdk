@@ -6,7 +6,7 @@
 //   src/controls.ts 4f05f13d23eede331d359769d4bd780b7544d67e
 //   src/recall-command.ts 1ea5588d6d1a08d9438b72db75b5409322585360
 
-import { D as host, O as useHost, S as CaptureError, a as usageOf, d as GrantStore, f as GrantUnreadableError, h as RECALL_REQUESTED_SCOPE, i as runCommand, m as PRODUCTION_ORIGIN, n as CURSOR, p as recallSignedIn, r as argsOf, u as takeLock, v as revoke, y as signIn } from "./host.mjs";
+import { C as CaptureError, O as host, a as usageOf, b as signIn, d as takeLock, f as GrantStore, g as RECALL_REQUESTED_SCOPE, h as PRODUCTION_ORIGIN, i as runCommand, k as useHost, m as recallSignedIn, n as CURSOR, p as GrantUnreadableError, r as argsOf, y as revoke } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { c as recallOn, l as setRecall, n as RECALL_DEADLINE_MS, r as RECALL_LOCK } from "./recall.mjs";
 import { homedir } from "node:os";

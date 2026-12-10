@@ -8,8 +8,8 @@
 //   ../claude-code/src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
 //   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
 //   ../claude-code/src/command.ts 5492f0812c194a7332fc15dd50a45523cc19a602
-//   ../claude-code/src/core.ts c25badd06f9493cedabe9146c8da42874e8ce7e1
-//   ../claude-code/src/forget.ts f54cb05fd24fd77764b9d16f9c9031ee7814667b
+//   ../claude-code/src/core.ts 7455e62c15a2ca61b0384f420312704e586569c8
+//   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   ../claude-code/src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
@@ -19,7 +19,7 @@
 //   ../claude-code/src/payload.ts 5329e143718417850c404ad8da2f80429866f901
 //   ../claude-code/src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
 //   ../claude-code/src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
-//   ../claude-code/src/sender.ts 3de03be07948aa3b4e2717c002fc005ba3216f5b
+//   ../claude-code/src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
@@ -2723,12 +2723,11 @@ function running(pid) {
 		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
 	}
 }
-/** Whether `lock` was left by a dead sender: untouched for too long, or its process gone. */
-function stale(lock, now) {
-	if (now - lock.touched > 18e4) return true;
+/** Whether the process that wrote `file` has exited. Text it did not write never says so. */
+function died(file) {
 	let pid;
 	try {
-		const raw = JSON.parse(lock.text);
+		const raw = JSON.parse(file.text);
 		pid = typeof raw === "object" && raw !== null ? Reflect.get(raw, "pid") : void 0;
 	} catch {
 		return false;
@@ -2736,8 +2735,16 @@ function stale(lock, now) {
 	return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
 }
 /**
+* Whether `lock` was left by a dead sender: untouched for too long, or its process gone. Age
+* alone is enough, since an exited sender's pid may be running another process by now.
+*/
+function stale(lock, now) {
+	return now - lock.touched > 18e4 || died(lock);
+}
+/**
 * A takeover guard older than this was left by a sender that died while holding it, which
-* takes a crash in the few microseconds the guard is held.
+* takes a crash in the few microseconds the guard is held. One whose process is gone goes at
+* once.
 */
 const GUARD_STALE_MS = 1e4;
 /**
@@ -2745,11 +2752,11 @@ const GUARD_STALE_MS = 1e4;
 * like the lock, it moves the lock aside only if it is still the same file, and puts back a
 * lock that changed in the meantime. Returns false when another sender is taking it over.
 */
-function removeStale(path, seen, id) {
+function removeStale(path, seen, id, record) {
 	const guard = `${path}.takeover`;
 	const left = readLock(guard);
-	if (left !== void 0 && Date.now() - left.touched > GUARD_STALE_MS) rmSync(guard, { force: true });
-	if (!makeWith(guard, id, `${id}.guard`)) return false;
+	if (left !== void 0 && (Date.now() - left.touched > GUARD_STALE_MS || died(left))) drop(guard);
+	if (!makeWith(guard, record, `${id}.guard`)) return false;
 	const aside = `${path}.${id}.aside`;
 	try {
 		const current = readLock(path);
@@ -2764,20 +2771,142 @@ function removeStale(path, seen, id) {
 	} catch {
 		return false;
 	} finally {
-		rmSync(aside, { force: true });
-		rmSync(guard, { force: true });
+		drop(aside);
+		removeOwn(guard, record);
 	}
+}
+/** A claim's file name: its base, a dot and its number. Temporary files end in an id instead. */
+const CLAIM_NAME = /^(.+)\.(\d{1,9})$/;
+/** Claims made longer ago than this are pruned: far past every rule that keeps one live. */
+const CLAIM_KEPT_MS = 864e5;
+/** The names in `dir`, or none when it can't be read. */
+function namesIn(dir) {
+	try {
+		return readdirSync(dir);
+	} catch {
+		return [];
+	}
+}
+/** How far behind the clock a claim's stamp may land, as when its maker stalls in between. */
+const STAMP_SLACK_MS = 1e4;
+/** The highest number a claim takes, so its name still matches CLAIM_NAME. */
+const LAST_CLAIM = 999999999;
+/** The claims to `base` among `names`, each by the name it has, which is the one read. */
+function claimsTo(names, base) {
+	const found = [];
+	for (const name of names) {
+		const match = CLAIM_NAME.exec(name);
+		if (match?.[1] === base) found.push({
+			name,
+			number: Number(match[2])
+		});
+	}
+	return found;
+}
+/** Removes `path` if it can: a file another left is no reason to stop. */
+function drop(path) {
+	try {
+		rmSync(path, { force: true });
+	} catch {}
+}
+/**
+* Removes claims under `prefix` touched over CLAIM_KEPT_MS from `now`, either way. Every rule
+* that keeps a claim live ends far sooner, so only dead claims go. A claim spent tokens leave
+* behind goes too, so the claims never pile up.
+*/
+function pruneClaims(dir, prefix, now) {
+	for (const name of namesIn(dir)) {
+		if (!name.startsWith(prefix) || !CLAIM_NAME.test(name)) continue;
+		const path = join(dir, name);
+		const file = readLock(path);
+		if (file !== void 0 && Math.abs(now - file.touched) > CLAIM_KEPT_MS) drop(path);
+	}
+}
+/** Removes the claim at `path` while it still holds `record`, the one its maker wrote. */
+function removeOwn(path, record) {
+	if (readLock(path)?.text === record) rmSync(path, { force: true });
+}
+/**
+* Makes a claim to `base` in `dir`, holding `record` and touched at `now`, unless a live claim
+* to it is there; `dead` says which claims are not live. A claimant that finds another live
+* claim once its own is made withdraws: that happens only when one claimant judged another's
+* claim dead while its maker still ran, and then neither goes on. Returns the claim's path.
+*/
+function claim(dir, base, record, id, stamp, dead) {
+	const liveBeside = (mine) => {
+		for (const { name } of claimsTo(namesIn(dir), base)) {
+			if (name === mine) continue;
+			const file = readLock(join(dir, name));
+			if (file !== void 0 && !dead(file, name)) return true;
+		}
+		return false;
+	};
+	let mine = 0;
+	for (const { name, number } of claimsTo(namesIn(dir), base)) {
+		const file = readLock(join(dir, name));
+		if (file !== void 0 && !dead(file, name)) return void 0;
+		mine = Math.max(mine, number + 1);
+	}
+	if (mine > LAST_CLAIM) return void 0;
+	const name = `${base}.${mine}`;
+	const path = join(dir, name);
+	if (!makeWith(path, record, id)) return void 0;
+	try {
+		const at = stamp();
+		utimesSync(path, new Date(at), new Date(at));
+		if (stamp() - at <= STAMP_SLACK_MS && !liveBeside(name)) return path;
+	} catch {}
+	removeOwn(path, record);
+}
+/** A spend claim gives way after this long, live pid or not: the pid may be another process's. */
+const SPEND_STALE_MS = 36e5;
+/**
+* Claims the spend of refresh token `token`, or returns undefined while another sender holds the
+* claim. A claim stays once the token is spent, so a sender that read the grant before the spend
+* can't spend it again after the spender exits. It gives way after SPEND_STALE_MS, or as soon as
+* its maker has died while the kept grant still holds the token (`kept` reads it again): a sender
+* that died before its spend left the token unspent, and one that spent it but lost the answer
+* left a grant the server has ended, which a second spend costs nothing more. The claim's name
+* holds a hash of the token, never the token.
+*/
+async function claimSpend(dataDir, token, now, kept) {
+	const entered = Date.now();
+	const base = `refresh-${createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
+	pruneClaims(dataDir, "refresh-", now);
+	const aged = (file) => Math.abs(now - file.touched) > SPEND_STALE_MS;
+	const orphans = /* @__PURE__ */ new Set();
+	for (const { name } of claimsTo(namesIn(dataDir), base)) {
+		const file = readLock(join(dataDir, name));
+		if (file === void 0 || aged(file)) continue;
+		if (!died(file)) return void 0;
+		orphans.add(name);
+	}
+	if (orphans.size > 0 && !await kept()) return void 0;
+	const id = randomBytes(16).toString("hex");
+	const record = JSON.stringify({
+		id,
+		pid: process.pid
+	});
+	const path = claim(dataDir, base, record, id, () => now + Date.now() - entered, (file, name) => aged(file) || orphans.has(name) && died(file));
+	if (path === void 0) return void 0;
+	return { release: () => removeOwn(path, record) };
 }
 /** A lock's name: one plain file name in the data directory, never a path. */
 const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 /**
 * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
 * holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
-* process has exited, is taken over through removeStale. `name` takes a lock of another name in
-* the same way, such as one another agent's plugin refreshes its recall grant under.
+* process has exited, is taken over through removeStale, by the one taker that claims it: the
+* claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
+* takes a lock of another name in the same way, such as one another agent's plugin refreshes its
+* recall grant under.
+*
+* The lock stays one file of that name. A sender of a release before claims sees only that
+* file, and such a sender runs for as long as a session started before an update stays open.
 */
 function takeLock(dataDir, now, name = LOCK_FILE) {
 	if (!LOCK_NAME.test(name)) throw new Error("A lock name is one plain file name.");
+	const entered = Date.now();
 	const path = join(dataDir, name);
 	const id = randomBytes(16).toString("hex");
 	const record = JSON.stringify({
@@ -2790,7 +2919,16 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 			if (lock.held()) utimesSync(path, new Date(at), new Date(at));
 		},
 		release() {
-			if (lock.held()) rmSync(path, { force: true });
+			if (!lock.held()) return;
+			const guard = `${path}.takeover`;
+			const left = readLock(guard);
+			if (left !== void 0 && died(left)) drop(guard);
+			if (!makeWith(guard, record, `${id}.guard`)) return;
+			try {
+				if (lock.held()) rmSync(path, { force: true });
+			} finally {
+				removeOwn(guard, record);
+			}
 		}
 	};
 	for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -2801,7 +2939,15 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 		const seen = readLock(path);
 		if (seen === void 0) continue;
 		if (!stale(seen, now)) return void 0;
-		if (!removeStale(path, seen, id)) return void 0;
+		const prefix = `${name}.takeover-`;
+		pruneClaims(dataDir, prefix, now);
+		const claimed = claim(dataDir, `${prefix}${createHash("sha256").update(`${seen.ino}\n${seen.text}`).digest("hex").slice(0, 32)}`, record, id, () => now + Date.now() - entered, (file) => stale(file, now));
+		if (claimed === void 0) return void 0;
+		try {
+			if (!removeStale(path, seen, id, record)) return void 0;
+		} finally {
+			removeOwn(claimed, record);
+		}
 	}
 }
 function paused(config, now) {
@@ -2831,10 +2977,12 @@ async function readGrant(store, now) {
 /**
 * Swaps the grant's refresh token for new tokens, under the lock. The kept grant is read again
 * first, so a newer one (a sign-in since this run began) is used rather than refreshed over.
-* The server rotates refresh tokens, so the new grant is kept the moment it comes back, before
-* it is used and whether or not this run goes on.
+* The spend is claimed (claimSpend), so a sender that lost the lock while it stalled can't spend
+* the same token; while another holds the claim this answers "retry". The server rotates refresh
+* tokens, so the new grant is kept the moment it comes back, before it is used and whether or
+* not this run goes on.
 */
-async function renew(fetchFn, store, grant, now, origin, onRefreshed) {
+async function renew(fetchFn, store, grant, now, origin, dataDir, onRefreshed) {
 	const kept = await readGrant(store, now);
 	if (kept === "unreadable") return "retry";
 	if (kept === void 0 || kept.origin !== origin) return "signed-out";
@@ -2842,7 +2990,13 @@ async function renew(fetchFn, store, grant, now, origin, onRefreshed) {
 		grant: kept,
 		fresh: false
 	};
+	const spend = await claimSpend(dataDir, kept.refreshToken, now, async () => {
+		const again = await readGrant(store, now);
+		return again !== "unreadable" && again?.refreshToken === kept.refreshToken;
+	});
+	if (spend === void 0) return "retry";
 	const result = await refresh(fetchFn, kept, now);
+	if (result.kind === "retry" || result.kind === "refreshed" && result.grant.refreshToken === kept.refreshToken) spend.release();
 	switch (result.kind) {
 		case "refreshed":
 			onRefreshed?.(result.grant);
@@ -2929,7 +3083,7 @@ async function runSender(options) {
 				return "capped";
 			}
 			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$2 <= now()) {
-				const renewed = await renew(fetchFn, store, grant, now(), origin);
+				const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 				if (renewed === "signed-out") {
 					await captureOff(dataDir, store);
 					log("sender.signed_out", { sent });
@@ -2978,7 +3132,7 @@ async function runSender(options) {
 					}
 					refreshedFor401 = true;
 					if (!lock.held()) return "locked";
-					const renewed = await renew(fetchFn, store, grant, now(), origin);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 					if (renewed === "signed-out") {
 						await captureOff(dataDir, store);
 						log("sender.signed_out", { sent });
@@ -3139,7 +3293,7 @@ async function dropWaiting(options) {
 				};
 				lock?.touch(now());
 				if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$1 <= now()) {
-					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -3154,7 +3308,7 @@ async function dropWaiting(options) {
 						taken,
 						incomplete: true
 					};
-					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -3254,7 +3408,7 @@ async function forgetSession(options) {
 			if (!lock.held()) return stopped("busy");
 			lock.touch(now());
 			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$1 <= now()) {
-				const renewed = await renew(fetchFn, store, grant, now(), origin);
+				const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 				if (renewed === "signed-out") return stopped("signed-out");
 				if (renewed === "retry") return stopped("unavailable");
 				grant = renewed.grant;
@@ -3271,7 +3425,7 @@ async function forgetSession(options) {
 					continue;
 				case "unauthorized": {
 					if (refreshed) return stopped("signed-out");
-					const renewed = await renew(fetchFn, store, grant, now(), origin);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 					if (renewed === "signed-out") return stopped("signed-out");
 					if (renewed === "retry") return stopped("unavailable");
 					grant = renewed.grant;
@@ -3971,5 +4125,5 @@ const OPENCODE = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { handle as A, count as B, recallSignedIn as C, refresh as D, RECALL_SCOPE as E, remotesRootOf as F, signedIn as I, host as L, readConfig as M, readRemotes as N, revoke as O, remotesNeeded as P, useHost as R, GrantUnreadableError as S, RECALL_REQUESTED_SCOPE as T, turnKey as V, promptIdOf as _, RECALL_DEADLINE_MS as a, takeLock as b, clearRefused as c, setRecall as d, wasRefused as f, usageOf as g, runCommand as h, RECALLED_TAG as i, CaptureError as j, signIn as k, recallFor as l, argsOf as m, OPENCODE as n, RECALL_LOCK as o, pluginDataDir as p, MAX_INJECTED_CHARS as r, REFRESH_MARGIN_MS as s, ATTENDED_ENV as t, recallOn as u, sessionIdOf as v, PRODUCTION_ORIGIN as w, GrantStore as x, runSender as y, SPOOL_DIR as z };
+export { signIn as A, SPOOL_DIR as B, GrantUnreadableError as C, RECALL_SCOPE as D, RECALL_REQUESTED_SCOPE as E, remotesNeeded as F, turnKey as H, remotesRootOf as I, signedIn as L, CaptureError as M, readConfig as N, refresh as O, readRemotes as P, host as R, GrantStore as S, PRODUCTION_ORIGIN as T, count as V, promptIdOf as _, RECALL_DEADLINE_MS as a, runSender as b, clearRefused as c, setRecall as d, wasRefused as f, usageOf as g, runCommand as h, RECALLED_TAG as i, handle as j, revoke as k, recallFor as l, argsOf as m, OPENCODE as n, RECALL_LOCK as o, pluginDataDir as p, MAX_INJECTED_CHARS as r, REFRESH_MARGIN_MS as s, ATTENDED_ENV as t, recallOn as u, sessionIdOf as v, recallSignedIn as w, takeLock as x, claimSpend as y, useHost as z };
 //# sourceMappingURL=host.mjs.map

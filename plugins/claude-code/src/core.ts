@@ -46,7 +46,14 @@ export {
   SIGNED_IN_FILE,
   signedIn,
 } from "./policy.ts";
-export { LOCK_FILE, type Lock, runSender, takeLock } from "./sender.ts";
+export {
+  claimSpend,
+  LOCK_FILE,
+  type Lock,
+  runSender,
+  type SpendClaim,
+  takeLock,
+} from "./sender.ts";
 export { type Count, count, SPOOL_DIR, spooled, takeCounts } from "./spool.ts";
 export {
   type Grant,

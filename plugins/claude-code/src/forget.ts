@@ -197,7 +197,7 @@ export async function dropWaiting(options: {
         if (now() - started >= DROP_BUDGET_MS) return { taken, incomplete: true };
         lock?.touch(now());
         if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-          const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
           if (typeof renewed === "string") return { taken, incomplete: true };
           grant = renewed.grant;
           refreshed = true;
@@ -207,7 +207,7 @@ export async function dropWaiting(options: {
         if (answer === "unauthorized") {
           // Refreshed once for this batch already: the sign-in is over.
           if (refreshed) return { taken, incomplete: true };
-          const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
           if (typeof renewed === "string") return { taken, incomplete: true };
           grant = renewed.grant;
           refreshed = true;
@@ -294,7 +294,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
       if (!lock.held()) return stopped("busy");
       lock.touch(now());
       if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-        const renewed = await renew(fetchFn, store, grant, now(), origin);
+        const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
         if (renewed === "signed-out") return stopped("signed-out");
         if (renewed === "retry") return stopped("unavailable");
         grant = renewed.grant;
@@ -312,7 +312,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
         case "unauthorized": {
           // Refreshed once for this batch already: the sign-in is over.
           if (refreshed) return stopped("signed-out");
-          const renewed = await renew(fetchFn, store, grant, now(), origin);
+          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
           if (renewed === "signed-out") return stopped("signed-out");
           if (renewed === "retry") return stopped("unavailable");
           grant = renewed.grant;

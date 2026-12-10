@@ -4,7 +4,7 @@
 //   src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
 //   src/command-main.ts 7e3e133790977da7938655d657f02aff983f1157
 //   src/command.ts 5492f0812c194a7332fc15dd50a45523cc19a602
-//   src/forget.ts f54cb05fd24fd77764b9d16f9c9031ee7814667b
+//   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 
 import { C as takeKeys, D as dropKeys, O as spooled, S as recentKeys, _ as host, b as forgotten, f as CONFIG_FILE, h as signedIn, k as writeAtomic, m as readConfig, o as retryAfterOf, r as turnOff, s as CaptureError, t as dataDirOf, u as request, v as countKeys, w as SPOOL_DIR, y as deleteLedgers } from "./capture.mjs";
 import { a as renew, c as GrantNotKeptError, d as PRODUCTION_ORIGIN, f as REQUESTED_SCOPE, h as signIn, i as readState, l as GrantStore, m as revoke, n as STATE_FILE, p as originOf, r as readGrant, s as takeLock, t as SERVER_OFF_FILE, u as GrantUnreadableError } from "./sender.mjs";
@@ -135,7 +135,7 @@ async function dropWaiting(options) {
 				};
 				lock?.touch(now());
 				if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -150,7 +150,7 @@ async function dropWaiting(options) {
 						taken,
 						incomplete: true
 					};
-					const renewed = await renew(fetchFn, store, grant, now(), origin, onRenewed);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -250,7 +250,7 @@ async function forgetSession(options) {
 			if (!lock.held()) return stopped("busy");
 			lock.touch(now());
 			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-				const renewed = await renew(fetchFn, store, grant, now(), origin);
+				const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 				if (renewed === "signed-out") return stopped("signed-out");
 				if (renewed === "retry") return stopped("unavailable");
 				grant = renewed.grant;
@@ -267,7 +267,7 @@ async function forgetSession(options) {
 					continue;
 				case "unauthorized": {
 					if (refreshed) return stopped("signed-out");
-					const renewed = await renew(fetchFn, store, grant, now(), origin);
+					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
 					if (renewed === "signed-out") return stopped("signed-out");
 					if (renewed === "retry") return stopped("unavailable");
 					grant = renewed.grant;

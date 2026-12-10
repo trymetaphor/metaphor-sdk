@@ -3,7 +3,8 @@
 //
 // - One at a time, under a lock file in the data directory (see takeLock). The token is
 //   refreshed only while the lock is held, since two refreshes of one refresh token make the
-//   server revoke the whole grant.
+//   server revoke the whole grant. The spend is claimed as well (claimSpend), since a sender
+//   that stalls past LOCK_STALE_MS loses the lock and may wake mid-refresh.
 // - No request unless capture is on, not paused, and signed in. Capture off deletes the spool,
 //   with no request at all. The grant stays: only the person's off command revokes it, and it
 //   can still forget turns kept before (forget.ts).
@@ -24,13 +25,14 @@
 // It logs only event names and numbers. The Log type takes nothing else, so a token, a key or
 // a turn's text can't reach it.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
   fstatSync,
   linkSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -211,23 +213,30 @@ function running(pid: number): boolean {
   }
 }
 
-/** Whether `lock` was left by a dead sender: untouched for too long, or its process gone. */
-function stale(lock: LockFile, now: number): boolean {
-  if (now - lock.touched > LOCK_STALE_MS) return true;
+/** Whether the process that wrote `file` has exited. Text it did not write never says so. */
+function died(file: LockFile): boolean {
   let pid: unknown;
   try {
-    const raw: unknown = JSON.parse(lock.text);
+    const raw: unknown = JSON.parse(file.text);
     pid = typeof raw === "object" && raw !== null ? Reflect.get(raw, "pid") : undefined;
   } catch {
-    // Not a lock this sender wrote: only age can make it stale.
     return false;
   }
   return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
 }
 
 /**
+ * Whether `lock` was left by a dead sender: untouched for too long, or its process gone. Age
+ * alone is enough, since an exited sender's pid may be running another process by now.
+ */
+function stale(lock: LockFile, now: number): boolean {
+  return now - lock.touched > LOCK_STALE_MS || died(lock);
+}
+
+/**
  * A takeover guard older than this was left by a sender that died while holding it, which
- * takes a crash in the few microseconds the guard is held.
+ * takes a crash in the few microseconds the guard is held. One whose process is gone goes at
+ * once.
  */
 const GUARD_STALE_MS = 10_000;
 
@@ -236,20 +245,21 @@ const GUARD_STALE_MS = 10_000;
  * like the lock, it moves the lock aside only if it is still the same file, and puts back a
  * lock that changed in the meantime. Returns false when another sender is taking it over.
  */
-function removeStale(path: string, seen: LockFile, id: string): boolean {
+function removeStale(path: string, seen: LockFile, id: string, record: string): boolean {
   const guard = `${path}.takeover`;
   const left = readLock(guard);
-  if (left !== undefined && Date.now() - left.touched > GUARD_STALE_MS) {
-    rmSync(guard, { force: true });
+  if (left !== undefined && (Date.now() - left.touched > GUARD_STALE_MS || died(left))) {
+    drop(guard);
   }
-  if (!makeWith(guard, id, `${id}.guard`)) return false;
+  if (!makeWith(guard, record, `${id}.guard`)) return false;
   const aside = `${path}.${id}.aside`;
   try {
     const current = readLock(path);
     if (current === undefined) return true;
     if (current.ino !== seen.ino || current.text !== seen.text) return false;
     renameSync(path, aside);
-    // Only its owner removes a lock otherwise, so this is still `seen` unless the owner woke.
+    // Its owner releases it only under the guard, so this is `seen`, unless an older release's
+    // owner woke and released it, and a lock was made since.
     if (readLock(aside)?.ino === seen.ino) return true;
     try {
       // A hard link puts it back only if no lock has been made since, never over one.
@@ -261,9 +271,176 @@ function removeStale(path: string, seen: LockFile, id: string): boolean {
   } catch {
     return false;
   } finally {
-    rmSync(aside, { force: true });
-    rmSync(guard, { force: true });
+    drop(aside);
+    removeOwn(guard, record);
   }
+}
+
+// --- Claims ----------------------------------------------------------------------------------
+//
+// A claim says one sender is doing something no other may do at the same time: taking over one
+// stale lock, or spending one refresh token. Claims to one thing are numbered files, `<base>.<n>`,
+// each made with exclusive create, and a new one takes the number past every one seen. So no
+// claimant ever removes another's claim: of two that read the same claims, one makes the number
+// and the other finds it made. A claim judged dead is passed over, and only its own maker
+// removes a claim, once it has checked the file still holds its own record. Claims a day old are
+// pruned; a number pruned may be made again, and the check keeps a maker that slept through the
+// day from removing the claim made since under its number.
+
+/** A claim's file name: its base, a dot and its number. Temporary files end in an id instead. */
+const CLAIM_NAME = /^(.+)\.(\d{1,9})$/;
+
+/** Claims made longer ago than this are pruned: far past every rule that keeps one live. */
+const CLAIM_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** The names in `dir`, or none when it can't be read. */
+function namesIn(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** How far behind the clock a claim's stamp may land, as when its maker stalls in between. */
+const STAMP_SLACK_MS = 10_000;
+
+/** The highest number a claim takes, so its name still matches CLAIM_NAME. */
+const LAST_CLAIM = 999_999_999;
+
+/** The claims to `base` among `names`, each by the name it has, which is the one read. */
+function claimsTo(names: readonly string[], base: string): { name: string; number: number }[] {
+  const found: { name: string; number: number }[] = [];
+  for (const name of names) {
+    const match = CLAIM_NAME.exec(name);
+    if (match?.[1] === base) found.push({ name, number: Number(match[2]) });
+  }
+  return found;
+}
+
+/** Removes `path` if it can: a file another left is no reason to stop. */
+function drop(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // A directory, or a file it may not remove: passed over, and judged as any other.
+  }
+}
+
+/**
+ * Removes claims under `prefix` touched over CLAIM_KEPT_MS from `now`, either way. Every rule
+ * that keeps a claim live ends far sooner, so only dead claims go. A claim spent tokens leave
+ * behind goes too, so the claims never pile up.
+ */
+function pruneClaims(dir: string, prefix: string, now: number): void {
+  for (const name of namesIn(dir)) {
+    if (!name.startsWith(prefix) || !CLAIM_NAME.test(name)) continue;
+    const path = join(dir, name);
+    const file = readLock(path);
+    if (file !== undefined && Math.abs(now - file.touched) > CLAIM_KEPT_MS) drop(path);
+  }
+}
+
+/** Removes the claim at `path` while it still holds `record`, the one its maker wrote. */
+function removeOwn(path: string, record: string): void {
+  if (readLock(path)?.text === record) rmSync(path, { force: true });
+}
+
+/**
+ * Makes a claim to `base` in `dir`, holding `record` and touched at `now`, unless a live claim
+ * to it is there; `dead` says which claims are not live. A claimant that finds another live
+ * claim once its own is made withdraws: that happens only when one claimant judged another's
+ * claim dead while its maker still ran, and then neither goes on. Returns the claim's path.
+ */
+function claim(
+  dir: string,
+  base: string,
+  record: string,
+  id: string,
+  stamp: () => number,
+  dead: (file: LockFile, name: string) => boolean,
+): string | undefined {
+  const liveBeside = (mine: string): boolean => {
+    for (const { name } of claimsTo(namesIn(dir), base)) {
+      if (name === mine) continue;
+      const file = readLock(join(dir, name));
+      if (file !== undefined && !dead(file, name)) return true;
+    }
+    return false;
+  };
+  let mine = 0;
+  for (const { name, number } of claimsTo(namesIn(dir), base)) {
+    const file = readLock(join(dir, name));
+    if (file !== undefined && !dead(file, name)) return undefined;
+    mine = Math.max(mine, number + 1);
+  }
+  // Past the last number a claim would go unseen: wait for pruning to clear the way.
+  if (mine > LAST_CLAIM) return undefined;
+  const name = `${base}.${mine}`;
+  const path = join(dir, name);
+  if (!makeWith(path, record, id)) return undefined;
+  try {
+    const at = stamp();
+    utimesSync(path, new Date(at), new Date(at));
+    // A stall between reading the clock and stamping leaves the claim born old: withdraw.
+    if (stamp() - at <= STAMP_SLACK_MS && !liveBeside(name)) return path;
+  } catch {
+    // Not known to be the one claim: withdraw.
+  }
+  removeOwn(path, record);
+  return undefined;
+}
+
+/** A spend claim gives way after this long, live pid or not: the pid may be another process's. */
+export const SPEND_STALE_MS = 60 * 60 * 1000;
+
+/** A claim to spend one refresh token. */
+export interface SpendClaim {
+  /** Gives the claim up, for a spend that may not have reached the server or rotated nothing. */
+  release(): void;
+}
+
+/**
+ * Claims the spend of refresh token `token`, or returns undefined while another sender holds the
+ * claim. A claim stays once the token is spent, so a sender that read the grant before the spend
+ * can't spend it again after the spender exits. It gives way after SPEND_STALE_MS, or as soon as
+ * its maker has died while the kept grant still holds the token (`kept` reads it again): a sender
+ * that died before its spend left the token unspent, and one that spent it but lost the answer
+ * left a grant the server has ended, which a second spend costs nothing more. The claim's name
+ * holds a hash of the token, never the token.
+ */
+export async function claimSpend(
+  dataDir: string,
+  token: string,
+  now: number,
+  kept: () => Promise<boolean>,
+): Promise<SpendClaim | undefined> {
+  const entered = Date.now();
+  const base = `refresh-${createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
+  pruneClaims(dataDir, "refresh-", now);
+  // Either way: a claim stamped far ahead was made under a clock set wrong.
+  const aged = (file: LockFile) => Math.abs(now - file.touched) > SPEND_STALE_MS;
+  const orphans = new Set<string>();
+  for (const { name } of claimsTo(namesIn(dataDir), base)) {
+    const file = readLock(join(dataDir, name));
+    if (file === undefined || aged(file)) continue;
+    if (!died(file)) return undefined;
+    orphans.add(name);
+  }
+  if (orphans.size > 0 && !(await kept())) return undefined;
+  const id = randomBytes(16).toString("hex");
+  const record = JSON.stringify({ id, pid: process.pid });
+  const path = claim(
+    dataDir,
+    base,
+    record,
+    id,
+    // Stamped when made, not when this began: a claim made after a stall is not born old.
+    () => now + Date.now() - entered,
+    (file, name) => aged(file) || (orphans.has(name) && died(file)),
+  );
+  if (path === undefined) return undefined;
+  return { release: () => removeOwn(path, record) };
 }
 
 /** A lock's name: one plain file name in the data directory, never a path. */
@@ -272,11 +449,17 @@ const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 /**
  * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
  * holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
- * process has exited, is taken over through removeStale. `name` takes a lock of another name in
- * the same way, such as one another agent's plugin refreshes its recall grant under.
+ * process has exited, is taken over through removeStale, by the one taker that claims it: the
+ * claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
+ * takes a lock of another name in the same way, such as one another agent's plugin refreshes its
+ * recall grant under.
+ *
+ * The lock stays one file of that name. A sender of a release before claims sees only that
+ * file, and such a sender runs for as long as a session started before an update stays open.
  */
 export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE): Lock | undefined {
   if (!LOCK_NAME.test(name)) throw new Error("A lock name is one plain file name.");
+  const entered = Date.now();
   const path = join(dataDir, name);
   const id = randomBytes(16).toString("hex");
   const record = JSON.stringify({ id, pid: process.pid });
@@ -286,8 +469,19 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
       if (lock.held()) utimesSync(path, new Date(at), new Date(at));
     },
     release() {
-      // Only our own: a lock taken over as stale is another sender's now.
-      if (lock.held()) rmSync(path, { force: true });
+      // Only our own, a lock taken over as stale being another sender's now, and only under the
+      // takeover guard: a taker in it has checked the lock is the one it judged stale, and moves
+      // it aside next. While one holds the guard, the lock is left for it to remove.
+      if (!lock.held()) return;
+      const guard = `${path}.takeover`;
+      const left = readLock(guard);
+      if (left !== undefined && died(left)) drop(guard);
+      if (!makeWith(guard, record, `${id}.guard`)) return;
+      try {
+        if (lock.held()) rmSync(path, { force: true });
+      } finally {
+        removeOwn(guard, record);
+      }
     },
   };
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -298,7 +492,24 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
     const seen = readLock(path);
     if (seen === undefined) continue;
     if (!stale(seen, now)) return undefined;
-    if (!removeStale(path, seen, id)) return undefined;
+    const prefix = `${name}.takeover-`;
+    pruneClaims(dataDir, prefix, now);
+    const key = createHash("sha256").update(`${seen.ino}\n${seen.text}`).digest("hex");
+    const claimed = claim(
+      dataDir,
+      `${prefix}${key.slice(0, 32)}`,
+      record,
+      id,
+      // Stamped when made, not when this began: a claim made after a stall is not born old.
+      () => now + Date.now() - entered,
+      (file) => stale(file, now),
+    );
+    if (claimed === undefined) return undefined;
+    try {
+      if (!removeStale(path, seen, id, record)) return undefined;
+    } finally {
+      removeOwn(claimed, record);
+    }
   }
   return undefined;
 }
@@ -339,8 +550,10 @@ export async function readGrant(
 /**
  * Swaps the grant's refresh token for new tokens, under the lock. The kept grant is read again
  * first, so a newer one (a sign-in since this run began) is used rather than refreshed over.
- * The server rotates refresh tokens, so the new grant is kept the moment it comes back, before
- * it is used and whether or not this run goes on.
+ * The spend is claimed (claimSpend), so a sender that lost the lock while it stalled can't spend
+ * the same token; while another holds the claim this answers "retry". The server rotates refresh
+ * tokens, so the new grant is kept the moment it comes back, before it is used and whether or
+ * not this run goes on.
  */
 export async function renew(
   fetchFn: Fetch,
@@ -348,6 +561,7 @@ export async function renew(
   grant: Grant,
   now: number,
   origin: string,
+  dataDir: string,
   onRefreshed?: (grant: Grant) => void,
 ): Promise<{ grant: Grant; fresh: boolean } | "signed-out" | "retry"> {
   const kept = await readGrant(store, now);
@@ -356,7 +570,19 @@ export async function renew(
   if (kept.refreshToken !== grant.refreshToken && kept.accessExpiresAt > now + EXPIRY_MARGIN_MS) {
     return { grant: kept, fresh: false };
   }
+  const spend = await claimSpend(dataDir, kept.refreshToken, now, async () => {
+    const again = await readGrant(store, now);
+    return again !== "unreadable" && again?.refreshToken === kept.refreshToken;
+  });
+  if (spend === undefined) return "retry";
   const result = await refresh(fetchFn, kept, now);
+  // A refresh that may not have reached the server, or that kept the token, spent nothing.
+  if (
+    result.kind === "retry" ||
+    (result.kind === "refreshed" && result.grant.refreshToken === kept.refreshToken)
+  ) {
+    spend.release();
+  }
   switch (result.kind) {
     case "refreshed":
       // Told before it is kept: the old refresh token is spent, and a write that fails leaves
@@ -449,7 +675,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       }
 
       if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-        const renewed = await renew(fetchFn, store, grant, now(), origin);
+        const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
         if (renewed === "signed-out") {
           await captureOff(dataDir, store);
           log("sender.signed_out", { sent });
@@ -505,7 +731,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
           }
           refreshedFor401 = true;
           if (!lock.held()) return "locked";
-          const renewed = await renew(fetchFn, store, grant, now(), origin);
+          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
           if (renewed === "signed-out") {
             await captureOff(dataDir, store);
             log("sender.signed_out", { sent });

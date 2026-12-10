@@ -6,7 +6,12 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Grant, GrantStore, takeLock } from "@metaphorlabs/claude-code-plugin/core";
+import {
+  claimSpend,
+  type Grant,
+  GrantStore,
+  takeLock,
+} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markRefused, RECALL_LOCK, setRecall } from "../src/recall.ts";
 import { refreshRecall } from "../src/refresh.ts";
@@ -86,7 +91,8 @@ describe("the refresher", () => {
   it("signs recall out where the grant lost its memory scope, or was refused", async () => {
     expect(await run(tokens("capture offline_access"))).toBe("signed-out");
     expect(await store.read(NOW)).toBeUndefined();
-    await store.write(grant());
+    // A sign-in again brings a token of its own; the spent one stays claimed.
+    await store.write(grant({ refreshToken: j("mtph", "_rt_", "again") }));
     expect(await run(tokens("", 400))).toBe("signed-out");
     expect(await store.read(NOW)).toBeUndefined();
   });
@@ -101,6 +107,21 @@ describe("the refresher", () => {
     expect(await run(tokens(SCOPE))).toBe("busy");
     held?.release();
     expect(asked).toBe(0);
+  });
+
+  it("ends while another refresher is spending the token, though it holds the lock", async () => {
+    // One that stalled past the lock's stale time lost the lock, and may still be spending.
+    const spending = await claimSpend(dataDir, grant().refreshToken, NOW, async () => true);
+    expect(await run(tokens(SCOPE))).toBe("busy");
+    expect(asked).toBe(0);
+    spending?.release();
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+  });
+
+  it("refreshes again after a refresh that failed, since nothing was spent", async () => {
+    expect(await run(tokens("", 503))).toBe("retry");
+    expect(await run(tokens(SCOPE))).toBe("refreshed");
+    expect(asked).toBe(2);
   });
 
   it("leaves a grant far from its end alone, and a missing one too", async () => {
@@ -121,7 +142,9 @@ describe("the refresher", () => {
   it("renews once when a second refresher starts for the grant the first renewed", async () => {
     expect(await run(tokens(SCOPE))).toBe("refreshed");
     expect(await run(tokens(SCOPE))).toBe("fresh");
-    await store.write(grant({ accessExpiresAt: NOW + HOUR }));
+    await store.write(
+      grant({ accessExpiresAt: NOW + HOUR, refreshToken: j("mtph", "_rt_", "again") }),
+    );
     markRefused(dataDir, grant().accessToken);
     expect(await run(tokens(SCOPE))).toBe("refreshed");
     expect(await run(tokens(SCOPE))).toBe("fresh");

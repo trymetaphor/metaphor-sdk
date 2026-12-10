@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/refresh-main.ts d4b05734469b93378b643c4eba309e1a53e562c5
-//   src/refresh.ts 984110eeeb9636b8854b8f72e7db644b98815fcd
+//   src/refresh.ts 177ba2b0f5f43656566a45b34e4df5807de1661a
 
-import { O as useHost, _ as refresh, b as dataDirOf, d as GrantStore, g as RECALL_SCOPE, n as CURSOR, u as takeLock, v as revoke } from "./host.mjs";
+import { _ as RECALL_SCOPE, d as takeLock, f as GrantStore, k as useHost, l as claimSpend, n as CURSOR, v as refresh, x as dataDirOf, y as revoke } from "./host.mjs";
 import { a as clearRefused, c as recallOn, i as REFRESH_MARGIN_MS, r as RECALL_LOCK, u as wasRefused } from "./recall.mjs";
 
 // src/refresh.ts
@@ -20,7 +20,16 @@ async function refreshRecall(options) {
 		const kept = await store.read(now());
 		if (kept === void 0) return "none";
 		if (!wasRefused(dataDir, kept.accessToken) && kept.accessExpiresAt - now() >= 6e5) return "fresh";
+		const spend = await claimSpend(dataDir, kept.refreshToken, now(), async () => {
+			try {
+				return (await store.read(now()))?.refreshToken === kept.refreshToken;
+			} catch {
+				return false;
+			}
+		});
+		if (spend === void 0) return "busy";
 		const result = await refresh(fetchFn, kept, now(), RECALL_SCOPE);
+		if (result.kind === "retry" || result.kind === "refreshed" && result.grant.refreshToken === kept.refreshToken) spend.release();
 		switch (result.kind) {
 			case "refreshed":
 				clearRefused(dataDir);

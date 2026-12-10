@@ -10,8 +10,12 @@
 // `recall off` may give up waiting for the lock while a refresh is on its way, and a new sign-in
 // may replace the grant meanwhile. So once the new grant comes back, the refresher checks again:
 // a grant nobody wants any more is revoked, never kept or left live on the server.
+//
+// A refresher that stalls past the lock's stale time loses the lock and may wake mid-refresh, so
+// the spend is claimed as well (claimSpend): two refreshers never spend one token.
 
 import {
+  claimSpend,
   type Fetch,
   type Grant,
   type GrantStore,
@@ -54,7 +58,23 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
     if (!refused && kept.accessExpiresAt - now() >= REFRESH_MARGIN_MS) return "fresh";
     // The scope is checked here as recall's, not capture's: a grant that lost `memory` is
     // signed out, never used.
+    const spend = await claimSpend(dataDir, kept.refreshToken, now(), async () => {
+      try {
+        return (await store.read(now()))?.refreshToken === kept.refreshToken;
+      } catch {
+        // Unreadable just now: not known to still hold the token, so the claim stands.
+        return false;
+      }
+    });
+    if (spend === undefined) return "busy";
     const result = await refresh(fetchFn, kept, now(), RECALL_SCOPE);
+    // A refresh that may not have reached the server, or that kept the token, spent nothing.
+    if (
+      result.kind === "retry" ||
+      (result.kind === "refreshed" && result.grant.refreshToken === kept.refreshToken)
+    ) {
+      spend.release();
+    }
     switch (result.kind) {
       case "refreshed":
         clearRefused(dataDir);

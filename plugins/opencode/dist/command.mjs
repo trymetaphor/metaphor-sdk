@@ -6,7 +6,7 @@
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts b3b364d58779123a79f758bd679f482298dc3a1c
 
-import { C as recallSignedIn, L as host, O as revoke, R as useHost, S as GrantUnreadableError, T as RECALL_REQUESTED_SCOPE, a as RECALL_DEADLINE_MS, b as takeLock, d as setRecall, g as usageOf, h as runCommand, j as CaptureError, k as signIn, m as argsOf, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, u as recallOn, w as PRODUCTION_ORIGIN, x as GrantStore } from "./host.mjs";
+import { A as signIn, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, M as CaptureError, R as host, S as GrantStore, T as PRODUCTION_ORIGIN, a as RECALL_DEADLINE_MS, d as setRecall, g as usageOf, h as runCommand, k as revoke, m as argsOf, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, u as recallOn, w as recallSignedIn, x as takeLock, z as useHost } from "./host.mjs";
 import { homedir } from "node:os";
 
 // ../cursor/src/args.ts

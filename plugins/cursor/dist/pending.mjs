@@ -4,7 +4,7 @@
 //   src/data-dir.ts 47df0e92a3dbad2279066c8c68e1d794bded1731
 //   src/pending.ts cb7938fe0feb989336f32b2a15d00afe2c0199c6
 
-import { D as host, E as signedIn, T as readConfig, s as promptIdOf, w as denied } from "./host.mjs";
+import { D as signedIn, E as readConfig, O as host, T as denied, s as promptIdOf } from "./host.mjs";
 import { homedir } from "node:os";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { isAbsolute, join, posix, win32 } from "node:path";
