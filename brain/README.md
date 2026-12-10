@@ -1,6 +1,6 @@
 # @metaphorlabs/brain
 
-Imports a folder of markdown into your Metaphor space, one memory per file. Run it again and it sends only what changed: a changed file replaces its memory, and a deleted file's memory is forgotten.
+Imports a folder of markdown into your Metaphor space, one memory per file, and writes an export back out as a folder of markdown in git. Run an import again and it sends only what changed: a changed file replaces its memory, and a deleted file's memory is forgotten.
 
 ## Use
 
@@ -56,6 +56,34 @@ Each memory's source ID is a hash of the file's path and its content, so no path
 The run keeps a record in `.metaphor/brain.json` inside the folder: hashes of paths and content, and the memories' IDs, never content or paths. Only you can read it, and `.metaphor/.gitignore` keeps it out of git. Keep it. Without it, a run finds each file's current memories again, but not those of its earlier versions, which stay until you forget them.
 
 One run holds the folder at a time. If a run was killed and none is running, delete `.metaphor/brain.lock`.
+
+## Export
+
+Download a project's export, or your account's, from the console, then:
+
+```sh
+npx metaphor-brain export ./acme-export.jsonl ./acme-brain
+```
+
+Export reads the file alone. It needs no key and sends nothing.
+
+- **A memory an import wrote goes back to its file**, at the path its `File:` line names, without the header lines. A split file's parts are joined in order. So a folder imported and exported again matches what was imported.
+- **Every other memory goes in `memories/<source>/<YYYY-MM>.md`.** Each is one section, newest first, with its time, the agent that wrote it when the export names one, and its words. The export names no person, so neither does the folder.
+- **The folder is committed to git**, so each export is a diff against the last. The commit's author is `metaphor-brain`, never you.
+
+The folder must be new, empty, or one an earlier export wrote, which it marks in `.metaphor/brain-export.json`. Each export clears it, all but `.git` and `.metaphor`, and writes it again, so a memory forgotten since the last export leaves the folder. Keep the export file outside it.
+
+| Option      | What it does                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `--partial` | Writes an export that holds part of the project. Without it, a partial export is refused. |
+
+### What it never writes
+
+A `File:` path comes from the server, so export writes it only when it is a plain path inside the folder. It refuses an absolute path, `.` or `..`, a backslash, a control character, a name over 255 bytes, a path too long for the folder, a name starting `.git` or named `.metaphor`, and a path in `memories/`. It also refuses a path that another file already takes, matched in any case and Unicode form, as macOS matches them. A memory refused a path stays in the log, so the export drops nothing. So do earlier versions of a file and a split file missing a part.
+
+Files are made new, never through a link, in folders the export makes itself. The export commits only to a `.git` as `git init` and commits leave it: one holding a link, an attributes file or a setting `git init` doesn't write is refused, since a filter there would run a command. Errors name a line of the file, never what a memory says.
+
+A business exports once a minute. If the file you downloaded holds that refusal instead of an export, the command says so: download it again after a minute.
 
 ## License
 

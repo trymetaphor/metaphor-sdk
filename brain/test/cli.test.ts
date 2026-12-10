@@ -131,4 +131,60 @@ describe("metaphor-brain", () => {
     expect(err.join("\n")).toMatch(/not a folder/);
     expect(err.join("\n")).not.toContain(KEY);
   });
+
+  it("exports a file to a folder with no key, and says what it wrote", async () => {
+    const file = join(root, "export.jsonl");
+    writeFileSync(
+      file,
+      [
+        { type: "project", id: "p1", name: "Acme", exported_at: "2026-12-10T09:00:00Z" },
+        {
+          type: "memory",
+          space: 1,
+          id: "a",
+          content: "File: a.md\n\nAlpha.\n",
+          source: null,
+          at: "2026-12-01T00:00:00Z",
+        },
+        {
+          type: "memory",
+          space: 1,
+          id: "b",
+          content: "Beta.",
+          source: null,
+          at: "2026-12-01T00:00:00Z",
+        },
+        { type: "end", complete: true },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    );
+    const code = await main(["export", file, join(root, "out")], deps({}));
+    expect(code).toBe(0);
+    expect(out.join("\n")).toMatch(
+      /1 file rebuilt, 1 memory in the log\.\nCommitted as [0-9a-f]+\./,
+    );
+    expect(made).toEqual([]);
+  });
+
+  it("says what a downloaded refusal is, and fails", async () => {
+    const file = join(root, "export.jsonl");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        error: { code: "rate-limited", message: "x" },
+        limit: "exports-per-minute",
+      }),
+    );
+    expect(await main(["export", file, join(root, "out")], deps({}))).toBe(1);
+    expect(err.join("\n")).toMatch(/one a minute. Download the export again after a minute/);
+  });
+
+  it("refuses import's options and a key for export", async () => {
+    const file = join(root, "export.jsonl");
+    expect(await main(["export", file, join(root, "out"), "--source", "x"], deps({}))).toBe(2);
+    expect(await main(["export", file, join(root, "out"), "--key", KEY], deps({}))).toBe(2);
+    expect(err.join("\n")).not.toContain(KEY);
+    expect(await main(["import", root, "--partial"], deps())).toBe(2);
+  });
 });

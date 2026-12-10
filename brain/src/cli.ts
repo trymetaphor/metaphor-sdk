@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// metaphor-brain: imports a folder of markdown into a Metaphor space.
+// metaphor-brain: imports a folder of markdown into a Metaphor space, and writes an export of
+// one back out as a folder of markdown in git.
 //
-// The API key is read from METAPHOR_API_KEY alone. A key on the command line would stay in the
+// The API key is read from METAPHOR_API_KEY alone. Export reads a file and needs none. A key on the command line would stay in the
 // shell's history and show to anyone who lists the machine's processes.
 
 import { createHash } from "node:crypto";
@@ -9,9 +10,11 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createClient as createSdkClient, DEFAULT_BASE_URL } from "@metaphorlabs/sdk";
+import { type ExportReport, exportBrain } from "./exporter.ts";
 import { type BrainClient, type ImportReport, importBrain } from "./importer.ts";
 
 const USAGE = `Usage: metaphor-brain import <folder> [options]
+       metaphor-brain export <export.jsonl> <folder> [--partial]
 
 Writes the folder's markdown to your Metaphor space, one memory per file, and forgets
 the memories of files changed or deleted since the last import.
@@ -25,7 +28,15 @@ Options:
   --user <id>         The user to act for, for a key of your own server.
   --base-url <url>    The API's address. Defaults to ${DEFAULT_BASE_URL}.
   --dry-run           Say what an import would do, and send nothing.
-  -h, --help          Show this.`;
+  -h, --help          Show this.
+
+Export writes a project's or your account's export, downloaded from the console, as a
+folder of markdown, and commits it to git. Each file an import wrote goes back to its path;
+every other memory goes in memories/<source>/<month>.md. The folder must be new, empty, or
+one an earlier export wrote: each export clears it and writes it again.
+
+  --partial           Write an export that holds part of the project. Files it lacks
+                      leave the folder.`;
 
 /** A source name the API takes, but not `capture`, which is kept for automatic capture. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -81,6 +92,7 @@ const OPTIONS = {
   user: { type: "string" },
   "base-url": { type: "string" },
   "dry-run": { type: "boolean" },
+  partial: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -126,8 +138,9 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
     deps.stdout(USAGE);
     return 0;
   }
+  if (positionals[0] === "export") return exportCommand(parsed, deps);
   const [command, folder, ...rest] = positionals;
-  if (command !== "import" || folder === undefined || rest.length > 0) {
+  if (command !== "import" || folder === undefined || rest.length > 0 || values.partial) {
     deps.stderr(USAGE);
     return 2;
   }
@@ -178,6 +191,45 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.stderr(printable(message.split(apiKey).join("[API key]")));
+    return 1;
+  }
+}
+
+function exportLines(report: ExportReport): string[] {
+  const lines = [
+    `${plural(report.rebuilt, "file", "files")} rebuilt, ${plural(report.logged, "memory", "memories")} in the log.`,
+  ];
+  for (const { reason, count } of report.refused) {
+    lines.push(`  ${plural(count, "memory", "memories")} in the log, not a file: ${reason}.`);
+  }
+  lines.push(
+    report.commit === null
+      ? "Nothing changed since the last export."
+      : `Committed as ${report.commit}.`,
+  );
+  return lines;
+}
+
+async function exportCommand(parsed: ReturnType<typeof parse>, deps: CliDeps): Promise<number> {
+  const { values, positionals } = parsed;
+  const [, file, folder, ...rest] = positionals;
+  const importOnly = ["file", "source", "space", "user", "base-url", "dry-run"] as const;
+  if (file === undefined || folder === undefined || rest.length > 0) {
+    deps.stderr(USAGE);
+    return 2;
+  }
+  const wrong = importOnly.find((name) => values[name] !== undefined);
+  if (wrong !== undefined) {
+    deps.stderr(`--${wrong} is for import. Export reads the file alone.\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    const report = await exportBrain({ file, folder, partial: values.partial ?? false });
+    for (const line of exportLines(report)) deps.stdout(line);
+    return 0;
+  } catch (error) {
+    // Messages name paths and line numbers, never what a memory holds.
+    deps.stderr(printable(error instanceof Error ? error.message : String(error)));
     return 1;
   }
 }

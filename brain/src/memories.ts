@@ -104,10 +104,17 @@ export interface FileText {
  * title, so it reads alone. A file of white space alone is written as none.
  */
 export function memoriesOf({ path, text, authors }: FileText): string[] {
+  return partsOf(path, text, authorsLine(authors));
+}
+
+/**
+ * The memories a file is written as, given the authors' line as written. An export rebuilds a
+ * split file and checks the rebuilt text splits into the very parts it was given.
+ */
+export function partsOf(path: string, text: string, byLine: string | null): string[] {
   const refusal = pathRefusal(path);
   if (refusal !== null) throw new RangeError(`memoriesOf was given ${refusal}.`);
   if (!/[^\s\u0085]/u.test(text)) return [];
-  const byLine = authorsLine(authors);
   const header = (part: string) => `File: ${path}${part}\n${byLine ? `${byLine}\n` : ""}\n`;
 
   const whole = header("") + text;
@@ -219,4 +226,35 @@ function cutAt(line: string, room: number): string[] {
   }
   if (current !== "") cuts.push(current);
   return cuts;
+}
+
+/** What a memory's header lines say, and the text after them. */
+export interface Header {
+  path: string;
+  /** Which part this is, from 1, and of how many. A file kept whole is part 1 of 1. */
+  part: number;
+  parts: number;
+  /** The `Written by` line as written, or null with none. */
+  byLine: string | null;
+  /** The file's text after the header, with the title a part after the first repeats. */
+  body: string;
+}
+
+const HEADER =
+  /^File: ([^\n]+?)(?: \(part ([1-9][0-9]{0,4}) of ([1-9][0-9]{0,4})\))?\n(?:(Written by [^\n]*)\n)?\n/;
+
+/** The header lines `memoriesOf` writes at the top of a memory, or null when it has none. */
+export function headerOf(content: string): Header | null {
+  const match = HEADER.exec(content);
+  if (!match?.[1]) return null;
+  const part = match[2] === undefined ? 1 : Number(match[2]);
+  const parts = match[3] === undefined ? 1 : Number(match[3]);
+  if (part > parts || (match[2] !== undefined && parts < 2)) return null;
+  return {
+    path: match[1],
+    part,
+    parts,
+    byLine: match[4] ?? null,
+    body: content.slice(match[0].length),
+  };
 }
