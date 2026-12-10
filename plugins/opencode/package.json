@@ -25,7 +25,7 @@
   "scripts": {
     "build": "tsdown src/server.ts src/command.ts --format esm --platform node --out-dir dist",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "devDependencies": {
     "@metaphorlabs/claude-code-plugin": "workspace:*",

@@ -28,7 +28,7 @@
   "scripts": {
     "build": "tsdown src/index.ts --dts",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "dependencies": {
     "@metaphorlabs/contract": "workspace:^"

@@ -31,7 +31,7 @@
     "build": "tsdown src/index.ts --dts",
     "generate": "node scripts/generate.ts && biome format --write theme.css",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -36,7 +36,7 @@
     "build": "tsdown src/index.ts src/capture.ts --dts",
     "generate": "node scripts/generate.ts && biome format --write openapi.yaml",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "dependencies": {
     "@hono/zod-openapi": "catalog:",
