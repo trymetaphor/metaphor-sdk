@@ -1,5 +1,6 @@
+import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
 import { describe, expect, it } from "vitest";
-import { cursorDataDir, pluginDataDir, withCursorData } from "../src/data-dir.ts";
+import { cursorDataDir, withCursorData } from "../src/data-dir.ts";
 
 describe("the Cursor plugin's data folder", () => {
   it("sits in each system's per-user data folder", () => {
@@ -36,26 +37,9 @@ describe("the Cursor plugin's data folder", () => {
     expect(env.CLAUDE_PLUGIN_DATA).toBe("/claude/data");
   });
 
-  it("names another host's folder the same way, and only a plain lowercase name", () => {
-    expect(pluginDataDir("opencode", {}, "darwin", "/Users/someone")).toBe(
-      "/Users/someone/Library/Application Support/Metaphor/opencode",
-    );
-    expect(pluginDataDir("opencode", {}, "linux", "/home/someone")).toBe(
-      "/home/someone/.local/share/metaphor/opencode",
-    );
-    expect(
-      pluginDataDir(
-        "opencode",
-        { LOCALAPPDATA: "C:\\Users\\someone\\AppData\\Local" },
-        "win32",
-        "",
-      ),
-    ).toMatch(/Metaphor.opencode$/);
+  it("is the plugin core's folder for the name cursor", () => {
     expect(pluginDataDir("cursor", {}, "darwin", "/Users/someone")).toBe(
       cursorDataDir({}, "darwin", "/Users/someone"),
     );
-    for (const name of ["", ".", "..", "../cursor", "a/b", "a\\b", "Cursor", "x y"]) {
-      expect(() => pluginDataDir(name, {}, "darwin", "/Users/someone")).toThrow("folder name");
-    }
   });
 });

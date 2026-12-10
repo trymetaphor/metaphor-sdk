@@ -1,5 +1,5 @@
 // Recall before a prompt: what the person's Metaphor memory holds that bears on the prompt,
-// added to it as context before Cursor's agent reads it.
+// added to it as context before the host's agent reads it.
 //
 // It is off until the person turns it on in a terminal (command.ts), with a sign-in of its own
 // that asks for the `memory` scope, kept apart from capture's in the core's recall slot. It asks

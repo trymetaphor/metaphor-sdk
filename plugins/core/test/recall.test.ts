@@ -12,7 +12,6 @@ import {
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ATTENDED_ENV, CURSOR } from "../src/host.ts";
 import {
   MAX_INJECTED_CHARS,
   type Prompt,
@@ -25,7 +24,7 @@ import {
   setRecall,
   wasRefused,
 } from "../src/recall.ts";
-import { j, SESSION } from "./fixtures.ts";
+import { ATTENDED_ENV, EXAMPLE_HOST, j, SESSION } from "./fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";
@@ -39,8 +38,8 @@ let sent: { url: string; init: RequestInit | undefined }[];
 let refreshes: number;
 
 beforeEach(async () => {
-  useHost(CURSOR);
-  root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-recall-")));
+  useHost(EXAMPLE_HOST);
+  root = realpathSync(mkdtempSync(join(tmpdir(), "plugin-recall-")));
   dataDir = join(root, "data");
   folder = join(root, "code", "example");
   mkdirSync(folder, { recursive: true });

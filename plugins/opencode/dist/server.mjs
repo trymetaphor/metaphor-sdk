@@ -1,10 +1,10 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../cursor/src/refresh.ts 177ba2b0f5f43656566a45b34e4df5807de1661a
-//   ../cursor/src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
-//   src/core.ts 75556be112f3c0171ab3757de6dcdce79d00eec2
-//   src/plugin.ts c90251441609ccffb6d7578dc148b7ec9bdd29b7
+//   ../core/src/refresh.ts a997da7e10a81390084bde790176e43e9e170e83
+//   ../core/src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
+//   src/core.ts 01d6f8cddf3db41e91dee0b232c6702fea21859e
+//   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
 import { B as SPOOL_DIR, D as RECALL_SCOPE, F as remotesNeeded, H as turnKey, I as remotesRootOf, L as signedIn, N as readConfig, O as refresh, P as readRemotes, S as GrantStore, V as count, _ as promptIdOf, a as RECALL_DEADLINE_MS, b as runSender, c as clearRefused, f as wasRefused, i as RECALLED_TAG, j as handle, k as revoke, l as recallFor, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, r as MAX_INJECTED_CHARS, s as REFRESH_MARGIN_MS, t as ATTENDED_ENV, u as recallOn, v as sessionIdOf, w as recallSignedIn, x as takeLock, y as claimSpend, z as useHost } from "./host.mjs";
@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-// ../cursor/src/refresh.ts
+// ../core/src/refresh.ts
 /** Renews the kept recall grant once. A server's answer never makes it throw. */
 async function refreshRecall(options) {
 	const { dataDir, store } = options;
@@ -80,7 +80,7 @@ async function keep(options, kept, next, fetchFn, now) {
 	return "refreshed";
 }
 
-// ../cursor/src/session-context.ts
+// ../core/src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 function captureOn(dataDir) {
 	return readConfig(dataDir).on && signedIn(dataDir);

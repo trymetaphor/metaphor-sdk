@@ -10,14 +10,6 @@
     "directory": "plugins/cursor"
   },
   "type": "module",
-  "exports": {
-    "./args": "./src/args.ts",
-    "./data-dir": "./src/data-dir.ts",
-    "./recall": "./src/recall.ts",
-    "./recall-command": "./src/recall-command.ts",
-    "./refresh": "./src/refresh.ts",
-    "./session-context": "./src/session-context.ts"
-  },
   "scripts": {
     "build": "tsdown src/hook.ts src/send-main.ts src/refresh-main.ts src/command.ts --format esm --platform node --out-dir dist",
     "typecheck": "tsc",
@@ -27,6 +19,7 @@
     "@metaphorlabs/claude-code-plugin": "workspace:*",
     "@metaphorlabs/contract": "workspace:*",
     "@metaphorlabs/mcp": "workspace:*",
+    "@metaphorlabs/plugin-core": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",

@@ -13,8 +13,8 @@
 
 import { homedir } from "node:os";
 import { useHost } from "@metaphorlabs/claude-code-plugin/core";
-import { pluginDataDir } from "@metaphorlabs/cursor-plugin/data-dir";
-import { MAX_INJECTED_CHARS, RECALLED_TAG } from "@metaphorlabs/cursor-plugin/recall";
+import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
+import { MAX_INJECTED_CHARS, RECALLED_TAG } from "@metaphorlabs/plugin-core/recall";
 import { Core, type CoreOptions, type Entry, type Session } from "./core.ts";
 import { OPENCODE } from "./host.ts";
 import type {

@@ -213,4 +213,4 @@ export const names: ReadonlyArray<Names> = [
 
 Run `tsc --noEmit` on it with the plugin's `tsconfig.json` and `skipLibCheck`. It passes on 2.4.6.
 
-The plugin is built on the capture core in `open/plugins/claude-code` and the recall code in `open/plugins/cursor`. The build copies both into `dist/`, so the published package depends on neither.
+The plugin is built on the capture core in `open/plugins/claude-code` and the recall code in `open/plugins/core`. The build copies both into `dist/`, so the published package depends on neither.

@@ -5,7 +5,7 @@
 // path.
 
 import { argsOf, GrantStore, runCommand, useHost } from "@metaphorlabs/claude-code-plugin/core";
-import { wordsLast } from "./args.ts";
+import { wordsLast } from "@metaphorlabs/plugin-core/args";
 import { CODEX } from "./host.ts";
 
 async function main(): Promise<string> {

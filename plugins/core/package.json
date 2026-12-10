@@ -1,0 +1,31 @@
+{
+  "name": "@metaphorlabs/plugin-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What Metaphor's plugins for Cursor, OpenCode and Codex share beyond capture: recall before a prompt, its sign-in's refresh and controls, and the plugin data folder.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trymetaphor/metaphor-sdk.git",
+    "directory": "plugins/core"
+  },
+  "type": "module",
+  "exports": {
+    "./args": "./src/args.ts",
+    "./data-dir": "./src/data-dir.ts",
+    "./recall": "./src/recall.ts",
+    "./recall-command": "./src/recall-command.ts",
+    "./refresh": "./src/refresh.ts",
+    "./session-context": "./src/session-context.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@metaphorlabs/claude-code-plugin": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

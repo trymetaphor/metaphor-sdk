@@ -32,13 +32,9 @@ import {
   sessionIdOf,
   turnKey,
 } from "@metaphorlabs/claude-code-plugin/core";
-import {
-  RECALL_DEADLINE_MS,
-  recallFor,
-  type StartRefresh,
-} from "@metaphorlabs/cursor-plugin/recall";
-import { refreshRecall } from "@metaphorlabs/cursor-plugin/refresh";
-import { captureOn, sessionContextOf } from "@metaphorlabs/cursor-plugin/session-context";
+import { RECALL_DEADLINE_MS, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
+import { refreshRecall } from "@metaphorlabs/plugin-core/refresh";
+import { captureOn, sessionContextOf } from "@metaphorlabs/plugin-core/session-context";
 import { ATTENDED_ENV } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

@@ -30,7 +30,7 @@
   "devDependencies": {
     "@metaphorlabs/claude-code-plugin": "workspace:*",
     "@metaphorlabs/contract": "workspace:*",
-    "@metaphorlabs/cursor-plugin": "workspace:*",
+    "@metaphorlabs/plugin-core": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",

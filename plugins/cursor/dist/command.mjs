@@ -1,17 +1,17 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
+//   ../core/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
+//   ../core/src/recall-command.ts 6799f1d1a20e2d038586b113d5884704e99f87fc
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
-//   src/controls.ts 4f05f13d23eede331d359769d4bd780b7544d67e
-//   src/recall-command.ts 1ea5588d6d1a08d9438b72db75b5409322585360
+//   src/controls.ts 485f68afd8f6a59217f9a333bd3420967a91f7da
 
 import { C as CaptureError, O as host, a as usageOf, b as signIn, d as takeLock, f as GrantStore, g as RECALL_REQUESTED_SCOPE, h as PRODUCTION_ORIGIN, i as runCommand, k as useHost, m as recallSignedIn, n as CURSOR, p as GrantUnreadableError, r as argsOf, y as revoke } from "./host.mjs";
-import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { c as recallOn, l as setRecall, n as RECALL_DEADLINE_MS, r as RECALL_LOCK } from "./recall.mjs";
+import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { homedir } from "node:os";
 
-// src/args.ts
+// ../core/src/args.ts
 function wordsLast(argv) {
 	const flags = [];
 	const words = [];
@@ -31,7 +31,7 @@ function wordsLast(argv) {
 	];
 }
 
-// src/recall-command.ts
+// ../core/src/recall-command.ts
 /** The name recall's sign-in registers for the host in use. */
 function recallClientName() {
 	return `Metaphor recall for ${host().product}`;

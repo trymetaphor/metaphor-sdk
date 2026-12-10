@@ -4,6 +4,9 @@
 
 import type { Host } from "@metaphorlabs/claude-code-plugin/core";
 
+/** The name Cursor's recall sign-in registers, which the consent page and the console show. */
+export const RECALL_CLIENT_NAME = "Metaphor recall for Cursor";
+
 /** Set in a session's environment by the sessionStart hook when a person is at it. */
 export const ATTENDED_ENV = "METAPHOR_CURSOR_ATTENDED";
 

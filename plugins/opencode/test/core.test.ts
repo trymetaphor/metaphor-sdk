@@ -13,7 +13,7 @@ import {
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
-import { setRecall } from "@metaphorlabs/cursor-plugin/recall";
+import { setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   attendedSession,

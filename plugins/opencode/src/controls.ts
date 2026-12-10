@@ -16,9 +16,9 @@ import {
   usageOf,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
-import { wordsLast } from "@metaphorlabs/cursor-plugin/args";
-import { pluginDataDir } from "@metaphorlabs/cursor-plugin/data-dir";
-import { recallUsage, runRecallCommand } from "@metaphorlabs/cursor-plugin/recall-command";
+import { wordsLast } from "@metaphorlabs/plugin-core/args";
+import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
+import { recallUsage, runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
 import { OPENCODE } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

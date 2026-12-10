@@ -28,12 +28,12 @@ import {
   handle,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
+import { dropCache, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
+import { captureOn, sessionContextOf } from "@metaphorlabs/plugin-core/session-context";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "./host.ts";
 import { cursorInputOf } from "./payload.ts";
 import { dropAll, dropReply, holdReply, takeReply, wouldCapture } from "./pending.ts";
-import { dropCache, recallFor, type StartRefresh } from "./recall.ts";
-import { captureOn, sessionContextOf } from "./session-context.ts";
 
 export { sessionContextOf };
 

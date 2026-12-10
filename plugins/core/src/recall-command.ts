@@ -19,9 +19,6 @@ import {
 } from "@metaphorlabs/claude-code-plugin/core";
 import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
 
-/** The name Cursor's recall sign-in registers, which the consent page and the console show. */
-export const RECALL_CLIENT_NAME = "Metaphor recall for Cursor";
-
 /** The name recall's sign-in registers for the host in use. */
 export function recallClientName(): string {
   return `Metaphor recall for ${host().product}`;

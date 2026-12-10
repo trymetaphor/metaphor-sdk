@@ -13,7 +13,7 @@ import {
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
-import { MAX_INJECTED_CHARS, setRecall } from "@metaphorlabs/cursor-plugin/recall";
+import { MAX_INJECTED_CHARS, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
   ContextMessage,

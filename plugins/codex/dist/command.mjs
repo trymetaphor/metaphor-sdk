@@ -1,12 +1,12 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   src/command.ts 38ba5f3795e01c361a8dce4bd49039e38b55a2c9
+//   ../core/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
+//   src/command.ts 4733901d874fb90df423688829ff5a7298d93a47
 
 import { c as GrantStore, n as argsOf, p as useHost, r as runCommand, t as CODEX } from "./host.mjs";
 
-// src/args.ts
+// ../core/src/args.ts
 function wordsLast(argv) {
 	const flags = [];
 	const words = [];

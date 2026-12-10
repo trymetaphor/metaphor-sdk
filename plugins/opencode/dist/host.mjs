@@ -23,8 +23,8 @@
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
-//   ../cursor/src/data-dir.ts 47df0e92a3dbad2279066c8c68e1d794bded1731
-//   ../cursor/src/recall.ts 6613b16d097e9a69ca442244afd564af9264b57e
+//   ../core/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
+//   ../core/src/recall.ts 18d51f55677ba9f6a82afa6876b7e7a841a63d69
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
 
 import { homedir } from "node:os";
@@ -3763,7 +3763,7 @@ function argsOf(argv, env) {
 	};
 }
 
-// ../cursor/src/data-dir.ts
+// ../core/src/data-dir.ts
 /** `path` when it is absolute under `paths`' rules, else undefined. */
 function absolute(paths, path) {
 	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;
@@ -3787,7 +3787,7 @@ function pluginDataDir(name, env, platform = process.platform, home = homedir())
 	return posix.join(data, "metaphor", name);
 }
 
-// ../cursor/src/recall.ts
+// ../core/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
 const RECALL_CACHE_DIR = "recall-cache";
 /** The lock the refresher holds, apart from the sender's (the core's takeLock). */

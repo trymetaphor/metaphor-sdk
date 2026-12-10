@@ -1,13 +1,13 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/refresh-main.ts d4b05734469b93378b643c4eba309e1a53e562c5
-//   src/refresh.ts 177ba2b0f5f43656566a45b34e4df5807de1661a
+//   ../core/src/refresh.ts a997da7e10a81390084bde790176e43e9e170e83
+//   src/refresh-main.ts 02ff2a68da9962ca106e4b7cff020e5d359d6f99
 
 import { _ as RECALL_SCOPE, d as takeLock, f as GrantStore, k as useHost, l as claimSpend, n as CURSOR, v as refresh, x as dataDirOf, y as revoke } from "./host.mjs";
 import { a as clearRefused, c as recallOn, i as REFRESH_MARGIN_MS, r as RECALL_LOCK, u as wasRefused } from "./recall.mjs";
 
-// src/refresh.ts
+// ../core/src/refresh.ts
 /** Renews the kept recall grant once. A server's answer never makes it throw. */
 async function refreshRecall(options) {
 	const { dataDir, store } = options;

@@ -1,4 +1,4 @@
-// Renews recall's sign-in, in a detached process of its own (refresh-main.ts), so a prompt never
+// Renews recall's sign-in, in a detached process of its own (each plugin's refresh-main.ts), so a prompt never
 // waits on it.
 //
 // The server rotates refresh tokens: each refresh spends the old one. So the refresh runs where

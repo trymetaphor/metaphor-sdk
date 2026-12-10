@@ -28,7 +28,7 @@ const SCOPE = "memory offline_access";
 const HOUR = 60 * 60 * 1000;
 
 beforeEach(async () => {
-  dataDir = realpathSync(mkdtempSync(join(tmpdir(), "cursor-refresh-")));
+  dataDir = realpathSync(mkdtempSync(join(tmpdir(), "plugin-refresh-")));
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(grant());
   setRecall(dataDir, true);

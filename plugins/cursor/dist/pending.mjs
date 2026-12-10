@@ -1,7 +1,8 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/data-dir.ts 47df0e92a3dbad2279066c8c68e1d794bded1731
+//   ../core/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
+//   src/data-dir.ts faee98fbdfecfe220b203b4131f63de76c3afdfc
 //   src/pending.ts cb7938fe0feb989336f32b2a15d00afe2c0199c6
 
 import { D as signedIn, E as readConfig, O as host, T as denied, s as promptIdOf } from "./host.mjs";
@@ -10,7 +11,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, r
 import { isAbsolute, join, posix, win32 } from "node:path";
 import { randomBytes } from "node:crypto";
 
-// src/data-dir.ts
+// ../core/src/data-dir.ts
 /** `path` when it is absolute under `paths`' rules, else undefined. */
 function absolute(paths, path) {
 	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;
@@ -33,6 +34,8 @@ function pluginDataDir(name, env, platform = process.platform, home = homedir())
 	const data = absolute(posix, env.XDG_DATA_HOME) ?? posix.join(root, ".local", "share");
 	return posix.join(data, "metaphor", name);
 }
+
+// src/data-dir.ts
 /** The Cursor plugin's data folder on this machine, or undefined when there is no safe place for it. */
 function cursorDataDir(env, platform = process.platform, home = homedir()) {
 	return pluginDataDir("cursor", env, platform, home);

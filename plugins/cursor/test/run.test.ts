@@ -17,11 +17,11 @@ import {
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
+import { RECALL_CACHE_DIR, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cursorDataDir } from "../src/data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "../src/host.ts";
 import { PENDING_DIR } from "../src/pending.ts";
-import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import { type RunOptions, run } from "../src/run.ts";
 import {
   afterAgentResponse,

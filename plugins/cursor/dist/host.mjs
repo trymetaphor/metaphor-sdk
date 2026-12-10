@@ -23,7 +23,7 @@
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts fdc2387e1fe4eed1f283b2f3a13e438e53be636e
-//   src/host.ts 9ee5253656ef869fffa5d9b5dbc39daa1f791258
+//   src/host.ts ca58cd0fdce4b2520b6bf72272712c1b48ab98ed
 
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";

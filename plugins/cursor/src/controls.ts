@@ -14,11 +14,11 @@ import {
   usageOf,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
-import { wordsLast } from "./args.ts";
+import { wordsLast } from "@metaphorlabs/plugin-core/args";
+import { recallUsage, runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { CURSOR } from "./host.ts";
 import { dropAll } from "./pending.ts";
-import { recallUsage, runRecallCommand } from "./recall-command.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 

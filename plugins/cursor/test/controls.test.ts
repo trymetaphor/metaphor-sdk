@@ -1,5 +1,6 @@
-// The controls a person runs in a terminal (src/controls.ts, src/recall-command.ts): capture's,
-// from the core, under Cursor's name and folder, and recall's own, whose sign-in is kept apart.
+// The controls a person runs in a terminal (src/controls.ts, and the plugin core's
+// recall-command.ts): capture's, from the core, under Cursor's name and folder, and recall's own,
+// whose sign-in is kept apart.
 // Recall's sign-in runs against the core's stand-in for the MCP host, on 127.0.0.1.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
@@ -15,21 +16,25 @@ import {
   takeLock,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
+import {
+  RECALL_CACHE_DIR,
+  RECALL_LOCK,
+  recallOn,
+  setRecall,
+} from "@metaphorlabs/plugin-core/recall";
+import {
+  OFF_WAIT_MS,
+  type RecallCommandContext,
+  recallClientName,
+  runRecallCommand,
+} from "@metaphorlabs/plugin-core/recall-command";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Backend, Kept } from "../../claude-code/src/token-store.ts";
 import { browser, type FakeServer, fakeServer } from "../../claude-code/test/fake-server.ts";
 import { commandOutput } from "../src/controls.ts";
 import { cursorDataDir } from "../src/data-dir.ts";
-import { CURSOR } from "../src/host.ts";
+import { CURSOR, RECALL_CLIENT_NAME } from "../src/host.ts";
 import { holdReply, PENDING_DIR } from "../src/pending.ts";
-import { RECALL_CACHE_DIR, RECALL_LOCK, recallOn, setRecall } from "../src/recall.ts";
-import {
-  OFF_WAIT_MS,
-  RECALL_CLIENT_NAME,
-  type RecallCommandContext,
-  recallClientName,
-  runRecallCommand,
-} from "../src/recall-command.ts";
 
 let root: string;
 let dataDir: string;
