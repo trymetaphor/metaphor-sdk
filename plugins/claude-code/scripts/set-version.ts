@@ -4,8 +4,9 @@
 //
 // All plugins carry one version number (stage-6-launch D139). It lives in each plugin's
 // package.json and manifests (.claude-plugin/plugin.json, .cursor-plugin/plugin.json and the
-// like), and in this plugin's src/version.ts, which capture sends. The files are found, not
-// listed, so a plugin added later joins the shared version without a change here.
+// like, or a plugin.json at the plugin's root, as ChatGPT's is), and in this plugin's
+// src/version.ts, which capture sends. The files are found, not listed, so a plugin added later
+// joins the shared version without a change here.
 //
 // Claude Code keeps users on their cached copy until plugin.json's version changes, so every
 // release that changes what a plugin runs raises it. The plugins for Cursor, Codex and OpenCode
@@ -34,13 +35,15 @@ const lineOf = (file: string): RegExp => (file === SOURCE ? SOURCE_LINE : JSON_L
 
 /**
  * Every file under `plugins` (open/plugins) that holds the shared version, sorted: each plugin's
- * package.json, each manifest in a `.<host>-plugin/` folder, and src/version.ts.
+ * package.json, its plugin.json at its root, each manifest in a `.<host>-plugin/` folder, and
+ * src/version.ts.
  */
 export function versionFiles(plugins: string): string[] {
   const files = [SOURCE];
   const dirs = readdirSync(plugins, { withFileTypes: true }).filter((entry) => entry.isDirectory());
   for (const { name: dir } of dirs) {
     if (existsSync(join(plugins, dir, "package.json"))) files.push(`${dir}/package.json`);
+    if (existsSync(join(plugins, dir, "plugin.json"))) files.push(`${dir}/plugin.json`);
     for (const entry of readdirSync(join(plugins, dir), { withFileTypes: true })) {
       const manifest = `${dir}/${entry.name}/plugin.json`;
       if (entry.isDirectory() && /^\.[a-z0-9-]+-plugin$/.test(entry.name)) {

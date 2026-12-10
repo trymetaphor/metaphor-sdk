@@ -1,10 +1,10 @@
 // Every Metaphor plugin shares one version (stage-6-launch D139). It lives in each plugin's
 // package.json and manifests (.claude-plugin/plugin.json, .cursor-plugin/plugin.json,
-// .grok-plugin/plugin.json), and in this plugin's src/version.ts, which capture sends and the
-// Cursor, Codex and OpenCode plugins bundle. Claude Code keeps users on their cached copy until
-// plugin.json's version changes, so a release that raises one file and not the others ships code
-// nobody receives, or names the wrong version in what it sends. scripts/set-version.ts raises
-// every file together.
+// .grok-plugin/plugin.json, or a plugin.json at the plugin's root, as ChatGPT's is), and in this
+// plugin's src/version.ts, which capture sends and the Cursor, Codex and OpenCode plugins bundle.
+// Claude Code keeps users on their cached copy until plugin.json's version changes, so a release
+// that raises one file and not the others ships code nobody receives, or names the wrong version
+// in what it sends. scripts/set-version.ts raises every file together.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -22,6 +22,8 @@ const json = (fields: Record<string, string>): string =>
 
 /** A plugins folder laid out as open/plugins is, every file at PLUGIN_VERSION. */
 const TREE: Record<string, string> = {
+  "chatgpt/plugin.json": json({ name: "metaphor", version: PLUGIN_VERSION }),
+  "chatgpt/mcp.json": `{\n  "version": "9.9.9",\n}\n`,
   "claude-code/.claude-plugin/plugin.json": json({ name: "metaphor", version: PLUGIN_VERSION }),
   "claude-code/package.json": json({ name: "cc", version: PLUGIN_VERSION }),
   "claude-code/src/version.ts": `// The version.\nexport const PLUGIN_VERSION = "${PLUGIN_VERSION}";\n`,
@@ -56,6 +58,7 @@ const read = (dir: string, file: string): string => readFileSync(join(dir, file)
 describe("versionFiles", () => {
   it("finds every plugin's package.json and manifests, and src/version.ts, and nothing else", () => {
     expect(copy().files).toEqual([
+      "chatgpt/plugin.json",
       "claude-code/.claude-plugin/plugin.json",
       "claude-code/package.json",
       "claude-code/src/version.ts",
@@ -132,6 +135,15 @@ describe("setVersion", () => {
     writeFileSync(join(dir, odd), read(dir, odd).replace('"0.3.0"', '"0.4.0"'));
     const before = files.map((file) => read(dir, file));
     expect(() => setVersion(dir, "0.5.0")).toThrow(/disagree.*grok\/\.grok-plugin\/plugin\.json/s);
+    expect(files.map((file) => read(dir, file))).toEqual(before);
+  });
+
+  it("refuses a plugin-root manifest whose version drifted, names it, and writes nothing", () => {
+    const { dir, files } = copy();
+    const odd = "chatgpt/plugin.json";
+    writeFileSync(join(dir, odd), read(dir, odd).replace(`"${PLUGIN_VERSION}"`, '"0.0.9"'));
+    const before = files.map((file) => read(dir, file));
+    expect(() => setVersion(dir, "0.5.0")).toThrow(/disagree.*chatgpt\/plugin\.json: 0\.0\.9/s);
     expect(files.map((file) => read(dir, file))).toEqual(before);
   });
 
