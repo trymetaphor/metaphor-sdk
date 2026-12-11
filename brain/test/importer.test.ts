@@ -277,6 +277,30 @@ describe("importBrain", () => {
     expect(report.written).toBe(1);
   });
 
+  it("keeps a file's byte order mark in its memory", async () => {
+    writeFileSync(join(root, "bom.md"), Buffer.from("\uFEFF# Bom\n", "utf8"));
+
+    await run();
+    expect(client.live().map((kept) => kept.content)).toEqual(["File: bom.md\n\n\uFEFF# Bom\n"]);
+  });
+
+  // An import before the byte order mark was kept sent the file without it, as this first run
+  // does. The next run replaces that memory by the file's path: the user keeps one, not two.
+  it("replaces a memory sent without the byte order mark, and keeps one", async () => {
+    put("bom.md", "# Bom\n");
+    await run();
+    const before = client.live().map((kept) => kept.sourceId);
+
+    writeFileSync(join(root, "bom.md"), Buffer.from("\uFEFF# Bom\n", "utf8"));
+    const report = await run();
+
+    expect(report).toMatchObject({ written: 1, forgotten: 1, forgetsLeft: 0 });
+    const live = client.live();
+    expect(live.map((kept) => kept.content)).toEqual(["File: bom.md\n\n\uFEFF# Bom\n"]);
+    expect(live.map((kept) => kept.sourceId)).not.toEqual(before);
+    expect((await run()).written).toBe(0);
+  });
+
   it("keeps a separate record for each place it writes to", async () => {
     put("a.md", "Alpha.");
     await run();

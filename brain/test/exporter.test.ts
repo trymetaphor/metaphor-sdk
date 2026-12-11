@@ -127,6 +127,17 @@ describe("exportBrain", () => {
     ]);
   });
 
+  it("writes a file with a byte order mark back byte for byte", async () => {
+    const bytes = Buffer.from("\uFEFF# Bom\n\nKept.\n", "utf8");
+    writeFileSync(join(source, "bom.md"), bytes);
+    const client = new FakeClient();
+    expect((await importBrain({ root: source, client, target: "t" })).written).toBe(1);
+
+    writeFileSync(file, exportOf(client));
+    expect(await exportBrain({ file, folder: out })).toMatchObject({ rebuilt: 1, refused: [] });
+    expect(readFileSync(join(out, "bom.md")).equals(bytes)).toBe(true);
+  });
+
   it("commits each export as a diff against the last, and nothing when nothing changed", async () => {
     writeFileSync(file, exportOf(new FakeClient(), [memoryLine("First.", "2026-12-01T00:00:00Z")]));
     const first = await exportBrain({ file, folder: out });

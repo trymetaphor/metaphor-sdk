@@ -127,7 +127,9 @@ async function readText(root: string, path: string): Promise<string | { refused:
   }
   if (bytes.length > FILE_MAX) return { refused: "over 1 MiB" };
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+    // ignoreBOM keeps a leading byte order mark as text, so an export writes the file back
+    // byte for byte. By default the decoder drops it.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     return { refused: "not UTF-8 text" };
   }
