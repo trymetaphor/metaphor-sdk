@@ -867,6 +867,24 @@ export type Group = z.infer<typeof Group>;
 export const GroupList = z.object({ data: z.array(Group), next }).openapi("GroupList");
 export type GroupList = z.infer<typeof GroupList>;
 
+/**
+ * How an end user's erase stands. `erased_at` is set only once it is done, as an Erasure's is:
+ * until then a key that could open a copy of the space may still exist.
+ */
+export const UserErasure = z
+  .object({
+    state: z.string().openapi({
+      description:
+        "`erased`: done, as the route describes. `erasing`: under way. Nothing the user wrote can be read from now on, and the erase finishes on its own within minutes. Send the same request again, after the seconds `Retry-After` gives, to learn when it is done. Sending it again never begins a second erase while this one runs.",
+    }),
+    erased_at: Time.nullable().openapi({
+      description:
+        "From this time nothing the user wrote can be read, and every key that could open a copy of it is destroyed. Null until `state` is `erased`.",
+    }),
+  })
+  .openapi("UserErasure");
+export type UserErasure = z.infer<typeof UserErasure>;
+
 /** An end user to erase. A member is removed in the console instead (stage-3-alpha D7). */
 export const EraseUser = z
   .strictObject({
@@ -1383,7 +1401,7 @@ export const eraseUserRoute = createRoute({
   summary: "Erase an end user",
   description: `Needs \`users:erase\`; a key held to a user may erase only that user. Only an end user: a member is removed in the console, where their private memories are hidden at once and erased 30 days later. Erases the user's personal space and everything they wrote in the key's project, takes them out of every group, revokes every key held to them and removes their ID from those keys' records. It cannot be undone, and it answers the same whether or not the user had anything. The ID is sent in the body so it never appears in a URL. The body may be up to ${BODY_LIMITS.eraseUser.toLocaleString("en")} bytes.
 
-A request for the user that is in flight when the erase runs may fail, or is answered 409 \`user-erased\` if it reaches their space after the erase: nothing it asked for is done. A request your server sends after the erase is served: the erase empties the space; it does not bar the user. Stop sending for the user before you erase them. If the erase answers 5xx, what it did stays done and the user's space reads nothing; send it again to finish it, since until it answers 202 a request let in before it may still be kept. Their own keys are revoked by then, so send it with a key of your server.
+A request for the user that is in flight when the erase runs may fail, or is answered 409 \`user-erased\` if it reaches their space after the erase: nothing it asked for is done. A request your server sends after the erase is served: the erase empties the space; it does not bar the user. Stop sending for the user before you erase them. It answers 200 once the user's space is wiped. If the space has not finished within a few seconds, it answers 202 with \`state\` \`erasing\`: nothing the user wrote can be read from then on, and the erase finishes on its own, normally within minutes. Send the same request again, after the seconds \`Retry-After\` gives, until it answers 200. Sending it again while the erase runs asks how it stands; it never begins a second erase. If the erase answers 5xx, what it did stays done; send it again to finish it, since until it answers 200 a request let in before it may still be kept. In both cases the user's own keys are revoked by then, so send it again with a key of your server.
 
 What stays. For 30 days, Cloudflare's point-in-time history keeps two things from before the erase. One is your keys' records, with the user's ID and the names of their keys. The other is the space's log rows, with memory IDs, kinds and times. A memory ID is made from the memory's source ID with a key of the space's own, which the erase deletes, so that history cannot confirm a guess at a source ID. A memory written before its space had that key keeps an ID made with no key, and whoever holds that history can confirm a guess at its source ID. With the key Metaphor holds for your tenant, the same history also opens which memory IDs each forget, hide and restore named and when, the space's key changes, and its settings. None of these holds what a memory said. Only Cloudflare reaches that history, and whoever restores the object from it, which includes Metaphor by shipping code that does so; no code here restores a real space. The name of the user's space, a keyed hash of their ID, is kept for good, and so is one number in the space: a counter of your tenant's that only rises, as it stood when the space was wiped, which holds nothing of the user. If you gave another key a name that holds the user's ID, the name stays: it is live data, not history, so revoke that key to remove it.`,
   security,
@@ -1391,9 +1409,18 @@ What stays. For 30 days, Cloudflare's point-in-time history keeps two things fro
     body: { required: true, content: { "application/json": { schema: EraseUser } } },
   },
   responses: {
+    200: {
+      description:
+        "The erase is done: nothing the user wrote can be read. The route's description says what stays.",
+      content: { "application/json": { schema: UserErasure } },
+    },
     202: {
-      description: "Nothing the user wrote can be read. The route's description says what stays.",
-      content: { "application/json": { schema: Erasure } },
+      description:
+        "The erase is under way, and nothing the user wrote can be read from now on. Send the same request again after the seconds `Retry-After` gives.",
+      headers: z.object({
+        "retry-after": z.string().openapi({ description: "Seconds to wait before asking again." }),
+      }),
+      content: { "application/json": { schema: UserErasure } },
     },
     ...keyed,
     400: refused("The request is not valid."),
