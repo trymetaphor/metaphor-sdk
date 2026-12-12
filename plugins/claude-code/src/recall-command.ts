@@ -3,6 +3,7 @@
 // sign-in is its own: it asks only for the `memory` scope, under its own name, kept in the core's
 // recall slot, so turning capture off never signs recall out, and the reverse.
 
+import { heldText, unreadableText } from "./command.ts";
 import {
   CaptureError,
   type Fetch,
@@ -17,6 +18,7 @@ import {
   signIn,
   takeLock,
 } from "./core.ts";
+import { readControls } from "./policy.ts";
 import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
 import { clearRecallContent } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
@@ -84,6 +86,8 @@ function status(context: RecallCommandContext): string {
       ? `Signed in to ${originOf(context).host} for recall.`
       : "This machine is not signed in for recall.",
   );
+  const held = heldText(dataDir, undefined, (context.now ?? Date.now)());
+  if (held !== undefined) lines.push(held);
   if (!recallOn(dataDir)) {
     lines.push("", `${command()} on shows what recall sends and adds, and how to allow it.`);
   }
@@ -91,8 +95,12 @@ function status(context: RecallCommandContext): string {
 }
 
 function notice(context: RecallCommandContext): string {
+  if (readControls(context.dataDir).exclusions === undefined)
+    return unreadableText(context.dataDir);
   if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) {
-    return `Recall is on already. ${command()} off turns it off.`;
+    const already = `Recall is on already. ${command()} off turns it off.`;
+    const held = heldText(context.dataDir, undefined, (context.now ?? Date.now)());
+    return held === undefined ? already : `${already}\n${held}`;
   }
   const late =
     context.carriedAfterMs === undefined
@@ -116,6 +124,8 @@ async function allow(context: RecallCommandContext): Promise<string> {
   const { dataDir, store } = context;
   const now = context.now ?? Date.now;
   const origin = originOf(context);
+  // Before signing in: recall would send nothing with it.
+  if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
   let kept: Awaited<ReturnType<GrantStore["read"]>>;
   try {
     kept = await store.read(now());
@@ -157,8 +167,11 @@ async function allow(context: RecallCommandContext): Promise<string> {
     lines.push("Signed in for recall.");
   }
   setRecall(dataDir, true);
+  const held = heldText(dataDir, undefined, now());
   lines.push(
-    `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`,
+    held === undefined
+      ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`
+      : `Recall is on. ${held}`,
     `${command()} off turns it off.`,
   );
   return lines.join("\n");

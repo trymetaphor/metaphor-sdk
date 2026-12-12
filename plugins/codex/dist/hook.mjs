@@ -3,9 +3,9 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 8e265c6fb7db5e2efad21b977dbb6da2e28b98b2
 //   src/payload.ts b2613fd85a2ff155584b027e2ded4406e29eb8ed
-//   src/run.ts 742dfbd2eef2d764e30590fe274a01ba9d1ab903
+//   src/run.ts 572eccadcf51c2dacd30b7936e56ad4b2994fe6f
 
-import { a as promptIdOf, d as readConfig, f as signedIn, i as MAX_HOOK_TEXT, l as dataDirOf, m as count, o as sessionIdOf, p as useHost, t as CODEX, u as handle } from "./host.mjs";
+import { a as promptIdOf, d as readControls, f as signedIn, i as MAX_HOOK_TEXT, l as dataDirOf, m as count, o as sessionIdOf, p as useHost, t as CODEX, u as handle } from "./host.mjs";
 import { homedir } from "node:os";
 
 // src/payload.ts
@@ -159,7 +159,7 @@ async function readStdin() {
 function countUnreadable(env) {
 	const dataDir = dataDirOf(env);
 	if (dataDir === void 0) return;
-	if (!readConfig(dataDir).on || !signedIn(dataDir)) return;
+	if (!readControls(dataDir).on || !signedIn(dataDir)) return;
 	count(dataDir, "skipped_unreadable");
 }
 /** Runs the hook on `stdin`. Never throws. */

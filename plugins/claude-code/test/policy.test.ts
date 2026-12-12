@@ -4,14 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hookInputOf } from "../src/payload.ts";
 import {
+  ABSENT,
   attended,
-  type CaptureConfig,
-  configOf,
+  controlsOf,
   decide,
+  type Exclusions,
+  NO_EXCLUSIONS,
   normalizeRemote,
-  OFF,
-  readConfig,
+  readControls,
   remotesOf,
+  UNREADABLE,
 } from "../src/policy.ts";
 import { ATTENDED, gitRepo, promptPayload, runGit } from "./fixtures.ts";
 
@@ -30,7 +32,11 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const ON: CaptureConfig = { ...OFF, on: true };
+/** Whether capture is on, with what the person excludes, as one value for a test to change. */
+type Config = Exclusions & { readonly on: boolean };
+const OFF: Config = { ...NO_EXCLUSIONS, on: false };
+const ON: Config = { ...NO_EXCLUSIONS, on: true };
+const controls = ({ on, ...exclusions }: Config) => ({ on, exclusions });
 
 function at(cwd: string, extra: Record<string, unknown> = {}) {
   const input = hookInputOf(promptPayload("hello", { cwd, ...extra }));
@@ -40,34 +46,49 @@ function at(cwd: string, extra: Record<string, unknown> = {}) {
 
 const verdict = (
   cwd: string,
-  config: CaptureConfig = ON,
+  config: Config = ON,
   env: Record<string, string | undefined> = ATTENDED,
   now = 1_000,
   platform: NodeJS.Platform = process.platform,
 ) => {
-  const result = decide(at(cwd), config, env, home, now, platform);
+  const result = decide(at(cwd), controls(config), env, home, now, platform);
   return result.capture ? "capture" : result.skip;
 };
 
 describe("off by default", () => {
   it("is off with no controls file", () => {
-    expect(readConfig(join(home, "missing"))).toEqual(OFF);
+    expect(readControls(join(home, "missing"))).toEqual(ABSENT);
     expect(verdict(repo, OFF)).toBe("off");
   });
 
   it("is off when the file is not exactly a controls file", () => {
-    expect(configOf("not json").on).toBe(false);
-    expect(configOf('{"on": "yes"}').on).toBe(false);
-    expect(configOf('{"on": true, "extra": 1}').on).toBe(false);
-    expect(configOf('{"on": true, "deny": "not a list"}').on).toBe(false);
-    expect(configOf('{"on": true, "paused_until": -1}').on).toBe(false);
-    expect(configOf('{"on": true}').on).toBe(true);
+    for (const text of [
+      "not json",
+      "[]",
+      '{"on": "yes"}',
+      '{"on": true, "extra": 1}',
+      '{"on": true, "deny": "not a list"}',
+      '{"on": false, "allow": [1]}',
+      '{"on": true, "paused_until": -1}',
+      '{"paused_session": 1}',
+    ]) {
+      expect(controlsOf(text), text).toEqual(UNREADABLE);
+    }
+    expect(controlsOf('{"on": true}').on).toBe(true);
+  });
+
+  it("excludes everything when the file is there and can't be read", () => {
+    mkdirSync(join(home, "data", "capture.json"), { recursive: true });
+    expect(readControls(join(home, "data"))).toEqual(UNREADABLE);
   });
 
   it("reads the person's lists", () => {
-    const config = configOf('{"on": true, "deny": ["~/work"], "allow": ["git.example.com/acme"]}');
-    expect(config.deny).toEqual(["~/work"]);
-    expect(config.allow).toEqual(["git.example.com/acme"]);
+    const lists = '"deny": ["~/work"], "allow": ["git.example.com/acme"]';
+    for (const text of [`{"on": true, ${lists}}`, `{"on": false, ${lists}}`, `{${lists}}`]) {
+      const { exclusions } = controlsOf(text);
+      expect(exclusions?.deny, text).toEqual(["~/work"]);
+      expect(exclusions?.allow, text).toEqual(["git.example.com/acme"]);
+    }
   });
 });
 
@@ -126,7 +147,10 @@ describe("headless runs", () => {
 describe("subagents and pauses", () => {
   it("skips a turn from inside a subagent", () => {
     const input = at(repo, { agent_id: "def456" });
-    expect(decide(input, ON, ATTENDED, home, 0)).toEqual({ capture: false, skip: "subagent" });
+    expect(decide(input, controls(ON), ATTENDED, home, 0)).toEqual({
+      capture: false,
+      skip: "subagent",
+    });
   });
 
   it("skips while paused, and captures once the pause ends", () => {
@@ -138,7 +162,10 @@ describe("subagents and pauses", () => {
   it("pauses one session only", () => {
     const input = at(repo);
     const config = { ...ON, pausedSession: input.session };
-    expect(decide(input, config, ATTENDED, home, 0)).toEqual({ capture: false, skip: "paused" });
+    expect(decide(input, controls(config), ATTENDED, home, 0)).toEqual({
+      capture: false,
+      skip: "paused",
+    });
     expect(verdict(repo, { ...ON, pausedSession: "another" })).toBe("capture");
   });
 });

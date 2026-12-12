@@ -14,7 +14,7 @@ import { dataDirOf, handle } from "./capture.ts";
 import type { Fetch, GrantStore, HookInput } from "./core.ts";
 import { host, useHost } from "./host.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
-import { readConfig, readRemotes, remotesNeeded, remotesRootOf } from "./policy.ts";
+import { readControls, readRemotes, remotesNeeded, remotesRootOf } from "./policy.ts";
 import { marked, type StartRefresh, type Trace } from "./recall.ts";
 import {
   endSession,
@@ -89,7 +89,7 @@ async function readRemotesAhead(
 ): Promise<() => void> {
   const nothing = (): void => {};
   if (dataDir === undefined || cwd === undefined || !isAbsolute(cwd)) return nothing;
-  if (!remotesNeeded(readConfig(dataDir))) return nothing;
+  if (!remotesNeeded(readControls(dataDir).exclusions)) return nothing;
   const root = remotesRootOf(cwd);
   if (root === undefined) return nothing;
   const signal = ms > 0 ? AbortSignal.timeout(Math.floor(ms)) : AbortSignal.abort();

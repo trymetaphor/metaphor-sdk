@@ -2,12 +2,12 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts 8441075dee17b4aad53c74b31d834061d76a8b22
+//   ../claude-code/src/recall-command.ts 37f9dce3eed27aef3220782323e29977b320512d
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts cf4881e020eec945270ee2763f4a7649ccbb23fc
 
-import { B as host, C as takeLock, D as PRODUCTION_ORIGIN, E as recallSignedIn, M as signIn, O as RECALL_REQUESTED_SCOPE, P as CaptureError, T as GrantUnreadableError, V as useHost, _ as runCommand, c as RECALL_LOCK, f as recallOn, g as argsOf, h as pluginDataDir, i as clearRecallContent, j as revoke, n as OPENCODE, p as setRecall, r as dropLate, s as RECALL_DEADLINE_MS, v as usageOf, w as GrantStore } from "./host.mjs";
+import { A as RECALL_REQUESTED_SCOPE, D as GrantUnreadableError, E as GrantStore, H as host, I as CaptureError, L as readControls, N as revoke, O as recallSignedIn, P as signIn, T as takeLock, U as useHost, _ as heldText, b as usageOf, c as RECALL_LOCK, f as recallOn, g as argsOf, h as pluginDataDir, i as clearRecallContent, k as PRODUCTION_ORIGIN, n as OPENCODE, p as setRecall, r as dropLate, s as RECALL_DEADLINE_MS, v as runCommand, y as unreadableText } from "./host.mjs";
 import { homedir } from "node:os";
 
 // ../claude-code/src/args.ts
@@ -70,11 +70,18 @@ function status(context) {
 	const { dataDir } = context;
 	const lines = [`Recall before each prompt is ${recallOn(dataDir) ? "on" : "off"}.`];
 	lines.push(recallSignedIn(dataDir) ? `Signed in to ${originOf(context).host} for recall.` : "This machine is not signed in for recall.");
+	const held = heldText(dataDir, void 0, (context.now ?? Date.now)());
+	if (held !== void 0) lines.push(held);
 	if (!recallOn(dataDir)) lines.push("", `${command()} on shows what recall sends and adds, and how to allow it.`);
 	return lines.join("\n");
 }
 function notice(context) {
-	if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) return `Recall is on already. ${command()} off turns it off.`;
+	if (readControls(context.dataDir).exclusions === void 0) return unreadableText(context.dataDir);
+	if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) {
+		const already = `Recall is on already. ${command()} off turns it off.`;
+		const held = heldText(context.dataDir, void 0, (context.now ?? Date.now)());
+		return held === void 0 ? already : `${already}\n${held}`;
+	}
 	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1e3} seconds, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${context.carriedAfterMs / 1e3} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
 	return [
 		`Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
@@ -92,6 +99,7 @@ async function allow(context) {
 	const { dataDir, store } = context;
 	const now = context.now ?? Date.now;
 	const origin = originOf(context);
+	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
 	let kept;
 	try {
 		kept = await store.read(now());
@@ -130,7 +138,8 @@ async function allow(context) {
 		lines.push("Signed in for recall.");
 	}
 	setRecall(dataDir, true);
-	lines.push(`Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`, `${command()} off turns it off.`);
+	const held = heldText(dataDir, void 0, now());
+	lines.push(held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {

@@ -3,8 +3,8 @@
 // Claude Code uses, so what is captured, cleaned, spooled and sent is decided in one place.
 //
 // An entry point calls useHost first, before it reads or sends anything. A plugin that sends a
-// prompt anywhere else, such as recall's question, cleans it with `clean` and checks the folder
-// with `denied` first, so it follows capture's rules for what may leave the machine.
+// prompt anywhere else, such as recall's question, cleans it with `clean` and asks `excluded`
+// first, so the person's pause and lists hold for whatever leaves the machine.
 // It refreshes its own grant under a lock of its own name (takeLock), since the server rotates
 // refresh tokens and two refreshes of one token revoke the grant.
 
@@ -35,11 +35,12 @@ export {
   sessionIdOf,
 } from "./payload.ts";
 export {
-  type CaptureConfig,
   CONFIG_FILE,
-  denied,
+  type Controls,
+  type Exclusions,
+  excluded,
   REPO_OPT_OUT,
-  readConfig,
+  readControls,
   readRemotes,
   remotesNeeded,
   remotesRootOf,

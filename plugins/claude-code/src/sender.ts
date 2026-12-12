@@ -44,7 +44,7 @@ import { turnOff } from "./capture.ts";
 import type { Fetch } from "./http.ts";
 import { pruneLedgers } from "./ledger.ts";
 import { originOf, PRODUCTION_ORIGIN, refresh } from "./oauth.ts";
-import { type CaptureConfig, readConfig } from "./policy.ts";
+import { type Exclusions, readControls } from "./policy.ts";
 import { flush, httpSender, type SendAnswer } from "./send.ts";
 import { deleteSpool, spooled, writeAtomic } from "./spool.ts";
 import {
@@ -516,8 +516,8 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
 
 // --- The run ----------------------------------------------------------------------------------
 
-function paused(config: CaptureConfig, now: number): boolean {
-  return config.pausedUntil !== undefined && config.pausedUntil > now;
+function paused(exclusions: Exclusions, now: number): boolean {
+  return exclusions.pausedUntil !== undefined && exclusions.pausedUntil > now;
 }
 
 /** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
@@ -615,7 +615,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
   const origin = originOf(options.origin ?? PRODUCTION_ORIGIN).origin;
 
   pruneLedgers(dataDir, now());
-  if (!readConfig(dataDir).on) {
+  if (!readControls(dataDir).on) {
     // Off removes what is spooled, with no request. The off command revokes the grant.
     deleteSpool(dataDir);
     return "off";
@@ -655,12 +655,12 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       if (!lock.held()) return "locked";
       lock.touch(now());
       // Capture can be turned off or paused while a run goes on.
-      const config = readConfig(dataDir);
-      if (!config.on) {
+      const controls = readControls(dataDir);
+      if (!controls.on) {
         deleteSpool(dataDir);
         return "off";
       }
-      if (paused(config, now())) return "paused";
+      if (paused(controls.exclusions, now())) return "paused";
       const state = readState(dataDir);
       if (state.notBefore > now()) {
         const wait = state.notBefore - now();

@@ -26,6 +26,7 @@ import { type RunOptions, run } from "../src/run.ts";
 import {
   afterAgentResponse,
   beforeSubmitPrompt,
+  FOLDER,
   j,
   SESSION,
   sessionEnd,
@@ -153,6 +154,31 @@ describe("capture through a turn", () => {
     delete env[ATTENDED_ENV];
     await hook(afterAgentResponse());
     expect(readdirSync(dataDir)).not.toContain(PENDING_DIR);
+  });
+
+  // capture.json's own keys: any other makes it unreadable, which turns capture off.
+  it.each([
+    ["its folder is denied", { deny: [FOLDER] }, { deny: ["/home/someone/else"] }],
+    [
+      "capture is paused until later",
+      { paused_until: NOW + 60_000 },
+      { paused_until: NOW - 60_000 },
+    ],
+    [
+      "its session is paused",
+      { paused_session: SESSION },
+      { paused_session: "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d" },
+    ],
+  ])("holds no reply while %s", async (_, excluding, other) => {
+    captureOn();
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, JSON.stringify({ on: true, ...excluding }));
+    await hook(afterAgentResponse());
+    expect(readdirSync(dataDir)).not.toContain(PENDING_DIR);
+    // The same reply is held once the rule no longer covers it.
+    writeFileSync(file, JSON.stringify({ on: true, ...other }));
+    await hook(afterAgentResponse());
+    expect(readdirSync(join(dataDir, PENDING_DIR))).toHaveLength(1);
   });
 
   it("drops a held reply once capture is turned off", async () => {

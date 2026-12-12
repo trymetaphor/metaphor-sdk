@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
-//   src/run.ts 5db2855c76c1fd564c0d2b0b262445348636eccf
+//   src/run.ts 8db8e02a4eb2eedb7563ccb623d8ee36b152fff9
 
-import { A as readRemotes, F as useHost, H as count, M as remotesRootOf, P as host, S as handle, j as remotesNeeded, k as readConfig, x as dataDirOf } from "./sender.mjs";
-import { G as hookInputOf, K as otherAgentRan, k as marked, q as recallHookInputOf } from "./recall-late.mjs";
+import { A as readControls, F as host, I as useHost, M as remotesNeeded, N as remotesRootOf, S as handle, U as count, j as readRemotes, x as dataDirOf } from "./sender.mjs";
+import { J as otherAgentRan, Y as recallHookInputOf, k as marked, q as hookInputOf } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
 import { n as readStdin, t as parsed } from "./stdin.mjs";
 import { homedir } from "node:os";
@@ -42,7 +42,7 @@ const SESSION_REMOTES_MS = 1e3;
 async function readRemotesAhead(dataDir, cwd, ms) {
 	const nothing = () => {};
 	if (dataDir === void 0 || cwd === void 0 || !isAbsolute(cwd)) return nothing;
-	if (!remotesNeeded(readConfig(dataDir))) return nothing;
+	if (!remotesNeeded(readControls(dataDir).exclusions)) return nothing;
 	const root = remotesRootOf(cwd);
 	if (root === void 0) return nothing;
 	const signal = ms > 0 ? AbortSignal.timeout(Math.floor(ms)) : AbortSignal.abort();

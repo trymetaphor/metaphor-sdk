@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/recall-hook.ts 3e0bf971b91de9e09abd83b2479cdc8154540e70
-//   src/session-context.ts 3e570fbaa21bc6e53bb9ca2827952e03e92509ef
+//   src/session-context.ts 40a953d9bd5df6deeb85f49be7c340a111169bee
 //   src/small-talk.ts fe9bba3571f6163ed8110029a70cbdcd796ad5b1
 
-import { N as signedIn, f as recallSignedIn, k as readConfig } from "./sender.mjs";
+import { A as readControls, P as signedIn, f as recallSignedIn } from "./sender.mjs";
 import { n as BRIEF_NOTE } from "./brief.mjs";
 import { A as noteAdded, C as addedBefore, D as dropCache, F as recallOn, I as recallWith, P as recallAllowed, _ as takeCarry, a as noteTurn, c as clearRecallContent, f as noteForget, g as removeCached, h as readBrief, i as newLateToken, j as pick, k as marked, l as dropCarry, n as claimLate, p as projectIdOf, r as dropLate, s as LATE_DIR, v as RECALLED_TAG, w as blockOf, y as RECALL_CACHE_DIR } from "./recall-late.mjs";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { join } from "node:path";
 // src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 function captureOn(dataDir) {
-	return readConfig(dataDir).on && signedIn(dataDir);
+	return readControls(dataDir).on && signedIn(dataDir);
 }
 /** What the agent is told when a session starts: which of capture and recall run in it. */
 function sessionContextOf(dataDir) {

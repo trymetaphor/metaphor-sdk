@@ -1,11 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/recall.ts 087bd414c07dd915f4a4cbc3573693ed4ec6ee80
+//   ../claude-code/src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
 
-import { E as readConfig, O as host, T as denied, f as GrantStore, h as PRODUCTION_ORIGIN, j as clean, m as recallSignedIn, w as request } from "./host.mjs";
+import { A as host, D as excluded, E as request, N as clean, O as readControls, _ as PRODUCTION_ORIGIN, g as recallSignedIn, m as GrantStore } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -178,15 +178,18 @@ function marked(trace, phase) {
 		trace(phase);
 	} catch {}
 }
-/** Whether recall may ask about a prompt in `cwd` of `session`: the same rules as capture. */
+/**
+* Whether recall may ask about a prompt in `cwd` of `session`: the person's exclusions as capture
+* applies them, whether capture is on or off.
+*/
 function recallAllowed(context, session, cwd) {
 	const { dataDir, env, home, now } = context;
 	if (!recallOn(dataDir) || !recallSignedIn(dataDir) || !host().attended(env)) return false;
-	const config = readConfig(dataDir);
-	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return false;
-	if (config.pausedSession !== void 0 && config.pausedSession === session) return false;
-	if (cwd === void 0 || !isAbsolute(cwd)) return false;
-	return !denied(cwd, config, home);
+	const { exclusions } = readControls(dataDir);
+	return excluded(exclusions, {
+		session,
+		cwd
+	}, home, now) === void 0;
 }
 /** The question to ask for `text`, or undefined when it must not be sent. */
 function questionOf(text) {

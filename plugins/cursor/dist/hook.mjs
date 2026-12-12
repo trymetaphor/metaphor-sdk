@@ -1,14 +1,14 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/session-context.ts 3e570fbaa21bc6e53bb9ca2827952e03e92509ef
+//   ../claude-code/src/session-context.ts 40a953d9bd5df6deeb85f49be7c340a111169bee
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/hook.ts 80bc13c9c32114ace6996c9f2c8b22f949bbeb9f
 //   src/payload.ts a70b492c656614b161a7acb06cfbc95e85ba9e7b
 //   src/run.ts 0a816e784f235f7e8bf3fe9a95bcbcf8c1fbec80
 
-import { A as count, D as signedIn, E as readConfig, S as handle, c as sessionIdOf, k as useHost, m as recallSignedIn, n as CURSOR, o as MAX_HOOK_TEXT, s as promptIdOf, t as ATTENDED_ENV } from "./host.mjs";
+import { M as count, O as readControls, c as MAX_HOOK_TEXT, g as recallSignedIn, j as useHost, k as signedIn, l as promptIdOf, n as CURSOR, t as ATTENDED_ENV, u as sessionIdOf, w as handle } from "./host.mjs";
 import { c as recallFor, l as recallOn, s as dropCache, t as RECALLED_TAG } from "./recall.mjs";
 import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { homedir } from "node:os";
@@ -17,7 +17,7 @@ import { isAbsolute } from "node:path";
 // ../claude-code/src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 function captureOn(dataDir) {
-	return readConfig(dataDir).on && signedIn(dataDir);
+	return readControls(dataDir).on && signedIn(dataDir);
 }
 /** What the agent is told when a session starts: which of capture and recall run in it. */
 function sessionContextOf(dataDir) {

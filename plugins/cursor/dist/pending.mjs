@@ -3,12 +3,12 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   src/data-dir.ts faee98fbdfecfe220b203b4131f63de76c3afdfc
-//   src/pending.ts cb7938fe0feb989336f32b2a15d00afe2c0199c6
+//   src/pending.ts 0e6858dcff8e6d233967401932b6c26adf191a55
 
-import { D as signedIn, E as readConfig, O as host, T as denied, s as promptIdOf } from "./host.mjs";
+import { A as host, D as excluded, O as readControls, k as signedIn, l as promptIdOf } from "./host.mjs";
 import { homedir } from "node:os";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
-import { isAbsolute, join, posix, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { randomBytes } from "node:crypto";
 
 // ../claude-code/src/data-dir.ts
@@ -58,12 +58,9 @@ function pathOf(dataDir, session) {
 }
 /** Whether capture would keep a turn in `cwd` of `session` now. Counts nothing: handle does. */
 function wouldCapture(dataDir, where, env, home, now) {
-	const config = readConfig(dataDir);
-	if (!config.on || !signedIn(dataDir) || !host().attended(env)) return false;
-	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return false;
-	if (config.pausedSession !== void 0 && config.pausedSession === where.session) return false;
-	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return false;
-	return !denied(where.cwd, config, home);
+	const controls = readControls(dataDir);
+	if (!controls.on || !signedIn(dataDir) || !host().attended(env)) return false;
+	return excluded(controls.exclusions, where, home, now) === void 0;
 }
 /** Holds `text` as `session`'s latest reply in `turn`, replacing any before it. */
 function holdReply(dataDir, session, pending, now) {

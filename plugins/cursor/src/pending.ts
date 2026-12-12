@@ -23,13 +23,13 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import {
-  denied,
+  excluded,
   host,
   type PromptId,
   promptIdOf,
-  readConfig,
+  readControls,
   type SessionId,
   signedIn,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -59,12 +59,9 @@ export function wouldCapture(
   home: string,
   now: number,
 ): boolean {
-  const config = readConfig(dataDir);
-  if (!config.on || !signedIn(dataDir) || !host().attended(env)) return false;
-  if (config.pausedUntil !== undefined && now < config.pausedUntil) return false;
-  if (config.pausedSession !== undefined && config.pausedSession === where.session) return false;
-  if (where.cwd === undefined || !isAbsolute(where.cwd)) return false;
-  return !denied(where.cwd, config, home);
+  const controls = readControls(dataDir);
+  if (!controls.on || !signedIn(dataDir) || !host().attended(env)) return false;
+  return excluded(controls.exclusions, where, home, now) === undefined;
 }
 
 /** Holds `text` as `session`'s latest reply in `turn`, replacing any before it. */

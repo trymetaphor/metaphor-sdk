@@ -2,12 +2,12 @@
 // is the plugin's own words, never the person's data, so a host may put it where the agent reads
 // its instructions.
 
-import { readConfig, recallSignedIn, signedIn } from "./core.ts";
+import { readControls, recallSignedIn, signedIn } from "./core.ts";
 import { RECALLED_TAG, recallOn } from "./recall.ts";
 
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 export function captureOn(dataDir: string): boolean {
-  return readConfig(dataDir).on && signedIn(dataDir);
+  return readControls(dataDir).on && signedIn(dataDir);
 }
 
 /** What the agent is told when a session starts: which of capture and recall run in it. */

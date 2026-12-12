@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLAUDE_CODE, useHost } from "../src/host.ts";
 import {
-  type CaptureConfig,
   denied,
-  OFF,
+  type Exclusions,
+  NO_EXCLUSIONS,
   readRemotes,
   remotesNeeded,
   remotesOf,
@@ -36,7 +36,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const ON: CaptureConfig = { ...OFF, on: true };
+const ON: Exclusions = NO_EXCLUSIONS;
 
 describe("a host's own reader of remotes", () => {
   it("leaves git's reader in place where the host names none", () => {

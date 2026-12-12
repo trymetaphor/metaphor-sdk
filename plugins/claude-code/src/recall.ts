@@ -37,17 +37,17 @@ import {
   rmSync,
   writeSync,
 } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   clean,
-  denied,
+  excluded,
   type Fetch,
   type Grant,
   GrantStore,
   host,
   PRODUCTION_ORIGIN,
-  readConfig,
+  readControls,
   recallSignedIn,
   request,
   type SessionId,
@@ -367,7 +367,10 @@ export interface RecallResult {
   readonly lines: number;
 }
 
-/** Whether recall may ask about a prompt in `cwd` of `session`: the same rules as capture. */
+/**
+ * Whether recall may ask about a prompt in `cwd` of `session`: the person's exclusions as capture
+ * applies them, whether capture is on or off.
+ */
 export function recallAllowed(
   context: Pick<RecallContext, "dataDir" | "env" | "home" | "now">,
   session: SessionId,
@@ -375,11 +378,8 @@ export function recallAllowed(
 ): boolean {
   const { dataDir, env, home, now } = context;
   if (!recallOn(dataDir) || !recallSignedIn(dataDir) || !host().attended(env)) return false;
-  const config = readConfig(dataDir);
-  if (config.pausedUntil !== undefined && now < config.pausedUntil) return false;
-  if (config.pausedSession !== undefined && config.pausedSession === session) return false;
-  if (cwd === undefined || !isAbsolute(cwd)) return false;
-  return !denied(cwd, config, home);
+  const { exclusions } = readControls(dataDir);
+  return excluded(exclusions, { session, cwd }, home, now) === undefined;
 }
 
 /** The question to ask for `text`, or undefined when it must not be sent. */

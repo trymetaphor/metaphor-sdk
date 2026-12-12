@@ -4,7 +4,7 @@
 //   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
+//   src/capture.ts 675de159a696a9ae3754e3479591142a1ac230cf
 //   src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
 //   src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -12,9 +12,9 @@
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
 //   src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
-//   src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
+//   src/policy.ts e74cfbf714de7b080fa4a3e8a17bd27046d91cea
 //   src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
-//   src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1
+//   src/sender.ts c1bb974b106efb6623eeac8d0467e322e5ca7788
 //   src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
@@ -1109,16 +1109,27 @@ function useHost(next) {
 const CONFIG_FILE = "capture.json";
 /** A file that turns capture off for its directory and everything below it. */
 const REPO_OPT_OUT = join(".metaphor", "no-capture");
-const OFF = {
-	on: false,
+const NO_EXCLUSIONS = {
 	pausedUntil: void 0,
 	pausedSession: void 0,
 	deny: [],
 	allow: []
 };
-/** The most entries one list may hold, and the longest entry. Beyond them the file is off. */
+/** No controls file: off, with nothing excluded. */
+const ABSENT = {
+	on: false,
+	exclusions: NO_EXCLUSIONS
+};
+/** A file that can't be read as controls: off, with everything excluded. */
+const UNREADABLE$1 = {
+	on: false,
+	exclusions: void 0
+};
+/** The most entries one list may hold, and the longest entry. Beyond them it can't be read. */
 const MAX_LIST = 500;
 const MAX_ENTRY = 1024;
+/** The latest time a pause may end: the latest a Date holds, so it can always be said. */
+const MAX_TIME = 864e13;
 const CONFIG_KEYS = /* @__PURE__ */ new Set([
 	"on",
 	"paused_until",
@@ -1136,43 +1147,54 @@ function list(value) {
 	}
 	return entries;
 }
-/** The controls `text` holds, or OFF when it is not exactly a controls file. */
-function configOf(text) {
+/** The controls `text` holds, or UNREADABLE when it is not exactly a controls file. */
+function controlsOf(text) {
 	let raw;
 	try {
 		raw = JSON.parse(text);
 	} catch {
-		return OFF;
+		return UNREADABLE$1;
 	}
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return OFF;
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return UNREADABLE$1;
 	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
-	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return OFF;
+	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return UNREADABLE$1;
 	const on = read("on");
 	const pausedUntil = read("paused_until");
 	const pausedSession = read("paused_session");
 	const deny = list(read("deny"));
 	const allow = list(read("allow"));
-	if (on !== true) return OFF;
-	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0)) return OFF;
-	if (pausedSession !== void 0 && typeof pausedSession !== "string") return OFF;
-	if (deny === void 0 || allow === void 0) return OFF;
+	if (on !== void 0 && typeof on !== "boolean") return UNREADABLE$1;
+	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0 && pausedUntil <= MAX_TIME)) return UNREADABLE$1;
+	if (pausedSession !== void 0 && typeof pausedSession !== "string") return UNREADABLE$1;
+	if (deny === void 0 || allow === void 0) return UNREADABLE$1;
 	return {
-		on: true,
-		pausedUntil,
-		pausedSession,
-		deny,
-		allow
+		on: on === true,
+		exclusions: {
+			pausedUntil,
+			pausedSession,
+			deny,
+			allow
+		}
 	};
 }
-/** The controls in `dataDir`, or OFF when there are none or they can't be read. */
-function readConfig(dataDir) {
+/** The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. */
+function readControls(dataDir) {
+	const path = join(dataDir, CONFIG_FILE);
 	let text;
 	try {
-		text = readFileSync(join(dataDir, CONFIG_FILE), "utf8");
-	} catch {
-		return OFF;
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
 	}
-	return configOf(text);
+	return controlsOf(text);
+}
+/** Whether `path` is a link. One whose target is missing is a file that can't be read. */
+function isLink(path) {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 /**
 * Present while a capture grant is kept. The grant store writes and deletes it with the grant,
@@ -1358,8 +1380,9 @@ function remotesRootOf(cwdPath) {
 	return repoRoot(real(cwdPath));
 }
 /** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
-function remotesNeeded(config) {
-	return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
+function remotesNeeded(exclusions) {
+	if (exclusions === void 0) return false;
+	return [...exclusions.deny, ...exclusions.allow].some((entry) => !isPathEntry(entry));
 }
 /** Whether a list entry is a path rather than a remote. */
 function isPathEntry(entry) {
@@ -1383,7 +1406,7 @@ function optedOut(cwd) {
 	return true;
 }
 /** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
-function denied(cwdPath, config, homePath, platform = process.platform) {
+function denied(cwdPath, exclusions, homePath, platform = process.platform) {
 	const cwd = real(cwdPath);
 	const home = real(homePath);
 	if (folded(cwd, platform) === folded(home, platform)) return true;
@@ -1394,7 +1417,7 @@ function denied(cwdPath, config, homePath, platform = process.platform) {
 	]) if (within(cwd, join(home, secret), platform)) return true;
 	if (optedOut(cwd)) return true;
 	let remotes = [];
-	if (remotesNeeded(config)) {
+	if (remotesNeeded(exclusions)) {
 		const root = repoRoot(cwd);
 		if (root !== void 0) {
 			const found = (host().remotes ?? remotesOf)(root);
@@ -1407,13 +1430,24 @@ function denied(cwdPath, config, homePath, platform = process.platform) {
 		const pattern = normalizeRemote(entry);
 		return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
 	};
-	if (config.deny.some(matches)) return true;
-	if (config.allow.length === 0) return false;
-	return !config.allow.some(matches);
+	if (exclusions.deny.some(matches)) return true;
+	if (exclusions.allow.length === 0) return false;
+	return !exclusions.allow.some(matches);
+}
+/**
+* Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
+* both ask this, whether capture is on or off.
+*/
+function excluded(exclusions, where, home, now, platform = process.platform) {
+	if (exclusions === void 0) return "denied";
+	if (exclusions.pausedUntil !== void 0 && now < exclusions.pausedUntil) return "paused";
+	if (exclusions.pausedSession !== void 0 && exclusions.pausedSession === where.session) return "paused";
+	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return "denied";
+	return denied(where.cwd, exclusions, home, platform) ? "denied" : void 0;
 }
 /** Whether to capture a turn at `where`, or why it is skipped. */
-function decide(where, config, env, home, now, platform = process.platform) {
-	if (!config.on) return {
+function decide(where, controls, env, home, now, platform = process.platform) {
+	if (!controls.on) return {
 		capture: false,
 		skip: "off"
 	};
@@ -1425,23 +1459,11 @@ function decide(where, config, env, home, now, platform = process.platform) {
 		capture: false,
 		skip: "subagent"
 	};
-	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return {
+	const skip = excluded(controls.exclusions, where, home, now, platform);
+	return skip === void 0 ? { capture: true } : {
 		capture: false,
-		skip: "paused"
+		skip
 	};
-	if (config.pausedSession !== void 0 && config.pausedSession === where.session) return {
-		capture: false,
-		skip: "paused"
-	};
-	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return {
-		capture: false,
-		skip: "denied"
-	};
-	if (denied(where.cwd, config, home, platform)) return {
-		capture: false,
-		skip: "denied"
-	};
-	return { capture: true };
 }
 
 // src/version.ts
@@ -1779,8 +1801,8 @@ const SKIP_COUNT = {
 function handle(input, context) {
 	const dataDir = dataDirOf(context.env);
 	if (dataDir === void 0) return;
-	const config = readConfig(dataDir);
-	if (!config.on || !signedIn(dataDir)) {
+	const controls = readControls(dataDir);
+	if (!controls.on || !signedIn(dataDir)) {
 		if (existsSync(dataDir)) deleteSpool(dataDir);
 		return;
 	}
@@ -1796,7 +1818,7 @@ function handle(input, context) {
 			return;
 		case "prompt":
 		case "reply": {
-			const verdict = decide(input, config, context.env, context.home, context.now);
+			const verdict = decide(input, controls, context.env, context.home, context.now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
 				return;
@@ -1825,16 +1847,36 @@ function handle(input, context) {
 	}
 }
 /**
+* Writes whether capture is on, keeping the person's pause and lists. Writes nothing and answers
+* false when the file can't be read as controls, since writing over it would drop what they
+* exclude. Such a file already reads as off.
+*/
+function setCapture(dataDir, on) {
+	const { exclusions } = readControls(dataDir);
+	if (exclusions === void 0) return false;
+	const { pausedUntil, pausedSession, deny, allow } = exclusions;
+	const kept = {
+		on,
+		...pausedUntil === void 0 ? {} : { paused_until: pausedUntil },
+		...pausedSession === void 0 ? {} : { paused_session: pausedSession },
+		...deny.length === 0 ? {} : { deny },
+		...allow.length === 0 ? {} : { allow }
+	};
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: 448
+	});
+	const path = join(dataDir, CONFIG_FILE);
+	writeAtomic(existsSync(path) ? realpathSync(path) : path, `${JSON.stringify(kept)}\n`);
+	return true;
+}
+/**
 * Turns capture off: the controls say off and the spool and counts are gone. The off command
 * calls disconnectCapture (account.ts), which also revokes the grant and deletes it and the
 * session ledger.
 */
 function turnOff(dataDir) {
-	mkdirSync(dataDir, {
-		recursive: true,
-		mode: 448
-	});
-	writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: false })}\n`);
+	setCapture(dataDir, false);
 	deleteSpool(dataDir);
 }
 
@@ -2941,8 +2983,8 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 		}
 	}
 }
-function paused(config, now) {
-	return config.pausedUntil !== void 0 && config.pausedUntil > now;
+function paused(exclusions, now) {
+	return exclusions.pausedUntil !== void 0 && exclusions.pausedUntil > now;
 }
 /** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
 async function captureOff(dataDir, store) {
@@ -3014,7 +3056,7 @@ async function runSender(options) {
 	const fetchFn = options.fetch ?? fetch;
 	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
 	pruneLedgers(dataDir, now());
-	if (!readConfig(dataDir).on) {
+	if (!readControls(dataDir).on) {
 		deleteSpool(dataDir);
 		return "off";
 	}
@@ -3052,12 +3094,12 @@ async function runSender(options) {
 			if (now() - started > 12e4) return "out-of-time";
 			if (!lock.held()) return "locked";
 			lock.touch(now());
-			const config = readConfig(dataDir);
-			if (!config.on) {
+			const controls = readControls(dataDir);
+			if (!controls.on) {
 				deleteSpool(dataDir);
 				return "off";
 			}
-			if (paused(config, now())) return "paused";
+			if (paused(controls.exclusions, now())) return "paused";
 			const state = readState(dataDir);
 			if (state.notBefore > now()) {
 				const wait = state.notBefore - now();
@@ -3161,5 +3203,5 @@ async function runSender(options) {
 	}
 }
 
-export { readRemotes as A, takeKeys as B, turnOff as C, CONFIG_FILE as D, request as E, useHost as F, writeAtomic as G, count as H, countKeys as I, clean as K, deleteLedgers as L, remotesRootOf as M, signedIn as N, denied as O, host as P, forgotten as R, handle as S, CaptureError as T, dropKeys as U, SPOOL_DIR as V, spooled as W, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, remotesNeeded as j, readConfig as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, GrantStore as u, refresh as v, retryAfterOf as w, dataDirOf as x, revoke as y, recentKeys as z };
+export { readControls as A, recentKeys as B, setCapture as C, request as D, CaptureError as E, host as F, spooled as G, SPOOL_DIR as H, useHost as I, clean as K, countKeys as L, remotesNeeded as M, remotesRootOf as N, CONFIG_FILE as O, signedIn as P, deleteLedgers as R, handle as S, retryAfterOf as T, count as U, takeKeys as V, dropKeys as W, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, readRemotes as j, excluded as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, GrantStore as u, refresh as v, turnOff as w, dataDirOf as x, revoke as y, forgotten as z };
 //# sourceMappingURL=sender.mjs.map

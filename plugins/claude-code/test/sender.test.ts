@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connectCapture, disconnectCapture } from "../src/account.ts";
 import { CAPTURE_NAMESPACE, isTurnKey, type TurnKey, uuidV5 } from "../src/keys.ts";
 import { signIn } from "../src/oauth.ts";
-import { readConfig, signedIn as signedInMarker } from "../src/policy.ts";
+import { readControls, signedIn as signedInMarker } from "../src/policy.ts";
 import {
   bodyOf,
   MAX_BATCH_TURNS,
@@ -207,7 +207,7 @@ describe("the sender", () => {
     expect(spooled(dataDir)).toHaveLength(0);
     expect(captureRequests()).toBe(1);
     // The controls say off, so the hooks spool nothing more, and the marker says why.
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
     expect(existsSync(join(dataDir, SERVER_OFF_FILE))).toBe(true);
     // The grant stays: it can still forget what was kept before the off.
     expect(await store.read(clock)).toBeDefined();
@@ -241,7 +241,7 @@ describe("the sender", () => {
     expect(await run()).toBe("signed-out");
     expect(captureRequests()).toBe(2);
     expect(server.issued).toHaveLength(2);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
     expect(signedInMarker(dataDir)).toBe(false);
     // Nothing is asked of the server again until the person signs in.
     expect(await run()).toBe("off");
@@ -278,7 +278,7 @@ describe("the sender", () => {
       expect(attacker.requests.filter((line) => line === "POST /capture")).toEqual([]);
       expect(attacker.kept.size).toBe(0);
       expect(captureRequests()).toBe(0);
-      expect(readConfig(dataDir).on).toBe(false);
+      expect(readControls(dataDir).on).toBe(false);
       expect(spooled(dataDir)).toHaveLength(0);
     } finally {
       await attacker.close();
@@ -342,7 +342,7 @@ describe("the sender", () => {
     expect(await run()).toBe("signed-out");
     expect(await store.read(clock)).toBeUndefined();
     expect(spooled(dataDir)).toHaveLength(0);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
     expect(signedInMarker(dataDir)).toBe(false);
   });
 
@@ -519,7 +519,7 @@ describe("the sender", () => {
     expect(captureRequests()).toBe(0);
     expect(server.issued).toHaveLength(1);
     expect(removed).toBe(0);
-    expect(readConfig(dataDir).on).toBe(true);
+    expect(readControls(dataDir).on).toBe(true);
     expect(signedInMarker(dataDir)).toBe(true);
     expect(spooled(dataDir)).toHaveLength(1);
     expect(readState(dataDir).notBefore).toBeGreaterThan(clock);
@@ -537,7 +537,7 @@ describe("the sender", () => {
     expect(await run()).toBe("signed-out");
     expect(server.requests).toEqual([]);
     expect(spooled(dataDir)).toHaveLength(0);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
   });
 
   it("refreshes an access token that has ended before sending", async () => {
@@ -831,7 +831,7 @@ describe("connecting and disconnecting", () => {
     await connectCapture(dataDir, { origin: server.origin, open: browser(), store: kept, now });
     item.locked = true;
     expect((await disconnectCapture(dataDir, { store: kept, now })).confirmed).toBe(false);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
   });
 
   it("turns off even when the server can't be reached", async () => {

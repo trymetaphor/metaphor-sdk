@@ -12,7 +12,7 @@ import {
   count,
   dataDirOf,
   handle,
-  readConfig,
+  readControls,
   signedIn,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -40,7 +40,7 @@ async function readStdin(): Promise<string | undefined> {
 function countUnreadable(env: Env): void {
   const dataDir = dataDirOf(env);
   if (dataDir === undefined) return;
-  if (!readConfig(dataDir).on || !signedIn(dataDir)) return;
+  if (!readControls(dataDir).on || !signedIn(dataDir)) return;
   count(dataDir, "skipped_unreadable");
 }
 

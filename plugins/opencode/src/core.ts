@@ -22,7 +22,7 @@ import {
   GrantStore,
   handle,
   promptIdOf,
-  readConfig,
+  readControls,
   readRemotes,
   remotesNeeded,
   remotesRootOf,
@@ -194,7 +194,8 @@ export class Core {
    * fails or runs out leaves nothing, which denies the turn.
    */
   async #readRemotes(dataDir: string, cwd: string | undefined, startedAt: number): Promise<void> {
-    if (cwd === undefined || !isAbsolute(cwd) || !remotesNeeded(readConfig(dataDir))) return;
+    if (cwd === undefined || !isAbsolute(cwd) || !remotesNeeded(readControls(dataDir).exclusions))
+      return;
     const root = remotesRootOf(cwd);
     if (root === undefined) return;
     this.#remotes.delete(root);

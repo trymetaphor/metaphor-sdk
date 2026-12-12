@@ -20,7 +20,8 @@ import { DROP_BUDGET_MS, FORGET_PATH, MAX_DROP_KEYS, MAX_FORGET_KEYS } from "../
 import { CAPTURE_NAMESPACE, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
 import { countKeys, LEDGER_DIR, record } from "../src/ledger.ts";
 import { hookInputOf, type SessionId, sessionIdOf } from "../src/payload.ts";
-import { readConfig, signedIn } from "../src/policy.ts";
+import { readControls, signedIn } from "../src/policy.ts";
+import { runRecallCommand } from "../src/recall-command.ts";
 import { run } from "../src/run.ts";
 import { runSender, SERVER_OFF_FILE, takeLock } from "../src/sender.ts";
 import { spooled } from "../src/spool.ts";
@@ -128,7 +129,7 @@ describe("allow", () => {
   it("signs in through the browser and turns capture on", async () => {
     const text = await command(["allow"]);
     expect(text).toContain("Signed in, kept in a file only you can read");
-    expect(readConfig(dataDir).on).toBe(true);
+    expect(readControls(dataDir).on).toBe(true);
     expect(signedIn(dataDir)).toBe(true);
     expect(server.authorizeUrls).toHaveLength(1);
   });
@@ -149,7 +150,7 @@ describe("allow", () => {
       },
     });
     expect(text).toMatch(/stays off|didn't finish/);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
   });
 
@@ -163,9 +164,100 @@ describe("allow", () => {
     const text = await command(["allow"]);
     expect(text).toContain("still off in the console");
     expect(existsSync(join(dataDir, SERVER_OFF_FILE))).toBe(false);
-    expect(readConfig(dataDir).on).toBe(true);
+    expect(readControls(dataDir).on).toBe(true);
     // The grant was kept through the off, so no second sign-in.
     expect(server.authorizeUrls).toHaveLength(1);
+  });
+});
+
+describe("the person's pause and lists", () => {
+  const file = () => join(dataDir, "capture.json");
+  const kept = {
+    paused_until: Date.UTC(2027, 0, 1),
+    paused_session: TWO,
+    deny: ["~/secret"],
+    allow: ["git.example.com/acme"],
+  };
+  const controls = (): unknown => JSON.parse(readFileSync(file(), "utf8"));
+
+  it("survive turning capture on and off, and on again", async () => {
+    writeFileSync(file(), JSON.stringify(kept));
+    await allowed();
+    expect(controls()).toEqual({ on: true, ...kept });
+    await command(["off"]);
+    expect(controls()).toEqual({ on: false, ...kept });
+    await allowed();
+    expect(controls()).toEqual({ on: true, ...kept });
+  });
+
+  it("say a pause wherever a command would say something is on", async () => {
+    await allowed();
+    writeFileSync(file(), JSON.stringify({ on: true, paused_until: clock + 60_000 }));
+    const paused = `Paused until ${new Date(clock + 60_000).toISOString()}`;
+    for (const words of [["status"], ["on"], ["allow"]]) {
+      const text = await command(words);
+      expect(text, words.join(" ")).toContain(paused);
+      expect(text, words.join(" ")).not.toContain("from your next message");
+    }
+    writeFileSync(file(), JSON.stringify({ on: true, paused_session: ONE }));
+    expect(await command(["status"])).toContain("This session is paused");
+  });
+
+  it("are said by recall's commands, which sign in nowhere for a file they can't read", async () => {
+    const recall = (verb: string) =>
+      runRecallCommand([verb], {
+        dataDir,
+        store: new GrantStore(dataDir, { system: undefined, slot: "recall" }),
+        origin: server.origin,
+        open: async () => {
+          throw new Error("no browser in tests");
+        },
+        now: () => clock,
+      });
+    writeFileSync(file(), JSON.stringify({ paused_until: clock + 60_000 }));
+    expect(await recall("status")).toContain("Paused until");
+    writeFileSync(file(), "{");
+    for (const verb of ["status", "on", "allow"]) {
+      expect(await recall(verb), verb).toContain(`can't read ${file()}`);
+    }
+    expect(server.requests).toEqual([]);
+  });
+
+  it("keep a linked file a link, and hold when its target is missing", async () => {
+    const target = join(root, "controls.json");
+    writeFileSync(target, JSON.stringify({ deny: ["~/secret"] }));
+    symlinkSync(target, file());
+    await allowed();
+    expect(lstatSync(file()).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ on: true, deny: ["~/secret"] });
+    rmSync(target);
+    expect(await command(["status"])).toContain("can't read");
+    await command(["off"]);
+    expect(lstatSync(file()).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it.each(["1e999", "1e300"])("refuse a pause that ends at %s", async (when) => {
+    const broken = `{"paused_until": ${when}, "deny": ["~/secret"]}`;
+    writeFileSync(file(), broken);
+    expect(await command(["allow"])).toContain("can't read");
+    expect(readFileSync(file(), "utf8")).toBe(broken);
+  });
+
+  it("are never written over when the file can't be read", async () => {
+    const broken = '{"deny": ["~/secret"],}';
+    writeFileSync(file(), broken);
+    expect(await command(["status"])).toContain("can't read");
+    const text = await command(["allow"]);
+    expect(text).toContain(`can't read ${file()}, so capture stays off`);
+    expect(text).toContain("delete it to reset: that also removes your pause and lists");
+    // Where it is and how to reset it, never what it holds.
+    expect(text).not.toContain("secret");
+    // Nobody is signed in for capture that couldn't be turned on.
+    expect(server.authorizeUrls).toEqual([]);
+    expect(await command(["on"])).toContain("can't read");
+    expect(await command(["off"])).toContain("was left as it is");
+    expect(readFileSync(file(), "utf8")).toBe(broken);
   });
 });
 
@@ -187,7 +279,7 @@ describe("off", () => {
     expect(signedIn(dataDir)).toBe(false);
     expect(spooled(dataDir)).toHaveLength(0);
     expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
     // Nothing waiting was sent on the way out.
     expect(server.kept.size).toBe(0);
   });
@@ -215,7 +307,7 @@ describe("off", () => {
     expect(server.revoked).toHaveLength(1);
     expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
-    expect(readConfig(dataDir).on).toBe(false);
+    expect(readControls(dataDir).on).toBe(false);
   });
 
   it("takes back the turns sent but not yet saved before it signs out, and forgets nothing", async () => {

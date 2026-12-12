@@ -2,15 +2,15 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
-//   ../claude-code/src/session-context.ts 3e570fbaa21bc6e53bb9ca2827952e03e92509ef
+//   ../claude-code/src/session-context.ts 40a953d9bd5df6deeb85f49be7c340a111169bee
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
-//   src/core.ts 01d6f8cddf3db41e91dee0b232c6702fea21859e
+//   src/core.ts 7423afbf1814b9a12fab70f184740a2d9bc0789c
 //   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { A as refresh, C as takeLock, E as recallSignedIn, F as readConfig, H as SPOOL_DIR, I as readRemotes, L as remotesNeeded, N as handle, R as remotesRootOf, S as runSender, U as count, V as useHost, W as turnKey, a as MAX_INJECTED_CHARS, b as sessionIdOf, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as revoke, k as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as GrantStore, x as claimSpend, y as promptIdOf, z as signedIn } from "./host.mjs";
+import { B as remotesRootOf, C as claimSpend, E as GrantStore, F as handle, G as count, K as turnKey, L as readControls, M as refresh, N as revoke, O as recallSignedIn, R as readRemotes, S as sessionIdOf, T as takeLock, U as useHost, V as signedIn, W as SPOOL_DIR, a as MAX_INJECTED_CHARS, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as runSender, x as promptIdOf, z as remotesNeeded } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -90,7 +90,7 @@ async function keep(options, kept, next, fetchFn, now) {
 // ../claude-code/src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 function captureOn(dataDir) {
-	return readConfig(dataDir).on && signedIn(dataDir);
+	return readControls(dataDir).on && signedIn(dataDir);
 }
 /** What the agent is told when a session starts: which of capture and recall run in it. */
 function sessionContextOf(dataDir) {
@@ -192,7 +192,7 @@ var Core = class {
 	* fails or runs out leaves nothing, which denies the turn.
 	*/
 	async #readRemotes(dataDir, cwd, startedAt) {
-		if (cwd === void 0 || !isAbsolute(cwd) || !remotesNeeded(readConfig(dataDir))) return;
+		if (cwd === void 0 || !isAbsolute(cwd) || !remotesNeeded(readControls(dataDir).exclusions)) return;
 		const root = remotesRootOf(cwd);
 		if (root === void 0) return;
 		this.#remotes.delete(root);

@@ -6,7 +6,7 @@
 
 import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
 import { f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
-import { F as recallOn, G as hookInputOf, K as otherAgentRan, M as pruneCaches, N as questionOf, P as recallAllowed, h as readBrief, o as runLate, p as projectIdOf, q as recallHookInputOf, t as awaitVerdict } from "./recall-late.mjs";
+import { F as recallOn, J as otherAgentRan, M as pruneCaches, N as questionOf, P as recallAllowed, Y as recallHookInputOf, h as readBrief, o as runLate, p as projectIdOf, q as hookInputOf, t as awaitVerdict } from "./recall-late.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
 import { n as readStdin, t as parsed } from "./stdin.mjs";
 import { homedir } from "node:os";

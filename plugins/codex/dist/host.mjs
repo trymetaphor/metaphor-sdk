@@ -5,10 +5,10 @@
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 9a68bd02710b2032a78748f3a990316b79bca037
+//   ../claude-code/src/capture.ts 675de159a696a9ae3754e3479591142a1ac230cf
 //   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
-//   ../claude-code/src/command.ts 5492f0812c194a7332fc15dd50a45523cc19a602
-//   ../claude-code/src/core.ts 7455e62c15a2ca61b0384f420312704e586569c8
+//   ../claude-code/src/command.ts 6138f212befc9e35e5989bb167f38853d1233995
+//   ../claude-code/src/core.ts a9195340af2ca226690b97c7ec8bbd6bccc4939f
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -17,9 +17,9 @@
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
-//   ../claude-code/src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
+//   ../claude-code/src/policy.ts e74cfbf714de7b080fa4a3e8a17bd27046d91cea
 //   ../claude-code/src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
-//   ../claude-code/src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1
+//   ../claude-code/src/sender.ts c1bb974b106efb6623eeac8d0467e322e5ca7788
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
@@ -1115,16 +1115,27 @@ function useHost(next) {
 const CONFIG_FILE = "capture.json";
 /** A file that turns capture off for its directory and everything below it. */
 const REPO_OPT_OUT = join(".metaphor", "no-capture");
-const OFF = {
-	on: false,
+const NO_EXCLUSIONS = {
 	pausedUntil: void 0,
 	pausedSession: void 0,
 	deny: [],
 	allow: []
 };
-/** The most entries one list may hold, and the longest entry. Beyond them the file is off. */
+/** No controls file: off, with nothing excluded. */
+const ABSENT = {
+	on: false,
+	exclusions: NO_EXCLUSIONS
+};
+/** A file that can't be read as controls: off, with everything excluded. */
+const UNREADABLE$1 = {
+	on: false,
+	exclusions: void 0
+};
+/** The most entries one list may hold, and the longest entry. Beyond them it can't be read. */
 const MAX_LIST = 500;
 const MAX_ENTRY = 1024;
+/** The latest time a pause may end: the latest a Date holds, so it can always be said. */
+const MAX_TIME = 864e13;
 const CONFIG_KEYS = /* @__PURE__ */ new Set([
 	"on",
 	"paused_until",
@@ -1142,43 +1153,54 @@ function list(value) {
 	}
 	return entries;
 }
-/** The controls `text` holds, or OFF when it is not exactly a controls file. */
-function configOf(text) {
+/** The controls `text` holds, or UNREADABLE when it is not exactly a controls file. */
+function controlsOf(text) {
 	let raw;
 	try {
 		raw = JSON.parse(text);
 	} catch {
-		return OFF;
+		return UNREADABLE$1;
 	}
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return OFF;
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return UNREADABLE$1;
 	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
-	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return OFF;
+	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return UNREADABLE$1;
 	const on = read("on");
 	const pausedUntil = read("paused_until");
 	const pausedSession = read("paused_session");
 	const deny = list(read("deny"));
 	const allow = list(read("allow"));
-	if (on !== true) return OFF;
-	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0)) return OFF;
-	if (pausedSession !== void 0 && typeof pausedSession !== "string") return OFF;
-	if (deny === void 0 || allow === void 0) return OFF;
+	if (on !== void 0 && typeof on !== "boolean") return UNREADABLE$1;
+	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0 && pausedUntil <= MAX_TIME)) return UNREADABLE$1;
+	if (pausedSession !== void 0 && typeof pausedSession !== "string") return UNREADABLE$1;
+	if (deny === void 0 || allow === void 0) return UNREADABLE$1;
 	return {
-		on: true,
-		pausedUntil,
-		pausedSession,
-		deny,
-		allow
+		on: on === true,
+		exclusions: {
+			pausedUntil,
+			pausedSession,
+			deny,
+			allow
+		}
 	};
 }
-/** The controls in `dataDir`, or OFF when there are none or they can't be read. */
-function readConfig(dataDir) {
+/** The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. */
+function readControls(dataDir) {
+	const path = join(dataDir, CONFIG_FILE);
 	let text;
 	try {
-		text = readFileSync(join(dataDir, CONFIG_FILE), "utf8");
-	} catch {
-		return OFF;
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
 	}
-	return configOf(text);
+	return controlsOf(text);
+}
+/** Whether `path` is a link. One whose target is missing is a file that can't be read. */
+function isLink(path) {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 /**
 * Present while a capture grant is kept. The grant store writes and deletes it with the grant,
@@ -1313,8 +1335,9 @@ function remotesIn(listed, written) {
 	return [...urls];
 }
 /** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
-function remotesNeeded(config) {
-	return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
+function remotesNeeded(exclusions) {
+	if (exclusions === void 0) return false;
+	return [...exclusions.deny, ...exclusions.allow].some((entry) => !isPathEntry(entry));
 }
 /** Whether a list entry is a path rather than a remote. */
 function isPathEntry(entry) {
@@ -1338,7 +1361,7 @@ function optedOut(cwd) {
 	return true;
 }
 /** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
-function denied(cwdPath, config, homePath, platform = process.platform) {
+function denied(cwdPath, exclusions, homePath, platform = process.platform) {
 	const cwd = real(cwdPath);
 	const home = real(homePath);
 	if (folded(cwd, platform) === folded(home, platform)) return true;
@@ -1349,7 +1372,7 @@ function denied(cwdPath, config, homePath, platform = process.platform) {
 	]) if (within(cwd, join(home, secret), platform)) return true;
 	if (optedOut(cwd)) return true;
 	let remotes = [];
-	if (remotesNeeded(config)) {
+	if (remotesNeeded(exclusions)) {
 		const root = repoRoot(cwd);
 		if (root !== void 0) {
 			const found = (host().remotes ?? remotesOf)(root);
@@ -1362,13 +1385,24 @@ function denied(cwdPath, config, homePath, platform = process.platform) {
 		const pattern = normalizeRemote(entry);
 		return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
 	};
-	if (config.deny.some(matches)) return true;
-	if (config.allow.length === 0) return false;
-	return !config.allow.some(matches);
+	if (exclusions.deny.some(matches)) return true;
+	if (exclusions.allow.length === 0) return false;
+	return !exclusions.allow.some(matches);
+}
+/**
+* Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
+* both ask this, whether capture is on or off.
+*/
+function excluded(exclusions, where, home, now, platform = process.platform) {
+	if (exclusions === void 0) return "denied";
+	if (exclusions.pausedUntil !== void 0 && now < exclusions.pausedUntil) return "paused";
+	if (exclusions.pausedSession !== void 0 && exclusions.pausedSession === where.session) return "paused";
+	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return "denied";
+	return denied(where.cwd, exclusions, home, platform) ? "denied" : void 0;
 }
 /** Whether to capture a turn at `where`, or why it is skipped. */
-function decide(where, config, env, home, now, platform = process.platform) {
-	if (!config.on) return {
+function decide(where, controls, env, home, now, platform = process.platform) {
+	if (!controls.on) return {
 		capture: false,
 		skip: "off"
 	};
@@ -1380,23 +1414,11 @@ function decide(where, config, env, home, now, platform = process.platform) {
 		capture: false,
 		skip: "subagent"
 	};
-	if (config.pausedUntil !== void 0 && now < config.pausedUntil) return {
+	const skip = excluded(controls.exclusions, where, home, now, platform);
+	return skip === void 0 ? { capture: true } : {
 		capture: false,
-		skip: "paused"
+		skip
 	};
-	if (config.pausedSession !== void 0 && config.pausedSession === where.session) return {
-		capture: false,
-		skip: "paused"
-	};
-	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return {
-		capture: false,
-		skip: "denied"
-	};
-	if (denied(where.cwd, config, home, platform)) return {
-		capture: false,
-		skip: "denied"
-	};
-	return { capture: true };
 }
 
 // ../claude-code/src/version.ts
@@ -1734,8 +1756,8 @@ const SKIP_COUNT = {
 function handle(input, context) {
 	const dataDir = dataDirOf(context.env);
 	if (dataDir === void 0) return;
-	const config = readConfig(dataDir);
-	if (!config.on || !signedIn(dataDir)) {
+	const controls = readControls(dataDir);
+	if (!controls.on || !signedIn(dataDir)) {
 		if (existsSync(dataDir)) deleteSpool(dataDir);
 		return;
 	}
@@ -1751,7 +1773,7 @@ function handle(input, context) {
 			return;
 		case "prompt":
 		case "reply": {
-			const verdict = decide(input, config, context.env, context.home, context.now);
+			const verdict = decide(input, controls, context.env, context.home, context.now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
 				return;
@@ -1780,16 +1802,36 @@ function handle(input, context) {
 	}
 }
 /**
+* Writes whether capture is on, keeping the person's pause and lists. Writes nothing and answers
+* false when the file can't be read as controls, since writing over it would drop what they
+* exclude. Such a file already reads as off.
+*/
+function setCapture(dataDir, on) {
+	const { exclusions } = readControls(dataDir);
+	if (exclusions === void 0) return false;
+	const { pausedUntil, pausedSession, deny, allow } = exclusions;
+	const kept = {
+		on,
+		...pausedUntil === void 0 ? {} : { paused_until: pausedUntil },
+		...pausedSession === void 0 ? {} : { paused_session: pausedSession },
+		...deny.length === 0 ? {} : { deny },
+		...allow.length === 0 ? {} : { allow }
+	};
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: 448
+	});
+	const path = join(dataDir, CONFIG_FILE);
+	writeAtomic(existsSync(path) ? realpathSync(path) : path, `${JSON.stringify(kept)}\n`);
+	return true;
+}
+/**
 * Turns capture off: the controls say off and the spool and counts are gone. The off command
 * calls disconnectCapture (account.ts), which also revokes the grant and deletes it and the
 * session ledger.
 */
 function turnOff(dataDir) {
-	mkdirSync(dataDir, {
-		recursive: true,
-		mode: 448
-	});
-	writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: false })}\n`);
+	setCapture(dataDir, false);
 	deleteSpool(dataDir);
 }
 
@@ -2888,8 +2930,8 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 		}
 	}
 }
-function paused(config, now) {
-	return config.pausedUntil !== void 0 && config.pausedUntil > now;
+function paused(exclusions, now) {
+	return exclusions.pausedUntil !== void 0 && exclusions.pausedUntil > now;
 }
 /** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
 async function captureOff(dataDir, store) {
@@ -2961,7 +3003,7 @@ async function runSender(options) {
 	const fetchFn = options.fetch ?? fetch;
 	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
 	pruneLedgers(dataDir, now());
-	if (!readConfig(dataDir).on) {
+	if (!readControls(dataDir).on) {
 		deleteSpool(dataDir);
 		return "off";
 	}
@@ -2999,12 +3041,12 @@ async function runSender(options) {
 			if (now() - started > 12e4) return "out-of-time";
 			if (!lock.held()) return "locked";
 			lock.touch(now());
-			const config = readConfig(dataDir);
-			if (!config.on) {
+			const controls = readControls(dataDir);
+			if (!controls.on) {
 				deleteSpool(dataDir);
 				return "off";
 			}
-			if (paused(config, now())) return "paused";
+			if (paused(controls.exclusions, now())) return "paused";
 			const state = readState(dataDir);
 			if (state.notBefore > now()) {
 				const wait = state.notBefore - now();
@@ -3520,13 +3562,28 @@ const WHERE = {
 };
 const serverOffText = () => `Metaphor turned capture off: you turned it off in the console, or your business's owner turned it off for everyone. Turn it on in the console's Agents & MCP page, then run ${host().command} allow.`;
 const turns = (n) => `${n} ${n === 1 ? "turn" : "turns"}`;
+/** Says the controls file can't be read, where it is and how to reset it; never what it holds. */
+const unreadableText = (dataDir) => `Metaphor can't read ${join(dataDir, CONFIG_FILE)}, so capture stays off and recall sends nothing. Fix the file, or delete it to reset: that also removes your pause and lists. Then try again.`;
+/**
+* What the person's controls hold back now, as a command says it, or undefined when nothing
+* does. With no session, as in a terminal, a session's pause is said of that session.
+*/
+function heldText(dataDir, session, now) {
+	const { exclusions } = readControls(dataDir);
+	if (exclusions === void 0) return unreadableText(dataDir);
+	const { pausedUntil, pausedSession } = exclusions;
+	if (pausedUntil !== void 0 && now < pausedUntil) return `Paused until ${new Date(pausedUntil).toISOString()}: nothing is captured or recalled until then.`;
+	if (pausedSession !== void 0 && (session === void 0 || session === pausedSession)) return `${session === void 0 ? "One session" : "This session"} is paused: nothing from it is captured or recalled.`;
+}
 function serverOff(dataDir) {
 	return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
 function status(context, origin) {
 	const { dataDir } = context;
-	const on = readConfig(dataDir).on;
+	const { on } = readControls(dataDir);
 	const lines = [`Automatic capture is ${on ? "on" : "off"}.`];
+	const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
+	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
 	const waiting = existsSync(join(dataDir, "spool")) ? spooled(dataDir).length : 0;
 	if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
@@ -3541,7 +3598,13 @@ function status(context, origin) {
 	return lines.join("\n");
 }
 function notice(context, origin) {
-	if (readConfig(context.dataDir).on && signedIn(context.dataDir)) return `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+	const { on, exclusions } = readControls(context.dataDir);
+	if (exclusions === void 0) return unreadableText(context.dataDir);
+	if (on && signedIn(context.dataDir)) {
+		const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+		const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
+		return held === void 0 ? already : `${already}\n${held}`;
+	}
 	return [
 		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
 		"",
@@ -3555,10 +3618,14 @@ function notice(context, origin) {
 		`To allow it, run ${host().command} allow. Your browser opens to sign in.`
 	].join("\n");
 }
-/** Turns the controls on, keeping any lists, and clears the server's off. */
+/**
+* Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
+* file can't be read as controls, so it was left as it is.
+*/
 function turnOn(dataDir) {
-	if (!readConfig(dataDir).on) writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: true })}\n`);
+	if (!readControls(dataDir).on && !setCapture(dataDir, true)) return false;
 	rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
+	return true;
 }
 const signInFailed = () => ({
 	"sign-in-timed-out": `The sign-in didn't finish in time. Run ${host().command} allow again.`,
@@ -3573,6 +3640,7 @@ const signInFailed = () => ({
 async function allow(context, origin) {
 	const { dataDir, store } = context;
 	const now = context.now ?? Date.now;
+	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
 	const wasOff = serverOff(dataDir);
 	const kept = await readGrant(store, now());
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
@@ -3594,8 +3662,9 @@ async function allow(context, origin) {
 		}
 		lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
 	}
-	turnOn(dataDir);
-	lines.push(`Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`);
+	if (!turnOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+	const held = heldText(dataDir, context.session, now());
+	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	lines.push(`${host().command} off turns it off.`);
 	return lines.join("\n");
@@ -3609,6 +3678,7 @@ async function off(context) {
 		...context.sleep ? { sleep: context.sleep } : {}
 	});
 	const lines = ["Automatic capture is off. Nothing waiting here was sent, and this machine is signed out."];
+	if (readControls(context.dataDir).exclusions === void 0) lines.push(`${join(context.dataDir, CONFIG_FILE)} can't be read, so it was left as it is. It may still say on; nothing is captured while this machine is signed out. Fix the file, or delete it to reset: that also removes your pause and lists.`);
 	if (waiting.taken > 0) lines.push(`${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (waiting.incomplete) lines.push("Some turns sent before the off may still be saved. Once they are, you can forget them in the console.");
 	if (hadGrant && !confirmed) lines.push("Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.");
@@ -3715,5 +3785,5 @@ const CODEX = {
 	attended: () => false
 };
 
-export { promptIdOf as a, GrantStore as c, readConfig as d, signedIn as f, MAX_HOOK_TEXT as i, dataDirOf as l, count as m, argsOf as n, sessionIdOf as o, useHost as p, runCommand as r, runSender as s, CODEX as t, handle as u };
+export { promptIdOf as a, GrantStore as c, readControls as d, signedIn as f, MAX_HOOK_TEXT as i, dataDirOf as l, count as m, argsOf as n, sessionIdOf as o, useHost as p, runCommand as r, runSender as s, CODEX as t, handle as u };
 //# sourceMappingURL=host.mjs.map

@@ -1,8 +1,13 @@
 // Whether a turn may be captured (docs/auto-capture-design.md, section 3).
 //
-// Capture is off unless `capture.json` in the plugin's data directory says it is on. A file that
-// is missing, unreadable or not exactly the shape below is off. When it is on, a turn is still
-// skipped, in this order, when:
+// `capture.json` in the plugin's data directory holds two things that are read apart: whether
+// capture is on, and what the person excludes, their pause and lists. Recall honours the
+// exclusions too, so they hold whether capture is on or off.
+//
+// Capture is off unless the file says it is on. With no file, nothing is excluded. A file that
+// can't be read, or is not exactly the shape below, is off and excludes everything, since what
+// the person meant to keep out can't be known. When capture is on, a turn is still skipped, in
+// this order, when:
 //
 // - no person is at the run (headless: `claude -p`, the Agent SDK, a background job, CI);
 // - it comes from a subagent;
@@ -35,29 +40,41 @@ export const CONFIG_FILE = "capture.json";
 /** A file that turns capture off for its directory and everything below it. */
 export const REPO_OPT_OUT = join(".metaphor", "no-capture");
 
-export interface CaptureConfig {
-  readonly on: boolean;
+/** What the person keeps out of Metaphor, whether capture is on or off. */
+export interface Exclusions {
   /** Paused until this time, in milliseconds since the epoch. */
   readonly pausedUntil: number | undefined;
   /** Paused for this one session. */
   readonly pausedSession: string | undefined;
-  /** Paths (absolute or starting `~/`) and git remotes never captured. */
+  /** Paths (absolute or starting `~/`) and git remotes never captured or recalled for. */
   readonly deny: readonly string[];
-  /** When not empty, only these paths and remotes are captured. */
+  /** When not empty, only these paths and remotes are captured or recalled for. */
   readonly allow: readonly string[];
 }
 
-export const OFF: CaptureConfig = {
-  on: false,
+export const NO_EXCLUSIONS: Exclusions = {
   pausedUntil: undefined,
   pausedSession: undefined,
   deny: [],
   allow: [],
 };
 
-/** The most entries one list may hold, and the longest entry. Beyond them the file is off. */
+/** The controls file. `exclusions` is undefined when the file can't be read as controls. */
+export type Controls =
+  | { readonly on: true; readonly exclusions: Exclusions }
+  | { readonly on: false; readonly exclusions: Exclusions | undefined };
+
+/** No controls file: off, with nothing excluded. */
+export const ABSENT: Controls = { on: false, exclusions: NO_EXCLUSIONS };
+
+/** A file that can't be read as controls: off, with everything excluded. */
+export const UNREADABLE: Controls = { on: false, exclusions: undefined };
+
+/** The most entries one list may hold, and the longest entry. Beyond them it can't be read. */
 const MAX_LIST = 500;
 const MAX_ENTRY = 1024;
+/** The latest time a pause may end: the latest a Date holds, so it can always be said. */
+const MAX_TIME = 8.64e15;
 const CONFIG_KEYS = new Set(["on", "paused_until", "paused_session", "deny", "allow"]);
 
 function list(value: unknown): string[] | undefined {
@@ -73,41 +90,55 @@ function list(value: unknown): string[] | undefined {
   return entries;
 }
 
-/** The controls `text` holds, or OFF when it is not exactly a controls file. */
-export function configOf(text: string): CaptureConfig {
+/** The controls `text` holds, or UNREADABLE when it is not exactly a controls file. */
+export function controlsOf(text: string): Controls {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return OFF;
+    return UNREADABLE;
   }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return OFF;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return UNREADABLE;
   const read = (name: string): unknown =>
     Object.hasOwn(raw, name) ? Reflect.get(raw, name) : undefined;
-  if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return OFF;
+  if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return UNREADABLE;
   const on = read("on");
   const pausedUntil = read("paused_until");
   const pausedSession = read("paused_session");
   const deny = list(read("deny"));
   const allow = list(read("allow"));
-  if (on !== true) return OFF;
-  if (pausedUntil !== undefined && !(typeof pausedUntil === "number" && pausedUntil >= 0)) {
-    return OFF;
+  if (on !== undefined && typeof on !== "boolean") return UNREADABLE;
+  if (
+    pausedUntil !== undefined &&
+    !(typeof pausedUntil === "number" && pausedUntil >= 0 && pausedUntil <= MAX_TIME)
+  ) {
+    return UNREADABLE;
   }
-  if (pausedSession !== undefined && typeof pausedSession !== "string") return OFF;
-  if (deny === undefined || allow === undefined) return OFF;
-  return { on: true, pausedUntil, pausedSession, deny, allow };
+  if (pausedSession !== undefined && typeof pausedSession !== "string") return UNREADABLE;
+  if (deny === undefined || allow === undefined) return UNREADABLE;
+  return { on: on === true, exclusions: { pausedUntil, pausedSession, deny, allow } };
 }
 
-/** The controls in `dataDir`, or OFF when there are none or they can't be read. */
-export function readConfig(dataDir: string): CaptureConfig {
+/** The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. */
+export function readControls(dataDir: string): Controls {
+  const path = join(dataDir, CONFIG_FILE);
   let text: string;
   try {
-    text = readFileSync(join(dataDir, CONFIG_FILE), "utf8");
-  } catch {
-    return OFF;
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    const missing = error instanceof Error && Reflect.get(error, "code") === "ENOENT";
+    return missing && !isLink(path) ? ABSENT : UNREADABLE;
   }
-  return configOf(text);
+  return controlsOf(text);
+}
+
+/** Whether `path` is a link. One whose target is missing is a file that can't be read. */
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -312,8 +343,9 @@ export function remotesRootOf(cwdPath: string): string | undefined {
 }
 
 /** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
-export function remotesNeeded(config: CaptureConfig): boolean {
-  return [...config.deny, ...config.allow].some((entry) => !isPathEntry(entry));
+export function remotesNeeded(exclusions: Exclusions | undefined): boolean {
+  if (exclusions === undefined) return false;
+  return [...exclusions.deny, ...exclusions.allow].some((entry) => !isPathEntry(entry));
 }
 
 /** Whether a list entry is a path rather than a remote. */
@@ -344,7 +376,7 @@ function optedOut(cwd: string): boolean {
 /** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
 export function denied(
   cwdPath: string,
-  config: CaptureConfig,
+  exclusions: Exclusions,
   homePath: string,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
@@ -356,7 +388,7 @@ export function denied(
   }
   if (optedOut(cwd)) return true;
   let remotes: readonly string[] = [];
-  if (remotesNeeded(config)) {
+  if (remotesNeeded(exclusions)) {
     const root = repoRoot(cwd);
     if (root !== undefined) {
       const found = (host().remotes ?? remotesOf)(root);
@@ -370,9 +402,9 @@ export function denied(
     const pattern = normalizeRemote(entry);
     return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
   };
-  if (config.deny.some(matches)) return true;
-  if (config.allow.length === 0) return false;
-  return !config.allow.some(matches);
+  if (exclusions.deny.some(matches)) return true;
+  if (exclusions.allow.length === 0) return false;
+  return !exclusions.allow.some(matches);
 }
 
 // --- The decision --------------------------------------------------------------------------
@@ -385,26 +417,39 @@ export interface Where {
   readonly subagent: boolean;
 }
 
+/**
+ * Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
+ * both ask this, whether capture is on or off.
+ */
+export function excluded(
+  exclusions: Exclusions | undefined,
+  where: Pick<Where, "session" | "cwd">,
+  home: string,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): "paused" | "denied" | undefined {
+  if (exclusions === undefined) return "denied";
+  if (exclusions.pausedUntil !== undefined && now < exclusions.pausedUntil) return "paused";
+  if (exclusions.pausedSession !== undefined && exclusions.pausedSession === where.session) {
+    return "paused";
+  }
+  // With no directory there is nothing to check against the lists, so it is denied.
+  if (where.cwd === undefined || !isAbsolute(where.cwd)) return "denied";
+  return denied(where.cwd, exclusions, home, platform) ? "denied" : undefined;
+}
+
 /** Whether to capture a turn at `where`, or why it is skipped. */
 export function decide(
   where: Where,
-  config: CaptureConfig,
+  controls: Controls,
   env: Readonly<Record<string, string | undefined>>,
   home: string,
   now: number,
   platform: NodeJS.Platform = process.platform,
 ): { readonly capture: true } | { readonly capture: false; readonly skip: Skip } {
-  if (!config.on) return { capture: false, skip: "off" };
+  if (!controls.on) return { capture: false, skip: "off" };
   if (!host().attended(env)) return { capture: false, skip: "headless" };
   if (where.subagent) return { capture: false, skip: "subagent" };
-  if (config.pausedUntil !== undefined && now < config.pausedUntil) {
-    return { capture: false, skip: "paused" };
-  }
-  if (config.pausedSession !== undefined && config.pausedSession === where.session) {
-    return { capture: false, skip: "paused" };
-  }
-  // A turn with no directory can't be checked against the lists, so it is denied.
-  if (where.cwd === undefined || !isAbsolute(where.cwd)) return { capture: false, skip: "denied" };
-  if (denied(where.cwd, config, home, platform)) return { capture: false, skip: "denied" };
-  return { capture: true };
+  const skip = excluded(controls.exclusions, where, home, now, platform);
+  return skip === undefined ? { capture: true } : { capture: false, skip };
 }

@@ -1,6 +1,7 @@
 // What the plugin does with OpenCode's values (src/core.ts): which sessions a person is at, which
 // reply ends a turn, what capture keeps, what recall adds, and what the session is told.
 
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -288,6 +289,32 @@ describe("recall", () => {
     expect(part).toMatch(/<\/metaphor-recalled-memory>$/);
     expect(sent).toEqual([`${ORIGIN}/mcp`]);
   });
+
+  it.each([true, false])(
+    "honours a deny-list that names a remote, with capture on: %s",
+    async (on) => {
+      await recallOn();
+      writeFileSync(
+        join(dataDir, "capture.json"),
+        JSON.stringify({ on, deny: ["git.example.com/acme/secret"] }),
+      );
+      const [secret, open] = ["secret", "open"].map((name) => {
+        const repo = join(root, "code", name);
+        mkdirSync(repo, { recursive: true });
+        const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args]);
+        git("init", "-q");
+        git("remote", "add", "origin", `git@git.example.com:acme/${name}.git`);
+        return repo;
+      });
+      const plugin = core();
+      useHost({ ...OPENCODE, remotes: (root) => plugin.knownRemotes(root) });
+      const prompt = (directory: string | undefined) =>
+        plugin.onPrompt({ session: session({ directory }), messageID: MESSAGE, text: PROMPT });
+      expect(await prompt(secret)).toBeUndefined();
+      expect(sent).toEqual([]);
+      expect(await prompt(open)).toContain(LINE);
+    },
+  );
 
   it("asks nothing while recall is off, or for a session no person is at", async () => {
     expect(

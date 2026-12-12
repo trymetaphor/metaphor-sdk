@@ -18,7 +18,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { connectCapture, disconnectCapture } from "./account.ts";
-import { dataDirOf } from "./capture.ts";
+import { dataDirOf, setCapture } from "./capture.ts";
 import { type ForgetResult, forgetSession } from "./forget.ts";
 import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
@@ -26,9 +26,9 @@ import { countKeys } from "./ledger.ts";
 import type { listenLoopback, Opener } from "./loopback.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import { type SessionId, sessionIdOf } from "./payload.ts";
-import { CONFIG_FILE, readConfig, signedIn } from "./policy.ts";
+import { CONFIG_FILE, readControls, signedIn } from "./policy.ts";
 import { readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
-import { SPOOL_DIR, spooled, writeAtomic } from "./spool.ts";
+import { SPOOL_DIR, spooled } from "./spool.ts";
 import type { GrantStore } from "./token-store.ts";
 
 /**
@@ -77,14 +77,41 @@ const serverOffText = (): string =>
 
 const turns = (n: number) => `${n} ${n === 1 ? "turn" : "turns"}`;
 
+/** Says the controls file can't be read, where it is and how to reset it; never what it holds. */
+export const unreadableText = (dataDir: string): string =>
+  `Metaphor can't read ${join(dataDir, CONFIG_FILE)}, so capture stays off and recall sends nothing. Fix the file, or delete it to reset: that also removes your pause and lists. Then try again.`;
+
+/**
+ * What the person's controls hold back now, as a command says it, or undefined when nothing
+ * does. With no session, as in a terminal, a session's pause is said of that session.
+ */
+export function heldText(
+  dataDir: string,
+  session: SessionId | undefined,
+  now: number,
+): string | undefined {
+  const { exclusions } = readControls(dataDir);
+  if (exclusions === undefined) return unreadableText(dataDir);
+  const { pausedUntil, pausedSession } = exclusions;
+  if (pausedUntil !== undefined && now < pausedUntil) {
+    return `Paused until ${new Date(pausedUntil).toISOString()}: nothing is captured or recalled until then.`;
+  }
+  if (pausedSession !== undefined && (session === undefined || session === pausedSession)) {
+    return `${session === undefined ? "One session" : "This session"} is paused: nothing from it is captured or recalled.`;
+  }
+  return undefined;
+}
+
 function serverOff(dataDir: string): boolean {
   return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
 
 function status(context: CommandContext, origin: URL): string {
   const { dataDir } = context;
-  const on = readConfig(dataDir).on;
+  const { on } = readControls(dataDir);
   const lines = [`Automatic capture is ${on ? "on" : "off"}.`];
+  const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
+  if (held !== undefined) lines.push(held);
   lines.push(
     signedIn(dataDir)
       ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.`
@@ -111,8 +138,12 @@ function status(context: CommandContext, origin: URL): string {
 }
 
 function notice(context: CommandContext, origin: URL): string {
-  if (readConfig(context.dataDir).on && signedIn(context.dataDir)) {
-    return `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+  const { on, exclusions } = readControls(context.dataDir);
+  if (exclusions === undefined) return unreadableText(context.dataDir);
+  if (on && signedIn(context.dataDir)) {
+    const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+    const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
+    return held === undefined ? already : `${already}\n${held}`;
   }
   return [
     `Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
@@ -128,11 +159,14 @@ function notice(context: CommandContext, origin: URL): string {
   ].join("\n");
 }
 
-/** Turns the controls on, keeping any lists, and clears the server's off. */
-function turnOn(dataDir: string): void {
-  if (!readConfig(dataDir).on)
-    writeAtomic(join(dataDir, CONFIG_FILE), `${JSON.stringify({ on: true })}\n`);
+/**
+ * Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
+ * file can't be read as controls, so it was left as it is.
+ */
+function turnOn(dataDir: string): boolean {
+  if (!readControls(dataDir).on && !setCapture(dataDir, true)) return false;
   rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
+  return true;
 }
 
 const signInFailed = (): Record<string, string> => ({
@@ -149,6 +183,8 @@ const signInFailed = (): Record<string, string> => ({
 async function allow(context: CommandContext, origin: URL): Promise<string> {
   const { dataDir, store } = context;
   const now = context.now ?? Date.now;
+  // Before signing in: a sign-in would be left with capture that can't be turned on.
+  if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
   const wasOff = serverOff(dataDir);
   const kept = await readGrant(store, now());
   if (kept === "unreadable") {
@@ -176,9 +212,12 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
     }
     lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
   }
-  turnOn(dataDir);
+  if (!turnOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+  const held = heldText(dataDir, context.session, now());
   lines.push(
-    `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`,
+    held === undefined
+      ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`
+      : `Automatic capture is on. ${held}`,
   );
   if (wasOff) {
     lines.push(
@@ -200,6 +239,11 @@ async function off(context: CommandContext): Promise<string> {
   const lines = [
     "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out.",
   ];
+  if (readControls(context.dataDir).exclusions === undefined) {
+    lines.push(
+      `${join(context.dataDir, CONFIG_FILE)} can't be read, so it was left as it is. It may still say on; nothing is captured while this machine is signed out. Fix the file, or delete it to reset: that also removes your pause and lists.`,
+    );
+  }
   if (waiting.taken > 0) {
     lines.push(
       `${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`,
