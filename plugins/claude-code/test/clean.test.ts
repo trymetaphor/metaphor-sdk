@@ -311,7 +311,8 @@ describe("time", () => {
 
   // Sixteen times the input: sixteen times the time if linear, 256 if quadratic. Measured 20
   // times alone and 20 beside four more copies of this file and four busy CPUs, the code as it is
-  // gave 12.2 to 17.1 and the quadratic stripper below gave 219 to 247. The bound sits between,
+  // gave 12.2 to 17.1 and the quadratic stripper below gave 219 to 247 (207 to 217 at the size
+  // it now runs at, measured 20 times alone). The bound sits between,
   // four times linear and a quarter of quadratic, and the CPU clock, unlike the wall clock, does
   // not count time spent waiting for a CPU.
   const BOUND = 64;
@@ -337,6 +338,9 @@ describe("time", () => {
       const text = "<system-remind ".repeat(n);
       return () => quadratic(text);
     };
-    expect(growth(run, 2_000)).toBeGreaterThan(BOUND);
+    // At 1,000 its long input costs about 35 ms a call, as a shape's does; at 2,000 it cost 140
+    // ms, and the case timed out on a crowded machine. A smaller input brings quadratic nearer
+    // linear, so it passing here is no weaker a test of the measure.
+    expect(growth(run, 1_000)).toBeGreaterThan(BOUND);
   });
 });
