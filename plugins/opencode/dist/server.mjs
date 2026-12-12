@@ -1,8 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../core/src/refresh.ts a997da7e10a81390084bde790176e43e9e170e83
-//   ../core/src/session-context.ts 94abbf4a938d402ae2420fe7f2bbe40e01c973cd
+//   ../claude-code/src/refresh.ts 6084d87aa54b735e8ba494a24b475a5771d7b38e
+//   ../claude-code/src/session-context.ts 3e570fbaa21bc6e53bb9ca2827952e03e92509ef
+//   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
+//   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
+//   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/core.ts 01d6f8cddf3db41e91dee0b232c6702fea21859e
 //   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
@@ -12,7 +15,7 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-// ../core/src/refresh.ts
+// ../claude-code/src/refresh.ts
 /** Renews the kept recall grant once. A server's answer never makes it throw. */
 async function refreshRecall(options) {
 	const { dataDir, store } = options;
@@ -80,7 +83,7 @@ async function keep(options, kept, next, fetchFn, now) {
 	return "refreshed";
 }
 
-// ../core/src/session-context.ts
+// ../claude-code/src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */
 function captureOn(dataDir) {
 	return readConfig(dataDir).on && signedIn(dataDir);

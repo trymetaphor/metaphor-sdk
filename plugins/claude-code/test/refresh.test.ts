@@ -6,16 +6,11 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  claimSpend,
-  type Grant,
-  GrantStore,
-  takeLock,
-} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimSpend, type Grant, GrantStore, takeLock } from "../src/core.ts";
 import { markRefused, RECALL_LOCK, setRecall } from "../src/recall.ts";
 import { refreshRecall } from "../src/refresh.ts";
-import { j } from "./fixtures.ts";
+import { j } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";

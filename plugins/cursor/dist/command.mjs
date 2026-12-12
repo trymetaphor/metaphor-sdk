@@ -1,8 +1,9 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../core/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../core/src/recall-command.ts 6799f1d1a20e2d038586b113d5884704e99f87fc
+//   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
+//   ../claude-code/src/recall-command.ts 61eb889af072b37e154fb52871a3b11e18864523
+//   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts 485f68afd8f6a59217f9a333bd3420967a91f7da
 
@@ -11,7 +12,7 @@ import { c as recallOn, l as setRecall, n as RECALL_DEADLINE_MS, r as RECALL_LOC
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { homedir } from "node:os";
 
-// ../core/src/args.ts
+// ../claude-code/src/args.ts
 function wordsLast(argv) {
 	const flags = [];
 	const words = [];
@@ -31,7 +32,7 @@ function wordsLast(argv) {
 	];
 }
 
-// ../core/src/recall-command.ts
+// ../claude-code/src/recall-command.ts
 /** The name recall's sign-in registers for the host in use. */
 function recallClientName() {
 	return `Metaphor recall for ${host().product}`;

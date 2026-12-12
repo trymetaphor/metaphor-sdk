@@ -9,6 +9,7 @@
 //   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
 //   ../claude-code/src/command.ts 5492f0812c194a7332fc15dd50a45523cc19a602
 //   ../claude-code/src/core.ts 7455e62c15a2ca61b0384f420312704e586569c8
+//   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -18,13 +19,12 @@
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 5329e143718417850c404ad8da2f80429866f901
 //   ../claude-code/src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
+//   ../claude-code/src/recall.ts ac558f56ef770b880d2a5c44a2e25442e73c915f
 //   ../claude-code/src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
 //   ../claude-code/src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1
 //   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
-//   ../core/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
-//   ../core/src/recall.ts 18d51f55677ba9f6a82afa6876b7e7a841a63d69
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
 
 import { homedir } from "node:os";
@@ -3763,7 +3763,7 @@ function argsOf(argv, env) {
 	};
 }
 
-// ../core/src/data-dir.ts
+// ../claude-code/src/data-dir.ts
 /** `path` when it is absolute under `paths`' rules, else undefined. */
 function absolute(paths, path) {
 	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;
@@ -3787,7 +3787,7 @@ function pluginDataDir(name, env, platform = process.platform, home = homedir())
 	return posix.join(data, "metaphor", name);
 }
 
-// ../core/src/recall.ts
+// ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
 const RECALL_CACHE_DIR = "recall-cache";
 /** The lock the refresher holds, apart from the sender's (the core's takeLock). */

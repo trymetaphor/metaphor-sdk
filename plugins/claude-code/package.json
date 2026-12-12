@@ -11,7 +11,13 @@
   },
   "type": "module",
   "exports": {
-    "./core": "./src/core.ts"
+    "./args": "./src/args.ts",
+    "./core": "./src/core.ts",
+    "./data-dir": "./src/data-dir.ts",
+    "./recall": "./src/recall.ts",
+    "./recall-command": "./src/recall-command.ts",
+    "./refresh": "./src/refresh.ts",
+    "./session-context": "./src/session-context.ts"
   },
   "scripts": {
     "build": "tsdown",

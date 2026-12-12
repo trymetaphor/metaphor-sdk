@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../core/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
+//   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   src/data-dir.ts faee98fbdfecfe220b203b4131f63de76c3afdfc
 //   src/pending.ts cb7938fe0feb989336f32b2a15d00afe2c0199c6
 
@@ -11,7 +11,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, r
 import { isAbsolute, join, posix, win32 } from "node:path";
 import { randomBytes } from "node:crypto";
 
-// ../core/src/data-dir.ts
+// ../claude-code/src/data-dir.ts
 /** `path` when it is absolute under `paths`' rules, else undefined. */
 function absolute(paths, path) {
 	return path !== void 0 && path.length > 0 && paths.isAbsolute(path) ? path : void 0;

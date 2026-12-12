@@ -1,7 +1,7 @@
-// A synthetic host and values for the core's tests. None of it came from a real session: the IDs,
+// A synthetic host and values for recall's tests. None of it came from a real session: the IDs,
 // paths and text are made up.
 
-import type { Host } from "@metaphorlabs/claude-code-plugin/core";
+import type { Host } from "../src/core.ts";
 
 export const SESSION = "6f1c2b9a-3d4e-4f5a-8b7c-9d0e1f2a3b4c";
 

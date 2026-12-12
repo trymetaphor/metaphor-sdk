@@ -4,14 +4,8 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  CLAUDE_CODE,
-  type Grant,
-  GrantStore,
-  REPO_OPT_OUT,
-  useHost,
-} from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLAUDE_CODE, type Grant, GrantStore, REPO_OPT_OUT, useHost } from "../src/core.ts";
 import {
   MAX_INJECTED_CHARS,
   type Prompt,
@@ -24,7 +18,7 @@ import {
   setRecall,
   wasRefused,
 } from "../src/recall.ts";
-import { ATTENDED_ENV, EXAMPLE_HOST, j, SESSION } from "./fixtures.ts";
+import { ATTENDED_ENV, EXAMPLE_HOST, j, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";

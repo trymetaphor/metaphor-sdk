@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../core/src/recall.ts 18d51f55677ba9f6a82afa6876b7e7a841a63d69
+//   ../claude-code/src/recall.ts ac558f56ef770b880d2a5c44a2e25442e73c915f
 
 import { E as readConfig, O as host, T as denied, f as GrantStore, h as PRODUCTION_ORIGIN, j as clean, m as recallSignedIn, w as request } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
@@ -10,7 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// ../core/src/recall.ts
+// ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
 const RECALL_CACHE_DIR = "recall-cache";
 /** The lock the refresher holds, apart from the sender's (the core's takeLock). */
