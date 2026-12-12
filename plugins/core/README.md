@@ -1,6 +1,6 @@
 # Plugin core
 
-The recall code the plugins for Cursor, OpenCode and Codex use. It now lives in the Claude Code plugin (`open/plugins/claude-code/src`), so Claude Code can use it too. Each file here re-exports one module from there, so the other plugins keep their imports:
+This package holds no code of its own. The recall code now lives in the Claude Code plugin, in `open/plugins/claude-code/src`; change it there. Each file here only re-exports one module from that folder, so the plugins for Cursor, OpenCode and Codex keep their imports:
 
 - `recall`: recall before a prompt, under a deadline, with its cache, and the block a host adds to the prompt.
 - `refresh`: renewing recall's sign-in in a detached process, under recall's own lock.

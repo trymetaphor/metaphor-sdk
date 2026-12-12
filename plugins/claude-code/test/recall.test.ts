@@ -15,6 +15,7 @@ import {
   type RecallContext,
   recallFor,
   recallOn,
+  recallWith,
   setRecall,
   wasRefused,
 } from "../src/recall.ts";
@@ -294,14 +295,36 @@ describe("the deadline", () => {
       });
     }) as typeof fetch;
     const started = performance.now();
-    // 1,450 of the 1,500 milliseconds are gone before recall starts.
+    // 1,000 of the 1,500 milliseconds are gone before recall starts. The clock stands still, so
+    // the 500 left are real time for the work before the request, however loaded the machine.
     const added = await recallFor(
       prompt(),
-      context({ fetch: watched, startedAt: started - 1450, clock: () => performance.now() }),
+      context({ fetch: watched, startedAt: 0, clock: () => 1000 }),
     );
     expect(added).toBeUndefined();
     expect(signal?.aborted).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Given the whole deadline, the request would have run 1,500 milliseconds.
+    expect(performance.now() - started).toBeLessThan(1400);
+  });
+
+  it("asks nothing when the deadline passes while the sign-in is read, and hands it on", async () => {
+    const slowStore = {
+      read: () => new Promise((resolve) => setTimeout(() => resolve(grant()), 100)),
+    } as unknown as GrantStore;
+    const handed: string[] = [];
+    const result = await recallWith(
+      prompt(),
+      context({
+        store: slowStore,
+        fetch: server(LINE),
+        startedAt: 0,
+        clock: () => 1450,
+        onLate: (question) => handed.push(question) > 0,
+      }),
+    );
+    expect(result).toEqual({ block: undefined, outcome: "late", lines: 0 });
+    expect(sent).toEqual([]);
+    expect(handed).toEqual([prompt().text]);
   });
 
   it("counts a slow keychain against the deadline too", async () => {

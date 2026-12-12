@@ -2,7 +2,7 @@
   "name": "@metaphorlabs/claude-code-plugin",
   "version": "0.1.0",
   "private": true,
-  "description": "The Metaphor plugin for Claude Code: the MCP connection and automatic capture.",
+  "description": "The Metaphor plugin for Claude Code: the MCP connection, automatic recall and automatic capture.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@metaphorlabs/contract": "workspace:*",
+    "@metaphorlabs/mcp": "workspace:*",
     "@metaphorlabs/secrets": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",

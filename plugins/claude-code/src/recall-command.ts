@@ -18,6 +18,8 @@ import {
   takeLock,
 } from "./core.ts";
 import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
+import { clearRecallContent } from "./recall-cache.ts";
+import { dropLate } from "./recall-late.ts";
 
 /** The name recall's sign-in registers for the host in use. */
 export function recallClientName(): string {
@@ -39,6 +41,8 @@ export interface RecallCommandContext {
   readonly origin?: string;
   readonly open?: SignInOptions["open"];
   readonly listen?: SignInOptions["listen"];
+  /** The prompt's own deadline, when the host carries a late recall to the next prompt. */
+  readonly carriedAfterMs?: number;
 }
 
 const command = (): string => `${host().command} recall`;
@@ -90,13 +94,16 @@ function notice(context: RecallCommandContext): string {
   if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) {
     return `Recall is on already. ${command()} off turns it off.`;
   }
-  const seconds = RECALL_DEADLINE_MS / 1000;
+  const late =
+    context.carriedAfterMs === undefined
+      ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1000} seconds, nothing is added and the prompt goes on.`
+      : `If Metaphor takes longer than ${context.carriedAfterMs / 1000} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
   return [
     `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
     "",
     "What is sent: each prompt you type, as a question to your own memory at " +
       `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
-    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. If Metaphor takes longer than ${seconds} seconds, nothing is added and the prompt goes on.`,
+    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. ${late}`,
     "Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
     "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
     "",
@@ -144,6 +151,9 @@ async function allow(context: RecallCommandContext): Promise<string> {
       await revoke(fetchFn, grant);
       return signInFailed()["keychain-refused"] ?? "";
     }
+    // Lines cached for the last sign-in, or still being asked for under it, never reach this one.
+    clearRecallContent(dataDir);
+    dropLate(dataDir);
     lines.push("Signed in for recall.");
   }
   setRecall(dataDir, true);

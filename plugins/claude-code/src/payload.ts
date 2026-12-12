@@ -147,3 +147,53 @@ export function hookInputOf(raw: unknown): HookInput | undefined {
       return undefined;
   }
 }
+
+/** How a Claude Code session started, as SessionStart's `source` says; "other" for any new one. */
+export type SessionSource = "startup" | "resume" | "clear" | "compact" | "fork" | "other";
+
+const SESSION_SOURCES = ["startup", "resume", "clear", "compact", "fork"] as const;
+
+function isSessionSource(value: unknown): value is SessionSource {
+  return SESSION_SOURCES.some((source) => source === value);
+}
+
+/**
+ * The Metaphor forget tool, as Claude Code names an MCP tool: `mcp__<server>__forget`, where a
+ * plugin's server is `plugin_<plugin>_<server>`. The plugin's server is `metaphor`, and a person
+ * may connect it under a name of their own that still says metaphor.
+ */
+export const FORGET_TOOL = /^mcp__[A-Za-z0-9_-]*metaphor[A-Za-z0-9_-]*__forget$/;
+
+/** The hooks recall runs on that capture does not. */
+export type RecallHookInput =
+  | {
+      readonly kind: "session-start";
+      readonly session: SessionId;
+      readonly cwd: string | undefined;
+      readonly source: SessionSource;
+    }
+  | { readonly kind: "forget-tool"; readonly session: SessionId };
+
+/** The recall hook input `raw` holds, or undefined when it is not one. */
+export function recallHookInputOf(raw: unknown): RecallHookInput | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const session = field(raw, "session_id");
+  if (!isSessionId(session)) return undefined;
+  switch (field(raw, "hook_event_name")) {
+    case "SessionStart": {
+      const value = field(raw, "source");
+      const source = isSessionSource(value) ? value : "other";
+      const cwdValue = field(raw, "cwd");
+      const cwd = typeof cwdValue === "string" && cwdValue.length > 0 ? cwdValue : undefined;
+      return { kind: "session-start", session, cwd, source };
+    }
+    case "PostToolUse": {
+      const tool = field(raw, "tool_name");
+      return typeof tool === "string" && FORGET_TOOL.test(tool)
+        ? { kind: "forget-tool", session }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+}

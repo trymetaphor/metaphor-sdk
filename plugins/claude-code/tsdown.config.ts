@@ -30,7 +30,13 @@ function header(moduleIds: readonly string[]): string {
 }
 
 export default defineConfig({
-  entry: ["src/hook.ts", "src/send-main.ts", "src/command-main.ts"],
+  entry: [
+    "src/hook.ts",
+    "src/send-main.ts",
+    "src/command-main.ts",
+    "src/refresh-main.ts",
+    "src/background-main.ts",
+  ],
   format: "esm",
   platform: "node",
   outDir: "dist",

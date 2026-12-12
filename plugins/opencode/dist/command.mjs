@@ -2,12 +2,12 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts 61eb889af072b37e154fb52871a3b11e18864523
+//   ../claude-code/src/recall-command.ts 8441075dee17b4aad53c74b31d834061d76a8b22
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts cf4881e020eec945270ee2763f4a7649ccbb23fc
 
-import { A as signIn, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, M as CaptureError, R as host, S as GrantStore, T as PRODUCTION_ORIGIN, a as RECALL_DEADLINE_MS, d as setRecall, g as usageOf, h as runCommand, k as revoke, m as argsOf, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, u as recallOn, w as recallSignedIn, x as takeLock, z as useHost } from "./host.mjs";
+import { B as host, C as takeLock, D as PRODUCTION_ORIGIN, E as recallSignedIn, M as signIn, O as RECALL_REQUESTED_SCOPE, P as CaptureError, T as GrantUnreadableError, V as useHost, _ as runCommand, c as RECALL_LOCK, f as recallOn, g as argsOf, h as pluginDataDir, i as clearRecallContent, j as revoke, n as OPENCODE, p as setRecall, r as dropLate, s as RECALL_DEADLINE_MS, v as usageOf, w as GrantStore } from "./host.mjs";
 import { homedir } from "node:os";
 
 // ../claude-code/src/args.ts
@@ -75,12 +75,12 @@ function status(context) {
 }
 function notice(context) {
 	if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) return `Recall is on already. ${command()} off turns it off.`;
-	const seconds = RECALL_DEADLINE_MS / 1e3;
+	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1e3} seconds, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${context.carriedAfterMs / 1e3} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
 	return [
 		`Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",
 		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
-		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. If Metaphor takes longer than ${seconds} seconds, nothing is added and the prompt goes on.`,
+		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. ${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
 		"Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
 		"",
@@ -125,6 +125,8 @@ async function allow(context) {
 			await revoke(fetchFn, grant);
 			return signInFailed()["keychain-refused"] ?? "";
 		}
+		clearRecallContent(dataDir);
+		dropLate(dataDir);
 		lines.push("Signed in for recall.");
 	}
 	setRecall(dataDir, true);

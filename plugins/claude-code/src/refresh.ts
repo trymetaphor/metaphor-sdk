@@ -25,6 +25,8 @@ import {
   takeLock,
 } from "./core.ts";
 import { clearRefused, RECALL_LOCK, REFRESH_MARGIN_MS, recallOn, wasRefused } from "./recall.ts";
+import { clearRecallContent } from "./recall-cache.ts";
+import { dropLate } from "./recall-late.ts";
 
 export type RefreshOutcome =
   | "busy"
@@ -82,6 +84,9 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
       case "signed-out":
         clearRefused(dataDir);
         await store.remove();
+        // The lines fetched under the ended sign-in go with it, and the recalls still asking.
+        clearRecallContent(dataDir);
+        dropLate(dataDir);
         return "signed-out";
       case "retry":
         return "retry";
@@ -123,6 +128,8 @@ async function keep(
     // and the person signs in again with `recall allow`.
     await revoke(fetchFn, next);
     await store.remove();
+    clearRecallContent(dataDir);
+    dropLate(dataDir);
     return "signed-out";
   }
   if (!recallOn(dataDir)) {

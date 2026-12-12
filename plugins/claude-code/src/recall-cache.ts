@@ -1,0 +1,403 @@
+// What recall keeps between hooks that holds memory content: lines a late recall brought back
+// for the session's next prompt ("carry"), and the brief a session starts with. Both sit in the
+// conversation cache's folder, so turning recall off removes them with it.
+//
+//   recall-cache/grant-id                    which sign-in the files below were fetched with
+//   recall-cache/carry/<session>.json        {gid, at, lines}: read once, then deleted
+//   recall-cache/brief/<gid>/<project>.json  {at, lines}
+//   recall-cache/late/<session>              the token of the session's one late recall
+//   recall-cache/late/<session>.turn         the prompt hook's word on the session's last prompt
+//   recall-cache/forgot-at                   when the person last forgot something here
+//
+// A file is read only when it is a plain file of this user's, readable by them alone, small,
+// in date and of the right shape. Anything else is deleted and read as nothing, so a bad cache
+// can only cost a prompt its recalled lines. On Windows there is no POSIX owner or mode to read:
+// the data folder sits in the person's profile, which its ACL keeps to them, so only the link,
+// size, date and shape checks apply there.
+
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
+import { type Grant, remotesRootOf, type SessionId } from "./core.ts";
+import { RECALL_CACHE_DIR, writeWhole } from "./recall.ts";
+
+export const GRANT_ID_FILE = "grant-id";
+export const CARRY_DIR = "carry";
+export const BRIEF_DIR = "brief";
+export const LATE_DIR = "late";
+export const FORGOT_FILE = "forgot-at";
+
+/** How long a late recall's lines wait for the next prompt. Older ones no longer bear on it. */
+export const CARRY_TTL_MS = 10 * 60 * 1000;
+/** How long a brief is shown without a newer one. The refresher replaces it each session. */
+export const BRIEF_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** The largest cache file read. A recall block is at most 1,600 characters. */
+export const MAX_CACHE_FILE_BYTES = 16 * 1024;
+/** The most lines a cache file may hold, and the longest line. */
+export const MAX_CACHED_LINES = 40;
+export const MAX_LINE_CHARS = 2000;
+
+const ID = /^[0-9a-f]{32}$/;
+const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** Whether this platform has POSIX owners and modes to check. */
+const posix = (platform: NodeJS.Platform): boolean => platform !== "win32";
+
+const digest = (text: string): string =>
+  createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
+
+/**
+ * The ID of the sign-in `grant` is: the same through every refresh of it, new with each sign-in.
+ * It names no person; the server's account and space stand behind the sign-in.
+ */
+export function grantIdOf(grant: Pick<Grant, "origin" | "clientId" | "grantedAt">): string {
+  return digest(`${grant.origin}\n${grant.clientId}\n${grant.grantedAt}`);
+}
+
+/** The ID of the project `cwd` is in: its repository's root, or the folder itself. */
+export function projectIdOf(cwd: string): string {
+  let path = cwd;
+  try {
+    path = remotesRootOf(cwd) ?? realpathSync(cwd);
+  } catch {
+    // A folder that can't be resolved is its own project.
+  }
+  return digest(path);
+}
+
+// --- Reading and writing safely ------------------------------------------------------------
+
+/** Removes `path` whatever it is, link or folder, and never throws. */
+function discard(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // Left for the next clear: reading it again fails the same checks.
+  }
+}
+
+/** Whether `path` is a real folder of this user's, open to them alone. Removes anything else. */
+function safeDir(path: string, platform: NodeJS.Platform): boolean {
+  let stat: ReturnType<typeof lstatSync>;
+  try {
+    stat = lstatSync(path);
+  } catch {
+    return false;
+  }
+  const ok =
+    stat.isDirectory() &&
+    (!posix(platform) ||
+      ((process.getuid === undefined || stat.uid === process.getuid()) &&
+        (stat.mode & 0o077) === 0));
+  if (!ok) discard(path);
+  return ok;
+}
+
+/** Makes the folders from the cache's down to `parts`, each checked, or returns undefined. */
+function dirOf(
+  dataDir: string,
+  parts: readonly string[],
+  platform: NodeJS.Platform,
+): string | undefined {
+  let path = join(dataDir, RECALL_CACHE_DIR);
+  for (const part of ["", ...parts]) {
+    if (part !== "") path = join(path, part);
+    try {
+      mkdirSync(path, { mode: 0o700 });
+    } catch (error) {
+      const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
+      if (code === "ENOENT") mkdirSync(path, { recursive: true, mode: 0o700 });
+      else if (code !== "EEXIST") return undefined;
+    }
+    if (!safeDir(path, platform)) return undefined;
+  }
+  return path;
+}
+
+/** The text of the file at `path` when it passes every check; otherwise it is removed. */
+function readSafe(path: string, platform: NodeJS.Platform): string | undefined {
+  let fd: number;
+  try {
+    // O_NOFOLLOW refuses a link, which could point the read at a file the person didn't choose.
+    // Windows has no such flag; the lstat below refuses links there.
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
+    if (code !== "ENOENT") discard(path);
+    return undefined;
+  }
+  let text: string | undefined;
+  try {
+    const stat = fstatSync(fd);
+    const ok =
+      stat.isFile() &&
+      !lstatSync(path).isSymbolicLink() &&
+      stat.size <= MAX_CACHE_FILE_BYTES &&
+      (!posix(platform) ||
+        ((process.getuid === undefined || stat.uid === process.getuid()) &&
+          (stat.mode & 0o077) === 0));
+    if (ok) text = readFileSync(fd, "utf8");
+  } catch {
+    text = undefined;
+  } finally {
+    closeSync(fd);
+  }
+  if (text === undefined) discard(path);
+  return text;
+}
+
+/** Writes `value` to `name` in `dir` whole, owner-only. False when it could not be written. */
+function writeSafe(dir: string, name: string, value: unknown): boolean {
+  const text = JSON.stringify(value);
+  if (Buffer.byteLength(text, "utf8") > MAX_CACHE_FILE_BYTES) return false;
+  try {
+    writeWhole(join(dir, name), text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The memory lines in `raw`, or undefined when it is not a list of them within the limits. */
+function linesIn(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length > MAX_CACHED_LINES) return undefined;
+  const lines: string[] = [];
+  for (const each of raw) {
+    if (typeof each !== "string" || !each.startsWith("- ") || each.length > MAX_LINE_CHARS) {
+      return undefined;
+    }
+    lines.push(each);
+  }
+  return lines;
+}
+
+/** Parses `text` as an object, or undefined. */
+function objectOf(text: string | undefined): object | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const raw: unknown = JSON.parse(text);
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `at` is a time in the last `ttl` milliseconds before `now`. */
+function inDate(at: unknown, now: number, ttl: number): boolean {
+  return typeof at === "number" && Number.isFinite(at) && at <= now && now - at < ttl;
+}
+
+// --- The sign-in the files belong to -------------------------------------------------------
+
+/** The sign-in the cached lines were fetched with, or undefined when none is noted. */
+export function currentGrantId(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  const path = join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE);
+  const text = readSafe(path, platform)?.trim();
+  if (text === undefined) return undefined;
+  if (ID.test(text)) return text;
+  discard(path);
+  return undefined;
+}
+
+/**
+ * Notes `gid` as the sign-in the cache serves. A different one first removes every line kept
+ * for the last, so one sign-in never sees what another fetched.
+ */
+export function useGrantId(
+  dataDir: string,
+  gid: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (!ID.test(gid)) return false;
+  if (currentGrantId(dataDir, platform) === gid) return true;
+  clearRecallContent(dataDir);
+  const dir = dirOf(dataDir, [], platform);
+  return dir !== undefined && writeCacheText(dir, GRANT_ID_FILE, gid);
+}
+
+/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+export function clearRecallContent(dataDir: string): void {
+  const root = join(dataDir, RECALL_CACHE_DIR);
+  discard(join(root, CARRY_DIR));
+  discard(join(root, BRIEF_DIR));
+  discard(join(root, GRANT_ID_FILE));
+}
+
+// --- Forgetting -----------------------------------------------------------------------------
+
+/**
+ * Notes that the person forgot something at `now`. A late recall or brief fetch that started
+ * before then may hold what was forgotten, so it keeps nothing (forgotSince).
+ */
+export function noteForget(
+  dataDir: string,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  const dir = dirOf(dataDir, [], platform);
+  if (dir !== undefined) writeCacheText(dir, FORGOT_FILE, String(now));
+}
+
+/**
+ * Whether the person forgot something at or after `since`. An unreadable note counts as a
+ * forget, so a bad file can only cost lines, never keep a forgotten one.
+ */
+export function forgotSince(
+  dataDir: string,
+  since: number,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const path = join(dataDir, RECALL_CACHE_DIR, FORGOT_FILE);
+  let exists = true;
+  try {
+    lstatSync(path);
+  } catch {
+    exists = false;
+  }
+  if (!exists) return false;
+  const text = readSafe(path, platform);
+  if (text === undefined) return true;
+  const at = Number(text);
+  return !Number.isFinite(at) || at >= since;
+}
+
+// --- Lines carried to the next prompt ------------------------------------------------------
+
+/** Keeps `lines`, a late recall's answer, for `session`'s next prompt. */
+export function putCarry(
+  dataDir: string,
+  session: SessionId,
+  gid: string,
+  lines: readonly string[],
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (!SESSION.test(session) || !ID.test(gid)) return false;
+  const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
+  if (kept === undefined || kept.length === 0) return false;
+  const dir = dirOf(dataDir, [CARRY_DIR], platform);
+  return dir !== undefined && writeSafe(dir, `${session}.json`, { gid, at: now, lines: kept });
+}
+
+/**
+ * The lines a late recall kept for `session`, once: the file is deleted as it is read. Lines from
+ * another sign-in, or older than CARRY_TTL_MS, are read as none.
+ */
+export function takeCarry(
+  dataDir: string,
+  session: SessionId,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  if (!SESSION.test(session)) return [];
+  const path = join(dataDir, RECALL_CACHE_DIR, CARRY_DIR, `${session}.json`);
+  const raw = objectOf(readSafe(path, platform));
+  discard(path);
+  if (raw === undefined) return [];
+  const gid: unknown = Reflect.get(raw, "gid");
+  if (typeof gid !== "string" || gid !== currentGrantId(dataDir, platform)) return [];
+  if (!inDate(Reflect.get(raw, "at"), now, CARRY_TTL_MS)) return [];
+  return linesIn(Reflect.get(raw, "lines")) ?? [];
+}
+
+/** Removes `session`'s carried lines, as its end does. */
+export function dropCarry(dataDir: string, session: SessionId): void {
+  if (!SESSION.test(session)) return;
+  discard(join(dataDir, RECALL_CACHE_DIR, CARRY_DIR, `${session}.json`));
+}
+
+// --- The brief a session starts with -------------------------------------------------------
+
+/** Keeps `lines` as the brief for `project` under the sign-in `gid`. */
+export function putBrief(
+  dataDir: string,
+  gid: string,
+  project: string,
+  lines: readonly string[],
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (!ID.test(gid) || !ID.test(project)) return false;
+  if (!useGrantId(dataDir, gid, platform)) return false;
+  const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
+  if (kept === undefined) return false;
+  const dir = dirOf(dataDir, [BRIEF_DIR, gid], platform);
+  if (dir === undefined) return false;
+  // An empty brief is kept too: it says the server has none, so the session starts with none.
+  return writeSafe(dir, `${project}.json`, { at: now, lines: kept });
+}
+
+/** A brief as kept: its lines and when they were fetched. */
+export interface Brief {
+  readonly lines: string[];
+  readonly at: number;
+}
+
+/** The brief for `project` under the noted sign-in, or undefined when it is missing, old or bad. */
+export function readBrief(
+  dataDir: string,
+  project: string,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): Brief | undefined {
+  if (!ID.test(project)) return undefined;
+  const gid = currentGrantId(dataDir, platform);
+  if (gid === undefined) return undefined;
+  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, gid, `${project}.json`);
+  const raw = objectOf(readSafe(path, platform));
+  if (raw === undefined) {
+    discard(path);
+    return undefined;
+  }
+  const lines = linesIn(Reflect.get(raw, "lines"));
+  const at: unknown = Reflect.get(raw, "at");
+  if (lines === undefined || typeof at !== "number" || !inDate(at, now, BRIEF_TTL_MS)) {
+    discard(path);
+    return undefined;
+  }
+  return { lines, at };
+}
+
+/** The late recall folder for a session's token, made and checked, or undefined. */
+export function lateDir(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return dirOf(dataDir, [LATE_DIR], platform);
+}
+
+/** Reads a small cache file safely: what late recall's token check uses. */
+export function readCacheText(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return readSafe(path, platform);
+}
+
+/** Writes a small cache file whole, owner-only. `durable` as writeWhole's. */
+export function writeCacheText(dir: string, name: string, text: string, durable = true): boolean {
+  try {
+    writeWhole(join(dir, name), text, durable);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes a cache file or folder, never throwing. */
+export function removeCached(path: string): void {
+  discard(path);
+}

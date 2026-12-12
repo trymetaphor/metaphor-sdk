@@ -59,27 +59,41 @@ Installing the plugin captures nothing. Only you can turn it on, with `/metaphor
 
 Capture signs in on its own, with a grant that allows capture and nothing else. Turning it off revokes that grant and leaves the MCP tools signed in.
 
+## Recall before each prompt
+
+Recall adds what your memory holds to the session without being asked: a short brief when a session starts, and lines that match each prompt you type. Claude reads them as hidden context, so you see nothing and Claude doesn't need to call `recall` for them. The plugin's `metaphor-memory` skill tells Claude what those lines are.
+
+Installing the plugin recalls nothing. Turn it on with `/metaphor:capture recall allow`, which signs in with access to your memory and nothing else. `recall status`, `recall on` and `recall off` work as capture's do. `recall off` signs recall out and deletes what recall keeps on your machine.
+
+- **It never holds up a prompt.** The hook waits at most 240 ms for Metaphor and answers within 300 ms of starting, Node's start included. If Metaphor is slower, offline or still starting, the prompt goes on without it. A second hook, which Claude Code doesn't wait for, asks again, and what it finds is added to your next prompt.
+- **It adds little.** At most about 400 tokens a prompt, each line once a session. Greetings and other small talk are not sent.
+- **It skips what capture skips:** subagents, sessions with no one at the keyboard, and folders that hold a `.metaphor/no-capture` file.
+
 ## What it runs, sends and keeps
 
-- **Hosts.** The plugin reaches one host, `mcp.metaphorlabs.io`. Claude Code calls the MCP server at `/mcp`. Capture signs in at `/auth`, sends turns to `/capture` and forgets them at `/capture/forget`. Sign-in opens Metaphor's page in your browser, and a one-off server on `127.0.0.1` takes the answer.
-- **Programs.** Each hook runs `node "${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs"`, and `/metaphor:capture` runs `dist/command-main.mjs`. With capture off, each hook reads one settings file and exits. With it on, the `Stop` and `SessionEnd` hooks start `dist/sender.mjs` in the background to send what waits.
+- **Hosts.** The plugin reaches one host, `mcp.metaphorlabs.io`. Claude Code calls the MCP server at `/mcp`. Capture signs in at `/auth`, sends turns to `/capture` and forgets them at `/capture/forget`. Recall signs in at `/auth`, asks at `/mcp` and fetches the session brief at `/recall/brief`. Sign-in opens Metaphor's page in your browser, and a one-off server on `127.0.0.1` takes the answer.
+- **Programs.** Each hook runs `node "${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs"`, and `/metaphor:capture` runs `dist/command-main.mjs`. `SessionStart` and `UserPromptSubmit` also run `dist/background-main.mjs`, which Claude Code doesn't wait for. With capture and recall off, each hook reads its settings and exits. With capture on, the `Stop` and `SessionEnd` hooks start `dist/sender.mjs` in the background to send what waits. With recall on, the background hook fetches the brief and asks again for a prompt the first hook answered too late.
 - **What capture sends.** For each turn: the message you typed or Claude's last reply, with secrets masked, and a key made from the session and prompt IDs so a resend is saved once. Each request also carries `claude-code`, the plugin's version, and counts of turns it skipped, by reason. No file paths, git remotes, tool calls or tool output are sent.
-- **What stays on your machine.** In Claude Code's data folder for the plugin: the on or off setting, turns waiting to be sent, and the sign-in grant, kept in the system keychain where there is one. `off` deletes the waiting turns and the grant.
+- **What recall sends.** Each prompt you type, with secrets masked, as a question to your own memory, and a random key per prompt in an `idempotency-key` header. The brief request sends no project, folder or path.
+- **What stays on your machine.** In Claude Code's data folder for the plugin: the on or off settings, turns waiting to be sent, and the sign-in grants, kept in the system keychain where there is one. With recall on, the folder also holds the last brief for each project (up to 7 days), lines found too late for their prompt (up to 10 minutes), and what each session has asked and been given, so no line is added twice (up to 24 hours, or until the session ends). Only your user can read these files. `off` deletes the waiting turns and capture's grant; `recall off`, signing out, signing in again and forgetting delete what recall keeps.
 - **What Metaphor keeps.** What you or Claude remember, and turns capture saves, until you forget them or your business's retention period ends. The [privacy policy](https://metaphorlabs.io/privacy) has the rest.
 
 ## How it uses Claude Code
 
-| Claude Code feature        | How the plugin uses it                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Remote MCP server (HTTP)   | `remember`, `recall` and `forget`, each with a title and marked read-only or destructive.                                    |
-| MCP OAuth                  | Claude Code signs you in on first use. The plugin holds no key.                                                              |
-| MCP server instructions    | The rules for when to remember and recall come from the server, once per session (about 345 tokens), not from a plugin file. |
-| `UserPromptSubmit` hook    | Keeps the prompt for capture. It prints nothing, so it adds no tokens to the prompt. Timeout 5 s.                            |
-| `Stop` hook, `async`       | Keeps Claude's last reply and starts the sender in the background, so a slow network never holds the session. Timeout 30 s.  |
-| `SubagentStop` hook, async | Counts a subagent's turn as skipped. Subagents are never captured.                                                           |
-| `SessionEnd` hook          | Starts sending what waits as the session closes, within 2 s.                                                                 |
-| Skill with `!` command     | `/metaphor:capture` runs the command locally and shows its answer. The model can't run it (`disable-model-invocation`).      |
-| `${CLAUDE_PLUGIN_DATA}`    | Holds the capture setting and the turns waiting, outside the plugin folder, so they survive an update.                       |
+| Claude Code feature        | How the plugin uses it                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Remote MCP server (HTTP)   | `remember`, `recall` and `forget`, each with a title and marked read-only or destructive.                                     |
+| MCP OAuth                  | Claude Code signs you in on first use. The plugin holds no key.                                                               |
+| MCP server instructions    | The rules for when to remember and recall come from the server, once per session (about 345 tokens), not from a plugin file.  |
+| `SessionStart` hook        | With recall on, adds the cached brief as hidden context, from local files only. Timeout 2 s.                                  |
+| `UserPromptSubmit` hook    | Keeps the prompt for capture, and with recall on adds matching lines as hidden context within 300 ms. Timeout 5 s.            |
+| Hooks with `async: true`   | Beside `SessionStart` and `UserPromptSubmit`, fetch the brief and finish a late recall without holding the session.           |
+| Skill for the model        | `metaphor-memory` tells Claude what recalled lines are and how to use the tools. You can't call it (`user-invocable: false`). |
+| `Stop` hook, `async`       | Keeps Claude's last reply and starts the sender in the background, so a slow network never holds the session. Timeout 30 s.   |
+| `SubagentStop` hook, async | Counts a subagent's turn as skipped. Subagents are never captured.                                                            |
+| `SessionEnd` hook          | Starts sending what waits as the session closes, within 2 s.                                                                  |
+| Skill with `!` command     | `/metaphor:capture` runs the command locally and shows its answer. The model can't run it (`disable-model-invocation`).       |
+| `${CLAUDE_PLUGIN_DATA}`    | Holds the capture setting and the turns waiting, outside the plugin folder, so they survive an update.                        |
 
 What each prompt costs, measured on an Apple M4 Pro with Node 26, 30 runs each, Node's own start included (about 20 ms):
 
@@ -88,7 +102,11 @@ What each prompt costs, measured on an Apple M4 Pro with Node 26, 30 runs each, 
 | Capture off             | 28.2 ms | 29.1 ms | 0            |
 | Capture on              | 31.5 ms | 32.7 ms | 0            |
 
-**Not used, and why.** There is no `SessionStart` hook: the MCP server's instructions already give the rules, and adding them again would cost about 345 tokens twice. Recall before each prompt waits on a recall core the Cursor and OpenCode plugins will share; until then, Claude calls `recall` itself when it needs to.
+With recall on and Metaphor slower than the deadline, every prompt waits the full 240 ms. On the same machine against a local fake server answering in 650 ms, 384 prompts took 244 ms median and 245 ms p95, and none passed 300 ms. Under 14 busy CPU loops, 144 prompts took 246 ms median, 249 ms p95 and 292 ms at most. `node tooling/plugins/hook-bench.ts --fake` runs the bench; it needs no account.
+
+**Async hooks on older Claude Code.** Claude Code has run hooks marked `async: true` in the background since at least 2.1.23. A version that doesn't know `async` would wait on the background hook instead, so those entries carry `"timeout": 1`: the most an old version can wait is 1 s, and the hook needs no more on a new one, where the timeout isn't enforced. The plugin doesn't declare a minimum Claude Code version, because versions 2.0.15 to 2.1.75 refuse a manifest with that key.
+
+**Not used, and why.** The hooks never print the rules for Metaphor's tools: the MCP server's instructions already give them, and adding them again would cost about 345 tokens twice.
 
 Read on 2026-12-08: [plugins reference](https://code.claude.com/docs/en/plugins-reference), [hooks](https://code.claude.com/docs/en/hooks), [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces), [discover plugins](https://code.claude.com/docs/en/discover-plugins), [submit a plugin](https://claude.com/docs/plugins/submit), [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist), [Software Directory Policy](https://support.claude.com/en/articles/13145358) and [Software Directory Terms](https://support.claude.com/en/articles/13145338).
 

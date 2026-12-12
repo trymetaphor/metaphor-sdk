@@ -393,6 +393,9 @@ importers:
       '@metaphorlabs/contract':
         specifier: workspace:*
         version: link:../../contract
+      '@metaphorlabs/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@metaphorlabs/secrets':
         specifier: workspace:*
         version: link:../../secrets

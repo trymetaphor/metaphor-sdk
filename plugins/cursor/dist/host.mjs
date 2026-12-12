@@ -16,7 +16,7 @@
 //   ../claude-code/src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
-//   ../claude-code/src/payload.ts 5329e143718417850c404ad8da2f80429866f901
+//   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   ../claude-code/src/policy.ts 7eeb3798191fcbb35f4d6327de9fea6f6f2e7a0a
 //   ../claude-code/src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
 //   ../claude-code/src/sender.ts 672fa85d4001c6035f53c307a8e09a99e6dba1e1

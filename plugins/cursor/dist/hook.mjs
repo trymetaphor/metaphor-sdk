@@ -9,7 +9,7 @@
 //   src/run.ts 0a816e784f235f7e8bf3fe9a95bcbcf8c1fbec80
 
 import { A as count, D as signedIn, E as readConfig, S as handle, c as sessionIdOf, k as useHost, m as recallSignedIn, n as CURSOR, o as MAX_HOOK_TEXT, s as promptIdOf, t as ATTENDED_ENV } from "./host.mjs";
-import { c as recallOn, o as dropCache, s as recallFor, t as RECALLED_TAG } from "./recall.mjs";
+import { c as recallFor, l as recallOn, s as dropCache, t as RECALLED_TAG } from "./recall.mjs";
 import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";

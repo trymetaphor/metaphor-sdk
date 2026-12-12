@@ -3,17 +3,23 @@
 // new grant nobody wants any more, because recall was turned off or signed in afresh meanwhile,
 // is ended on the server rather than kept or left live.
 
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SessionId } from "../src/core.ts";
 import { claimSpend, type Grant, GrantStore, takeLock } from "../src/core.ts";
-import { markRefused, RECALL_LOCK, setRecall } from "../src/recall.ts";
+import type { PromptId } from "../src/payload.ts";
+import { markRefused, RECALL_CACHE_DIR, RECALL_LOCK, setRecall } from "../src/recall.ts";
+import { BRIEF_DIR, grantIdOf, LATE_DIR, putBrief } from "../src/recall-cache.ts";
+import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { refreshRecall } from "../src/refresh.ts";
-import { j } from "./recall-fixtures.ts";
+import { j, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";
+const GID = grantIdOf({ origin: ORIGIN, clientId: "client-1", grantedAt: 1 });
+const PROJECT = "0".repeat(32);
 
 let dataDir: string;
 let store: GrantStore;
@@ -72,6 +78,18 @@ function tokens(scope: string, status = 200, meanwhile?: () => Promise<void>): t
   }) as typeof fetch;
 }
 
+/** A late recall under way for a session: its claim and its turn's verdict. */
+function lateUnderWay(): void {
+  const token = claimLate(dataDir, SESSION as SessionId);
+  noteTurn(dataDir, SESSION as SessionId, "10000000-0000-4000-8000-000000000001" as PromptId, {
+    token,
+    refresh: false,
+  });
+  expect(existsSync(join(dataDir, RECALL_CACHE_DIR, LATE_DIR, SESSION))).toBe(true);
+}
+
+const lateGone = (): boolean => !existsSync(join(dataDir, RECALL_CACHE_DIR, LATE_DIR));
+
 const run = (fetchFn: typeof fetch, now = NOW) =>
   refreshRecall({ dataDir, store, fetch: fetchFn, now: () => now });
 
@@ -84,8 +102,13 @@ describe("the refresher", () => {
   });
 
   it("signs recall out where the grant lost its memory scope, or was refused", async () => {
+    putBrief(dataDir, GID, PROJECT, ["- Ana prefers short answers"], NOW);
+    lateUnderWay();
     expect(await run(tokens("capture offline_access"))).toBe("signed-out");
     expect(await store.read(NOW)).toBeUndefined();
+    // The lines fetched under the ended sign-in go with it, and the late recalls still asking.
+    expect(existsSync(join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR))).toBe(false);
+    expect(lateGone()).toBe(true);
     // A sign-in again brings a token of its own; the spent one stays claimed.
     await store.write(grant({ refreshToken: j("mtph", "_rt_", "again") }));
     expect(await run(tokens("", 400))).toBe("signed-out");
@@ -196,6 +219,8 @@ describe("the refresher", () => {
         throw new Error("not kept");
       },
     } as unknown as GrantStore;
+    putBrief(dataDir, GID, PROJECT, ["- Ana prefers short answers"], NOW);
+    lateUnderWay();
     const outcome = await refreshRecall({
       dataDir,
       store: refusing,
@@ -203,6 +228,8 @@ describe("the refresher", () => {
       now: () => NOW,
     });
     expect(outcome).toBe("signed-out");
+    expect(existsSync(join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR))).toBe(false);
+    expect(lateGone()).toBe(true);
     expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
     expect(await store.read(NOW)).toBeUndefined();
   });

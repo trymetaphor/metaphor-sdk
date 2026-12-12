@@ -1,7 +1,7 @@
 // A synthetic host and values for recall's tests. None of it came from a real session: the IDs,
 // paths and text are made up.
 
-import type { Host } from "../src/core.ts";
+import type { Grant, Host } from "../src/core.ts";
 
 export const SESSION = "6f1c2b9a-3d4e-4f5a-8b7c-9d0e1f2a3b4c";
 
@@ -22,3 +22,58 @@ export const EXAMPLE_HOST: Host = {
 
 /** Glues parts together at run time, so no whole token-like string sits in the source. */
 export const j = (...parts: string[]): string => parts.join("");
+
+export const NOW = 1_800_000_000_000;
+export const ORIGIN = "https://mcp.example";
+const HOUR = 60 * 60 * 1000;
+
+/** A recall sign-in to `ORIGIN`, good for an hour after NOW. */
+export function exampleGrant(part: Partial<Grant> = {}): Grant {
+  return {
+    origin: ORIGIN,
+    clientId: "client-1",
+    tokenEndpoint: `${ORIGIN}/auth/oauth2/token`,
+    revocationEndpoint: `${ORIGIN}/auth/oauth2/revoke`,
+    refreshToken: j("mtph", "_rt_", "recall"),
+    accessToken: j("mtph", "_at_", "recall"),
+    accessExpiresAt: NOW + HOUR,
+    grantedAt: NOW - 1000,
+    ...part,
+  };
+}
+
+/** One request a fake server saw. */
+export interface Sent {
+  readonly url: string;
+  readonly body: string;
+}
+
+/** The answer the MCP server's recall tool gives with `text`. */
+export const recallAnswer = (text: string): Response =>
+  Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } });
+
+/**
+ * A fetch that hands each request to `answer` and notes it in `sent`. An answer of "hang" waits
+ * until the request is aborted, as a starting space or a dead network does.
+ */
+export function fakeFetch(
+  sent: Sent[],
+  answer: (url: string, body: string) => Response | "hang" | "throw",
+): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const body = typeof init?.body === "string" ? init.body : "";
+    sent.push({ url, body });
+    const got = answer(url, body);
+    if (got === "throw") throw new TypeError("fetch failed");
+    if (got === "hang") {
+      return await new Promise<Response>((_, reject) => {
+        const signal = init?.signal;
+        const stop = () => reject(signal?.reason ?? new Error("aborted"));
+        if (signal?.aborted) stop();
+        else signal?.addEventListener("abort", stop, { once: true });
+      });
+    }
+    return got;
+  }) as typeof fetch;
+}

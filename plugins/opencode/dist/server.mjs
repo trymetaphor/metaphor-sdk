@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/refresh.ts 6084d87aa54b735e8ba494a24b475a5771d7b38e
+//   ../claude-code/src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
 //   ../claude-code/src/session-context.ts 3e570fbaa21bc6e53bb9ca2827952e03e92509ef
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
@@ -10,7 +10,7 @@
 //   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { B as SPOOL_DIR, D as RECALL_SCOPE, F as remotesNeeded, H as turnKey, I as remotesRootOf, L as signedIn, N as readConfig, O as refresh, P as readRemotes, S as GrantStore, V as count, _ as promptIdOf, a as RECALL_DEADLINE_MS, b as runSender, c as clearRefused, f as wasRefused, i as RECALLED_TAG, j as handle, k as revoke, l as recallFor, n as OPENCODE, o as RECALL_LOCK, p as pluginDataDir, r as MAX_INJECTED_CHARS, s as REFRESH_MARGIN_MS, t as ATTENDED_ENV, u as recallOn, v as sessionIdOf, w as recallSignedIn, x as takeLock, y as claimSpend, z as useHost } from "./host.mjs";
+import { A as refresh, C as takeLock, E as recallSignedIn, F as readConfig, H as SPOOL_DIR, I as readRemotes, L as remotesNeeded, N as handle, R as remotesRootOf, S as runSender, U as count, V as useHost, W as turnKey, a as MAX_INJECTED_CHARS, b as sessionIdOf, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as revoke, k as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as GrantStore, x as claimSpend, y as promptIdOf, z as signedIn } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -45,6 +45,8 @@ async function refreshRecall(options) {
 			case "signed-out":
 				clearRefused(dataDir);
 				await store.remove();
+				clearRecallContent(dataDir);
+				dropLate(dataDir);
 				return "signed-out";
 			case "retry": return "retry";
 		}
@@ -73,6 +75,8 @@ async function keep(options, kept, next, fetchFn, now) {
 	} catch {
 		await revoke(fetchFn, next);
 		await store.remove();
+		clearRecallContent(dataDir);
+		dropLate(dataDir);
 		return "signed-out";
 	}
 	if (!recallOn(dataDir)) {

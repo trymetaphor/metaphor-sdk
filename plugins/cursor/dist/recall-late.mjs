@@ -1,0 +1,58 @@
+// Built from the source files below by tsdown. Don't edit it: change the sources and run
+// `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
+// Each source with its git blob id, which `git hash-object <file>` prints:
+//   ../claude-code/src/recall-cache.ts 74a622d5f564bf178d6a7b6d5bbd449c8fccec44
+//   ../claude-code/src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
+
+import { n as RECALL_CACHE_DIR } from "./recall.mjs";
+import "./host.mjs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+
+// ../claude-code/src/recall-cache.ts
+const GRANT_ID_FILE = "grant-id";
+const CARRY_DIR = "carry";
+const BRIEF_DIR = "brief";
+const LATE_DIR = "late";
+/** Removes `path` whatever it is, link or folder, and never throws. */
+function discard(path) {
+	try {
+		rmSync(path, {
+			recursive: true,
+			force: true
+		});
+	} catch {}
+}
+/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+function clearRecallContent(dataDir) {
+	const root = join(dataDir, RECALL_CACHE_DIR);
+	discard(join(root, CARRY_DIR));
+	discard(join(root, BRIEF_DIR));
+	discard(join(root, GRANT_ID_FILE));
+}
+/** Removes a cache file or folder, never throwing. */
+function removeCached(path) {
+	discard(path);
+}
+
+// ../claude-code/src/recall-late.ts
+/** The suffix of the file holding the prompt hook's word on a session's last prompt. */
+const TURN_SUFFIX = ".turn";
+/**
+* Stops the session's late recall and drops its verdict, or every session's without `session`.
+* With its claim gone a late recall keeps nothing. Not part of clearRecallContent: a late recall
+* clears the cache itself when its grant changes (useGrantId), and would end its own claim.
+*/
+function dropLate(dataDir, session) {
+	const dir = join(dataDir, RECALL_CACHE_DIR, LATE_DIR);
+	if (session === void 0) {
+		removeCached(dir);
+		return;
+	}
+	removeCached(join(dir, session));
+	removeCached(join(dir, `${session}${TURN_SUFFIX}`));
+}
+
+export { clearRecallContent as n, dropLate as t };
+//# sourceMappingURL=recall-late.mjs.map
