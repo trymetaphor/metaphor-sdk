@@ -3,6 +3,13 @@
 // to look older first, as when a taker stalls. Whatever the order, no two takers may come out
 // holding the lock, and a taker that came out holding it still does: nobody released it, and every
 // taker runs in this process, alive, so none of their locks can be stale.
+//
+// The scenarios run on a file system held in memory (memory-fs.ts). On disk their 690,000 file
+// calls took two minutes on an idle Mac and timed out under load. Each scenario runs twice: once
+// with directories listed sorted, as APFS lists them, and once in the scenario's own seeded order,
+// so the lock meets claims in every order a file system may list them and never fewer than in the
+// sorted order alone. The last describe runs a sample on disk as well, in the same orders, and
+// requires the same calls with the same outcomes.
 
 import {
   mkdtempSync,
@@ -16,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seededOrder } from "./memory-fs.ts";
 
 const control = vi.hoisted(() => ({
   beforeCall: undefined as (() => void) | undefined,
@@ -23,32 +31,87 @@ const control = vi.hoisted(() => ({
   stampWrites: false,
   // When set, each file call's name and file, in order.
   calls: undefined as string[] | undefined,
+  // When set, file calls go to the disk rather than to memory.
+  disk: false,
+  // When set, the order each listing comes in, on disk and in memory alike.
+  order: undefined as ((names: readonly string[]) => string[]) | undefined,
+  // When set, each paused file call's name, file and outcome, with random ids masked.
+  trace: undefined as string[] | undefined,
 }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
+  const { tmpdir: systemTmpdir } = await import("node:os");
+  const { memoryFs } = await import("./memory-fs.ts");
+  // The kernel's clock, which a mocked Date.now never moves.
+  const wallClock = () => performance.timeOrigin + performance.now();
+  const listed = (names: readonly string[]) => control.order?.(names) ?? [...names];
+  const memory = memoryFs([systemTmpdir()], wallClock, fs.constants, listed);
+  const routed =
+    (name: keyof typeof memory) =>
+    (...args: unknown[]): unknown =>
+      // Disk listings take the order memory's do, so a scenario runs the same way on both.
+      name === "readdirSync" && control.disk
+        ? listed([...fs.readdirSync(String(args[0]))].sort())
+        : Reflect.apply(control.disk ? fs[name] : memory[name], undefined, args);
   const paused =
-    <A extends unknown[], R>(call: (...args: A) => R, name = call.name) =>
-    (...args: A): R => {
+    (name: keyof typeof memory) =>
+    (...args: unknown[]): unknown => {
       control.calls?.push(`${name} ${String(args[0]).split("/").pop()}`);
       control.beforeCall?.();
-      return call(...args);
+      if (control.trace === undefined) return routed(name)(...args);
+      const mask = (text: string) => text.replace(/[0-9a-f]{32}/g, "<id>");
+      // A listing is of a scenario's directory, whose random name differs: its names are kept.
+      const file = name === "readdirSync" ? "<dir>" : mask(String(args[0]).split("/").pop() ?? "");
+      try {
+        const result = routed(name)(...args);
+        // A listing is compared as a set of names: its order is the scenario's, not the disk's.
+        const names = Array.isArray(result) ? result.map(String).map(mask).sort() : undefined;
+        control.trace.push(
+          `${name} ${file} ok${names === undefined ? "" : ` [${names.join(" ")}]`}`,
+        );
+        return result;
+      } catch (error) {
+        control.trace.push(`${name} ${file} ${String(Reflect.get(Object(error), "code"))}`);
+        throw error;
+      }
     };
+  // Every other function throws in memory, so a call it doesn't hold can't reach the disk unseen.
+  // On the disk it runs, so a lock that starts making one answers differently there.
+  const unheld = Object.fromEntries(
+    Object.entries(fs).map(([key, value]) => [
+      key,
+      typeof value === "function"
+        ? (...args: unknown[]): unknown => {
+            if (control.disk) return Reflect.apply(value, fs, args);
+            throw new Error(`memory-fs does not hold ${key}`);
+          }
+        : value,
+    ]),
+  );
+  const writeFileSync = paused("writeFileSync");
   return {
-    ...fs,
-    openSync: paused(fs.openSync),
-    readdirSync: paused(fs.readdirSync),
-    writeFileSync: paused((...args: Parameters<typeof fs.writeFileSync>) => {
-      fs.writeFileSync(...args);
+    ...unheld,
+    closeSync: routed("closeSync"),
+    existsSync: routed("existsSync"),
+    fstatSync: routed("fstatSync"),
+    mkdtempSync: routed("mkdtempSync"),
+    readFileSync: routed("readFileSync"),
+    realpathSync: routed("realpathSync"),
+    statSync: routed("statSync"),
+    openSync: paused("openSync"),
+    readdirSync: paused("readdirSync"),
+    writeFileSync: (...args: unknown[]) => {
+      writeFileSync(...args);
       const [path] = args;
       if (control.stampWrites && typeof path === "string") {
-        fs.utimesSync(path, new Date(Date.now()), new Date(Date.now()));
+        routed("utimesSync")(path, new Date(Date.now()), new Date(Date.now()));
       }
-    }, "writeFileSync"),
-    linkSync: paused(fs.linkSync),
-    renameSync: paused(fs.renameSync),
-    rmSync: paused(fs.rmSync),
-    utimesSync: paused(fs.utimesSync),
+    },
+    linkSync: paused("linkSync"),
+    renameSync: paused("renameSync"),
+    rmSync: paused("rmSync"),
+    utimesSync: paused("utimesSync"),
   };
 });
 
@@ -66,6 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
   control.beforeCall = undefined;
+  control.order = undefined;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -102,12 +166,30 @@ interface Scenario {
   stall: number;
 }
 
-/** Runs one scenario and returns the locks the three takers came out with. */
+/** A seed of its own for each scenario and mix of takers, so a failure runs again the same way. */
+function seedOf(scenario: Scenario, takers: Taker[]): number {
+  const key = `${JSON.stringify(scenario)} ${takers.map((t) => (t === takeLock ? "new" : "old"))}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+  return hash >>> 0;
+}
+
+// Sorted, a lock's file comes before its claims and the claims come in number order. Shuffled,
+// they come in any order, but a given one in only about half the listings.
+const ORDERS = ["sorted", "shuffled"] as const;
+type Order = (typeof ORDERS)[number];
+
+/**
+ * Runs one scenario and returns the locks the three takers came out with. Its listings come in
+ * `order` until the next scenario, its releases included.
+ */
 function play(
   dir: string,
   scenario: Scenario,
+  order: Order,
   takers: Taker[] = [takeLock, takeLock, takeLock],
 ): (Lock | undefined)[] {
+  control.order = order === "sorted" ? undefined : seededOrder(seedOf(scenario, takers));
   const [first, second, third] = takers as [Taker, Taker, Taker];
   const taken: (Lock | undefined)[] = [];
   let calls = 0;
@@ -133,12 +215,17 @@ function play(
 }
 
 /** Each way the scenario went wrong: two came out holding, or one came out and lost it. */
-function brokenBy(dir: string, scenario: Scenario, takers?: Taker[]): string | undefined {
-  const taken = play(dir, scenario, takers).filter((lock) => lock !== undefined);
+function brokenBy(
+  dir: string,
+  scenario: Scenario,
+  order: Order,
+  takers?: Taker[],
+): string | undefined {
+  const taken = play(dir, scenario, order, takers).filter((lock) => lock !== undefined);
   const holding = taken.filter((lock) => lock.held()).length;
   for (const lock of taken) lock.release();
   if (taken.length <= 1 && holding === taken.length) return undefined;
-  return `${JSON.stringify(scenario)}: ${taken.length} came out holding, ${holding} still hold`;
+  return `${JSON.stringify(scenario)}, ${order}: ${taken.length} came out holding, ${holding} still hold`;
 }
 
 const STARTS: Record<string, (dir: string) => void> = {
@@ -157,11 +244,13 @@ describe("the lock, whatever the order", () => {
       for (const stall of STALLS) {
         for (let k = 0; k < 40; k += 1) {
           for (let j = k; j < 40; j += 1) {
-            const dir = mkdtempSync(join(root, "s-"));
-            setUp(dir);
             scenarios += 1;
-            const broke = brokenBy(dir, { start, k, j, stall });
-            if (broke !== undefined) broken.push(broke);
+            for (const order of ORDERS) {
+              const dir = mkdtempSync(join(root, "s-"));
+              setUp(dir);
+              const broke = brokenBy(dir, { start, k, j, stall }, order);
+              if (broke !== undefined) broken.push(broke);
+            }
           }
         }
       }
@@ -173,11 +262,13 @@ describe("the lock, whatever the order", () => {
   it("is taken by one of the takers when the lock was left by a dead sender", () => {
     let none = 0;
     for (let k = 0; k < 40; k += 1) {
-      const dir = mkdtempSync(join(root, "l-"));
-      deadLock(dir);
-      const taken = play(dir, { start: "a dead lock", k, j: 40, stall: 0 });
-      if (taken.every((lock) => lock === undefined)) none += 1;
-      for (const lock of taken) lock?.release();
+      for (const order of ORDERS) {
+        const dir = mkdtempSync(join(root, "l-"));
+        deadLock(dir);
+        const taken = play(dir, { start: "a dead lock", k, j: 40, stall: 0 }, order);
+        if (taken.every((lock) => lock === undefined)) none += 1;
+        for (const lock of taken) lock?.release();
+      }
     }
     expect(none).toBe(0);
   });
@@ -331,26 +422,28 @@ describe("the lock, when its holder or a taker stalls", () => {
 // code stays on send.lock, so the old one sees every lock it holds. Neither takes the other's
 // lock unless it is stale. Two old senders can still both come out holding when one stalls
 // past the guard's 10 s, as they could before; the new code can't change the old one's steps.
-describe("the lock, beside the release before it", () => {
-  const MIXES: Record<string, Taker[]> = {
-    "new, old, old": [takeLock, takeOldLock, takeOldLock],
-    "old, new, new": [takeOldLock, takeLock, takeLock],
-    "new, old, new": [takeLock, takeOldLock, takeLock],
-    "old, new, old": [takeOldLock, takeLock, takeOldLock],
-    "new, new, old": [takeLock, takeLock, takeOldLock],
-    "old, old, new": [takeOldLock, takeOldLock, takeLock],
-  };
+const MIXES: Record<string, Taker[]> = {
+  "new, old, old": [takeLock, takeOldLock, takeOldLock],
+  "old, new, new": [takeOldLock, takeLock, takeLock],
+  "new, old, new": [takeLock, takeOldLock, takeLock],
+  "old, new, old": [takeOldLock, takeLock, takeOldLock],
+  "new, new, old": [takeLock, takeLock, takeOldLock],
+  "old, old, new": [takeOldLock, takeOldLock, takeLock],
+};
 
+describe("the lock, beside the release before it", () => {
   it("never lets an old and a new sender both come out holding, when none stalls", () => {
     const broken: string[] = [];
     for (const [mix, takers] of Object.entries(MIXES)) {
       for (const [start, setUp] of Object.entries(STARTS)) {
         for (let k = 0; k < 40; k += 1) {
           for (let j = k; j < 40; j += 1) {
-            const dir = mkdtempSync(join(root, "m-"));
-            setUp(dir);
-            const broke = brokenBy(dir, { start, k, j, stall: 0 }, takers);
-            if (broke !== undefined) broken.push(`${mix}: ${broke}`);
+            for (const order of ORDERS) {
+              const dir = mkdtempSync(join(root, "m-"));
+              setUp(dir);
+              const broke = brokenBy(dir, { start, k, j, stall: 0 }, order, takers);
+              if (broke !== undefined) broken.push(`${mix}: ${broke}`);
+            }
           }
         }
       }
@@ -366,5 +459,50 @@ describe("the lock, beside the release before it", () => {
     const old = takeOldLock(root, Date.now());
     expect(takeLock(root, Date.now())).toBeUndefined();
     old?.release();
+  });
+});
+
+// The memory stands in for the disk only while it answers the lock as the disk does. A sample of
+// the scenarios above, across both starts, both stalls and every mix of old and new takers, runs
+// on each, and must make the same calls with the same outcomes and end the same way.
+describe("the file system the scenarios run on", () => {
+  it("answers every call of a sample of scenarios as the disk does", () => {
+    const mixes: Taker[][] = [[takeLock, takeLock, takeLock], ...Object.values(MIXES)];
+    const starts = Object.entries(STARTS);
+    const sample = Array.from({ length: 24 }, (_, i) => {
+      const k = (i * 7) % 40;
+      const [start, setUp] = starts[i % starts.length] as [string, (dir: string) => void];
+      const scenario = { start, k, j: k + ((i * 11) % (40 - k)), stall: STALLS[(i >> 1) % 2] ?? 0 };
+      return { scenario, setUp, takers: mixes[i % mixes.length] as Taker[] };
+    });
+    const run = (base: string) =>
+      sample.flatMap(({ scenario, setUp, takers }) =>
+        ORDERS.map((order) => {
+          const dir = mkdtempSync(join(base, "s-"));
+          control.trace = [];
+          try {
+            setUp(dir);
+            const taken = play(dir, scenario, order, takers).filter((lock) => lock !== undefined);
+            const holding = taken.filter((lock) => lock.held()).length;
+            for (const lock of taken) lock.release();
+            return { scenario, order, out: taken.length, holding, calls: control.trace };
+          } finally {
+            control.trace = undefined;
+          }
+        }),
+      );
+    const inMemory = run(root);
+    control.disk = true;
+    const disk = realpathSync(mkdtempSync(join(tmpdir(), "lock-disk-")));
+    try {
+      expect(inMemory).toEqual(run(disk));
+    } finally {
+      rmSync(disk, { recursive: true, force: true });
+      control.disk = false;
+    }
+    // Every sample ran a takeover, so the comparison covers links, renames and claims.
+    for (const { calls } of inMemory) {
+      expect(calls.some((call) => call.startsWith("renameSync"))).toBe(true);
+    }
   });
 });
