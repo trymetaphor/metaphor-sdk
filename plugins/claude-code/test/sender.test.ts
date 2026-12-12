@@ -383,6 +383,7 @@ describe("the sender", () => {
     };
 
     expect(await run(trickle)).toBe("capped");
+    expect(MAX_REQUESTS_PER_RUN).toBe(60);
     expect(posts).toBe(MAX_REQUESTS_PER_RUN);
     expect(spooled(dataDir)).toHaveLength(10);
   });

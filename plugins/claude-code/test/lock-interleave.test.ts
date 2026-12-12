@@ -11,9 +11,11 @@
 // sorted order alone. The last describe runs a sample on disk as well, in the same orders, and
 // requires the same calls with the same outcomes.
 
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -142,12 +144,16 @@ function age(dir: string, ms: number): void {
   }
 }
 
-/** A lock left by a sender that died: no process, untouched for 10 minutes. */
-function deadLock(dir: string): void {
-  const path = join(dir, LOCK_FILE);
+/** A file left by a sender that died: no process, untouched for 10 minutes. */
+function leftByDead(path: string): void {
   writeFileSync(path, JSON.stringify({ id: "dead", pid: 0 }));
   const old = new Date(Date.now() - 10 * MINUTE);
   utimesSync(path, old, old);
+}
+
+/** A lock left by a sender that died. */
+function deadLock(dir: string): void {
+  leftByDead(join(dir, LOCK_FILE));
 }
 
 /** What a sender that crashed mid-takeover leaves behind, under the names this or an older version used. */
@@ -416,6 +422,180 @@ describe("the lock, when its holder or a taker stalls", () => {
     }
     expect(broken.slice(0, 5)).toEqual([]);
   }, 60_000);
+});
+
+/** The file calls `run` makes, by name and file. */
+function callsOf(run: () => void): string[] {
+  const outer = control.calls;
+  const calls: string[] = [];
+  control.calls = calls;
+  try {
+    run();
+  } finally {
+    control.calls = outer;
+  }
+  return calls;
+}
+
+/** Runs `take`, doing `step` once, before its first file call that matches `call`. */
+function interrupted<T>(call: RegExp, step: (made: string) => void, take: () => T): T {
+  let ran = false;
+  const calls: string[] = [];
+  control.calls = calls;
+  control.beforeCall = () => {
+    const made = calls.at(-1) ?? "";
+    if (!call.test(made)) return;
+    ran = true;
+    control.beforeCall = undefined;
+    step(made);
+  };
+  try {
+    const result = take();
+    // A step that never ran would leave the test passing for nothing.
+    expect(ran).toBe(true);
+    return result;
+  } finally {
+    control.beforeCall = undefined;
+    control.calls = undefined;
+  }
+}
+
+// The schedules above let through a lock missing any one of these checks, so each gets the one
+// order of steps that needs it.
+describe("the lock's checks, one at a time", () => {
+  const lockPath = () => join(root, LOCK_FILE);
+  const guardPath = () => `${lockPath()}.takeover`;
+  const another = JSON.stringify({ id: "another", pid: process.pid });
+  const take = () => takeLock(root, Date.now());
+
+  it("comes out empty-handed when its new lock is taken over before it reads it back", () => {
+    let second: Lock | undefined;
+    const first = interrupted(
+      /^openSync send\.lock$/,
+      () => {
+        age(root, LOCK_STALE_MS + 1000);
+        second = take();
+      },
+      take,
+    );
+    expect(second?.held()).toBe(true);
+    expect(first).toBeUndefined();
+  });
+
+  it("puts back a lock it moved aside that is not the one it judged stale", () => {
+    // Only a sender of the release before claims releases outside the guard.
+    const old = takeOldLock(root, Date.now());
+    age(root, LOCK_STALE_MS + 1000);
+    let second: Lock | undefined;
+    const first = interrupted(
+      /^renameSync send\.lock$/,
+      () => {
+        old?.release();
+        second = take();
+      },
+      take,
+    );
+    expect(second?.held()).toBe(true);
+    expect(first).toBeUndefined();
+  });
+
+  it("leaves a takeover guard that another sender has made since", () => {
+    deadLock(root);
+    interrupted(
+      /^renameSync send\.lock$/,
+      () => {
+        // Past a guard's life, another removes it and makes its own.
+        rmSync(guardPath());
+        writeFileSync(guardPath(), another);
+      },
+      take,
+    );
+    expect(readFileSync(guardPath(), "utf8")).toBe(another);
+  });
+
+  /** Claims to take over the lock in `root` are this path and a number. */
+  function claimBase(): string {
+    const lock = `${statSync(lockPath()).ino}\n${readFileSync(lockPath(), "utf8")}`;
+    const key = createHash("sha256").update(lock).digest("hex").slice(0, 32);
+    return `${lockPath()}.takeover-${key}`;
+  }
+
+  // A file system may list claims in any order, so each case runs with the lowest number first
+  // and last.
+  const LISTINGS = [
+    ["lowest first", (names: readonly string[]) => [...names].sort()],
+    ["highest first", (names: readonly string[]) => [...names].sort().reverse()],
+  ] as const;
+
+  describe.each(LISTINGS)("with claims listed %s", (_, order) => {
+    let base: string;
+
+    beforeEach(() => {
+      control.order = order;
+      deadLock(root);
+      base = claimBase();
+    });
+
+    it("makes no claim beside a live one, which could make its maker withdraw", () => {
+      leftByDead(`${base}.0`);
+      writeFileSync(`${base}.1`, another);
+      const made = callsOf(() => expect(take()).toBeUndefined());
+      expect(made.length).toBeGreaterThan(0);
+      expect(made.filter((call) => /^writeFileSync \S+\.takeover-/.test(call))).toEqual([]);
+    });
+
+    it("withdraws when a live claim turns up beside its own", () => {
+      const taken = interrupted(
+        /^writeFileSync \S+\.takeover-\w+\.0\.\w+$/,
+        () => {
+          // Claimants that listed while claims since removed were there take later numbers.
+          leftByDead(`${base}.1`);
+          writeFileSync(`${base}.2`, another);
+        },
+        take,
+      );
+      expect(taken).toBeUndefined();
+    });
+
+    it("numbers its claim past every one there", () => {
+      leftByDead(`${base}.0`);
+      leftByDead(`${base}.1`);
+      expect(take()?.held()).toBe(true);
+    });
+  });
+
+  it("turns no taker away while it releases a lock it has lost", () => {
+    const came: (boolean | undefined)[] = [];
+    // A second taker before each file call the release makes, one call per run.
+    for (let k = 0; k < 10; k += 1) {
+      const dir = mkdtempSync(join(root, "r-"));
+      const lost = takeLock(dir, Date.now());
+      rmSync(join(dir, LOCK_FILE));
+      deadLock(dir);
+      const release = () => {
+        lost?.release();
+        return undefined;
+      };
+      const second = () => came.push(takeLock(dir, Date.now())?.held());
+      schedule(dir, release, new Map([[k, second]]));
+    }
+    expect(came.length).toBeGreaterThan(0);
+    expect(came.filter((held) => held !== true)).toEqual([]);
+  });
+
+  it("leaves the lock of a sender that took over while it was releasing", () => {
+    const holder = take();
+    age(root, LOCK_STALE_MS + 1000);
+    let second: Lock | undefined;
+    interrupted(
+      /^openSync send\.lock\.takeover$/,
+      () => {
+        second = take();
+      },
+      () => holder?.release(),
+    );
+    expect(second?.held()).toBe(true);
+  });
 });
 
 // While a session started before an update stays open, it runs the old release's sender. The new

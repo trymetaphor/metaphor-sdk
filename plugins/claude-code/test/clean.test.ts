@@ -91,6 +91,12 @@ describe("text Claude Code adds", () => {
     ).toBe("injected");
   });
 
+  it("reads a tag name of up to 64 characters, and takes a longer one for the person's words", () => {
+    expect(clean(`<${"a".repeat(64)}>Made by Claude Code.`).kind).toBe("injected");
+    const typed = `<${"a".repeat(65)}>Typed by the person.`;
+    expect(kept(typed)).toBe(typed);
+  });
+
   it("keeps a prompt that starts with a tag a person types", () => {
     expect(kept('<div class="card">Why is this not centered?</div>')).toContain("centered");
     expect(kept("<!DOCTYPE html> is missing from my page")).toContain("missing");
