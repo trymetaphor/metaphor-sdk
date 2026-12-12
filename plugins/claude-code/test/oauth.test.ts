@@ -15,6 +15,7 @@ import {
   signIn,
 } from "../src/oauth.ts";
 import { browser, type FakeServer, fakeServer } from "./fake-server.ts";
+import { allowOwnAddress } from "./network-guard.ts";
 
 let server: FakeServer;
 
@@ -178,6 +179,7 @@ describe("the loopback listener", () => {
       .flat()
       .find((address) => address !== undefined && address.family === "IPv4" && !address.internal);
     if (external !== undefined) {
+      allowOwnAddress(external.address);
       await expect(
         new Promise((resolve, reject) => {
           const req = httpRequest(
