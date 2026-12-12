@@ -58,6 +58,9 @@ afterEach(() => {
 });
 
 /** Capture on and signed in: the controls say on, and the grant store's marker is there. */
+/** Every turn may go: what the person excludes is spooled-consent.test.ts's. */
+const none = () => new Set<never>();
+
 function turnOn(extra: Record<string, unknown> = {}): void {
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(join(dataDir, "capture.json"), JSON.stringify({ on: true, ...extra }));
@@ -267,7 +270,7 @@ describe("turning capture off", () => {
     prompt("hello");
     hook(subagentStopPayload());
     const { sender } = recording(() => ({ kind: "capture-off" }));
-    expect(await flush(dataDir, sender)).toBe("capture-off");
+    expect(await flush(dataDir, sender, none)).toBe("capture-off");
     expect(files()).toEqual(["capture.json", "sessions"]);
   });
 });
@@ -283,21 +286,25 @@ describe("sending", () => {
     // The run dies after the request left and before the answer was applied.
     const killed: CaptureBody[] = [];
     await expect(
-      flush(dataDir, {
-        send: async (body) => {
-          killed.push(body);
-          throw new Error("killed");
+      flush(
+        dataDir,
+        {
+          send: async (body) => {
+            killed.push(body);
+            throw new Error("killed");
+          },
         },
-      }),
+        none,
+      ),
     ).rejects.toThrow("killed");
     expect(spooled(dataDir)).toHaveLength(2);
 
     const { bodies, sender } = recording(acceptAll);
-    expect(await flush(dataDir, sender)).toBe("answered");
+    expect(await flush(dataDir, sender, none)).toBe("answered");
     expect(bodies[0]?.turns).toEqual(killed[0]?.turns);
     expect(bodies[0]?.turns.map((t) => t.key)).toEqual([keys().user, keys().assistant]);
     expect(spooled(dataDir)).toEqual([]);
-    expect(await flush(dataDir, sender)).toBe("empty");
+    expect(await flush(dataDir, sender, none)).toBe("empty");
   });
 
   it("keeps the batch on a retry, sends the same counts again, and the retry with the next", async () => {
@@ -305,19 +312,19 @@ describe("sending", () => {
     prompt("hello");
     hook(subagentStopPayload());
     const retry = recording(() => ({ kind: "retry" }));
-    await flush(dataDir, retry.sender);
+    await flush(dataDir, retry.sender, none);
     // The anchor is the batch's last turn, so the server writes these counts only once.
     const frozen = { skipped_subagent: 1, anchor: retry.bodies[0]?.turns.at(-1)?.key };
     expect(retry.bodies[0]?.counts).toEqual(frozen);
     const ok = recording(acceptAll);
-    await flush(dataDir, ok.sender);
+    await flush(dataDir, ok.sender, none);
     expect(ok.bodies[0]?.counts).toEqual(frozen);
     const again = "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d";
     prompt("again", { prompt_id: again });
-    await flush(dataDir, ok.sender);
+    await flush(dataDir, ok.sender, none);
     expect(ok.bodies[1]?.counts).toEqual({ retries: 1, anchor: ok.bodies[1]?.turns.at(-1)?.key });
     prompt("once more", { prompt_id: "2a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" });
-    await flush(dataDir, ok.sender);
+    await flush(dataDir, ok.sender, none);
     expect(ok.bodies[2]?.counts).toBeUndefined();
   });
 
@@ -325,7 +332,7 @@ describe("sending", () => {
     turnOn();
     prompt("hello");
     const { sender } = recording(() => ({ kind: "refused" }));
-    await flush(dataDir, sender);
+    await flush(dataDir, sender, none);
     expect(spooled(dataDir)).toEqual([]);
     expect(takeCounts(dataDir).spool_dropped).toBe(1);
 
@@ -334,7 +341,7 @@ describe("sending", () => {
       kind: "answered",
       turns: body.turns.map((t) => ({ key: t.key, status: "conflict" })),
     }));
-    await flush(dataDir, conflict.sender);
+    await flush(dataDir, conflict.sender, none);
     expect(spooled(dataDir)).toEqual([]);
   });
 
@@ -345,7 +352,7 @@ describe("sending", () => {
       prompt(`${"long words ".repeat(2_800)} ${i}`, { prompt_id: id });
     }
     const { bodies, sender } = recording(acceptAll);
-    await flush(dataDir, sender);
+    await flush(dataDir, sender, none);
     const body = bodies[0];
     expect(body?.client).toBe("claude-code");
     expect(body?.plugin_version).toBe(PLUGIN_VERSION);
@@ -353,7 +360,7 @@ describe("sending", () => {
     expect(new TextEncoder().encode(JSON.stringify(body)).byteLength).toBeLessThanOrEqual(
       MAX_BATCH_BYTES,
     );
-    while ((await flush(dataDir, sender)) !== "empty");
+    while ((await flush(dataDir, sender, none)) !== "empty");
     expect(new Set(bodies.flatMap((b) => b.turns.map((t) => t.key))).size).toBe(25);
   });
 });

@@ -7,7 +7,7 @@
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts cf4881e020eec945270ee2763f4a7649ccbb23fc
 
-import { A as RECALL_REQUESTED_SCOPE, D as GrantUnreadableError, E as GrantStore, H as host, I as CaptureError, L as readControls, N as revoke, O as recallSignedIn, P as signIn, T as takeLock, U as useHost, _ as heldText, b as usageOf, c as RECALL_LOCK, f as recallOn, g as argsOf, h as pluginDataDir, i as clearRecallContent, k as PRODUCTION_ORIGIN, n as OPENCODE, p as setRecall, r as dropLate, s as RECALL_DEADLINE_MS, v as runCommand, y as unreadableText } from "./host.mjs";
+import { B as host, C as takeLock, D as PRODUCTION_ORIGIN, E as recallSignedIn, F as readControls, M as signIn, O as RECALL_REQUESTED_SCOPE, P as CaptureError, T as GrantUnreadableError, V as useHost, _ as heldText, b as usageOf, c as RECALL_LOCK, f as recallOn, g as argsOf, h as pluginDataDir, i as clearRecallContent, j as revoke, n as OPENCODE, p as setRecall, r as dropLate, s as RECALL_DEADLINE_MS, v as runCommand, w as GrantStore, y as unreadableText } from "./host.mjs";
 import { homedir } from "node:os";
 
 // ../claude-code/src/args.ts

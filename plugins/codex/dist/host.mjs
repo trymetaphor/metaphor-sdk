@@ -5,9 +5,9 @@
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 675de159a696a9ae3754e3479591142a1ac230cf
+//   ../claude-code/src/capture.ts 2183cdf27cf24e2fb3c8a056e6651869fe80f4c3
 //   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
-//   ../claude-code/src/command.ts 6138f212befc9e35e5989bb167f38853d1233995
+//   ../claude-code/src/command.ts 9995d31f204c8aa10ccea12bfc9b04b7202e68e2
 //   ../claude-code/src/core.ts a9195340af2ca226690b97c7ec8bbd6bccc4939f
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
@@ -17,14 +17,15 @@
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
-//   ../claude-code/src/policy.ts e74cfbf714de7b080fa4a3e8a17bd27046d91cea
-//   ../claude-code/src/send.ts 4d4b3c2d725fb1fd9c64087accf5cd194d715b08
-//   ../claude-code/src/sender.ts c1bb974b106efb6623eeac8d0467e322e5ca7788
-//   ../claude-code/src/spool.ts f95cdefd5ae8388063c865e897f010250752c1a0
+//   ../claude-code/src/policy.ts 89adb8b0cdfe8e1168928d161afb0174a574b0ab
+//   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
+//   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
+//   ../claude-code/src/spool.ts a9c220a8979acccba5f1820b0737dd0bff0a98ea
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
 //   src/host.ts 8cc188e6ed39b5a4a512ce87e2fc12f14d8fcb05
 
+import { homedir } from "node:os";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -553,6 +554,29 @@ const CAPTURE_DOUBLES = [
 	...CAPTURE_COUNTS
 ];
 
+// ../claude-code/src/payload.ts
+/**
+* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
+* shape is refused, so an ID can't reach a path or carry text.
+*/
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** The longest text a hook reads. A longer one is not a turn worth keeping whole. */
+const MAX_HOOK_TEXT = 1e6;
+function isSessionId(value) {
+	return typeof value === "string" && ID.test(value);
+}
+/** `value` as a session ID, or undefined when it is not one. */
+function sessionIdOf(value) {
+	return isSessionId(value) ? value : void 0;
+}
+function isPromptId(value) {
+	return typeof value === "string" && ID.test(value);
+}
+/** `value` as a turn's ID, or undefined when it is not one. */
+function promptIdOf(value) {
+	return isPromptId(value) ? value : void 0;
+}
+
 // ../claude-code/src/spool.ts
 const SPOOL_DIR = "spool";
 const COUNTS_FILE = "counts.log";
@@ -652,11 +676,20 @@ function turnOf(text) {
 	if (!isTurnKey(key)) return void 0;
 	if (role !== "user" && role !== "assistant") return void 0;
 	if (typeof body !== "string" || typeof at !== "number" || !Number.isFinite(at)) return void 0;
+	const session = sessionIdOf(Reflect.get(raw, "session"));
+	const cwd = Reflect.get(raw, "cwd");
+	const from = session !== void 0 && typeof cwd === "string" ? {
+		session,
+		cwd
+	} : {};
+	const turn = promptIdOf(Reflect.get(raw, "turn"));
 	return {
 		key,
 		role,
 		text: body,
-		at
+		at,
+		...from,
+		...turn === void 0 ? {} : { turn }
 	};
 }
 function entries(dir) {
@@ -1400,6 +1433,23 @@ function excluded(exclusions, where, home, now, platform = process.platform) {
 	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return "denied";
 	return denied(where.cwd, exclusions, home, platform) ? "denied" : void 0;
 }
+/**
+* Whether a turn spooled earlier may still be sent, under the pause and lists as they stand now.
+* A turn that doesn't say where it came from is held while any of them could apply to it. So is
+* one whose folder is gone: moved or renamed, its old path says nothing of what now covers it.
+*/
+function stillAllowed(exclusions, from, home, now) {
+	const { session, cwd } = from;
+	if (session === void 0 || cwd === void 0) {
+		const { pausedUntil, pausedSession, deny, allow } = exclusions;
+		return !(pausedUntil !== void 0 && now < pausedUntil || pausedSession !== void 0) && deny.length === 0 && allow.length === 0;
+	}
+	if (!existsSync(cwd)) return false;
+	return excluded(exclusions, {
+		session,
+		cwd
+	}, home, now) === void 0;
+}
 /** Whether to capture a turn at `where`, or why it is skipped. */
 function decide(where, controls, env, home, now, platform = process.platform) {
 	if (!controls.on) return {
@@ -1575,19 +1625,42 @@ function nextBatch(turns) {
 	}
 	return batch;
 }
+/**
+* The keys of the spooled turns the person's pause and lists keep out now. A reply whose prompt
+* is kept out is held with it, wherever the reply came from.
+*/
+function heldKeys(turns, exclusions, home, now) {
+	if (exclusions === void 0) return new Set(turns.map((turn) => turn.key));
+	const seen = /* @__PURE__ */ new Map();
+	const out = /* @__PURE__ */ new Set();
+	for (const turn of turns) {
+		const where = JSON.stringify([turn.session, turn.cwd]);
+		const allowed = seen.get(where) ?? stillAllowed(exclusions, turn, home, now);
+		seen.set(where, allowed);
+		if (!allowed) out.add(turn.key);
+	}
+	for (const { role, key, session, turn } of turns) {
+		if (role !== "assistant" || session === void 0 || turn === void 0) continue;
+		if (out.has(turnKey(session, turn, "user"))) out.add(key);
+	}
+	return out;
+}
 /** Whether a spooled text still meets the server's rules. Spooled text was cleaned, so it does. */
 function sendable(turn) {
 	return /\S/.test(turn.text) && Array.from(turn.text).length <= 32e3;
 }
 /**
 * Sends one batch of the spool through `sender` and applies the answer. Returns what happened,
-* so the run loop can decide whether to send the next batch now.
+* so the run loop can decide whether to send the next batch now. The turns `held` names, of
+* those read for this batch, stay spooled and are not sent.
 */
-async function flush(dataDir, sender) {
+async function flush(dataDir, sender, held) {
 	const all = spooled(dataDir);
 	const bad = all.filter((turn) => !sendable(turn));
 	unspoolSent(dataDir, bad);
-	const batch = nextBatch(all.filter(sendable));
+	const good = all.filter(sendable);
+	const out = held(good);
+	const batch = nextBatch(good.filter((turn) => !out.has(turn.key)));
 	if (batch.length === 0) return "empty";
 	const counts = takeCounts(dataDir, batch.map((turn) => turn.key), all.filter(sendable).map((turn) => turn.key));
 	const body = bodyOf(batch, counts);
@@ -1793,7 +1866,10 @@ function handle(input, context) {
 				key,
 				role,
 				text: cleaned.text,
-				at: context.now
+				at: context.now,
+				session: input.session,
+				turn: input.turn,
+				...input.cwd === void 0 ? {} : { cwd: input.cwd }
 			});
 			record(dataDir, input.session, key);
 			if (input.kind === "reply") startSend(dataDir);
@@ -3054,6 +3130,7 @@ async function runSender(options) {
 				await sleep(wait);
 				continue;
 			}
+			enforceCaps(dataDir, now());
 			if (spooled(dataDir).length === 0) return "sent";
 			if (requests >= 60) {
 				log("sender.capped", {
@@ -3082,12 +3159,13 @@ async function runSender(options) {
 				fetch: fetchFn,
 				now
 			});
+			const { exclusions } = readControls(dataDir);
 			let last;
 			switch (await flush(dataDir, { async send(body) {
 				requests += 1;
 				last = await http.send(body);
 				return last;
-			} })) {
+			} }, (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()))) {
 				case "empty": return "sent";
 				case "answered":
 				case "refused":
@@ -3512,29 +3590,6 @@ async function disconnectCapture(dataDir, options = {}) {
 	};
 }
 
-// ../claude-code/src/payload.ts
-/**
-* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
-* shape is refused, so an ID can't reach a path or carry text.
-*/
-const ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** The longest text a hook reads. A longer one is not a turn worth keeping whole. */
-const MAX_HOOK_TEXT = 1e6;
-function isSessionId(value) {
-	return typeof value === "string" && ID.test(value);
-}
-/** `value` as a session ID, or undefined when it is not one. */
-function sessionIdOf(value) {
-	return isSessionId(value) ? value : void 0;
-}
-function isPromptId(value) {
-	return typeof value === "string" && ID.test(value);
-}
-/** `value` as a turn's ID, or undefined when it is not one. */
-function promptIdOf(value) {
-	return isPromptId(value) ? value : void 0;
-}
-
 // ../claude-code/src/command.ts
 /**
 * How long `allow` waits for the browser. The skill's command has two minutes in all, and one
@@ -3585,8 +3640,12 @@ function status(context, origin) {
 	const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
-	const waiting = existsSync(join(dataDir, "spool")) ? spooled(dataDir).length : 0;
-	if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
+	const spool = existsSync(join(dataDir, "spool")) ? spooled(dataDir) : [];
+	const now = (context.now ?? Date.now)();
+	const { exclusions } = readControls(dataDir);
+	const kept = heldKeys(spool, exclusions, context.home ?? homedir(), now).size;
+	if (spool.length > kept) lines.push(`${turns(spool.length - kept)} waiting to be sent.`);
+	if (kept > 0) lines.push(`${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 864e5} days.`);
 	const failures = readState(dataDir).failures;
 	if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
 	if (serverOff(dataDir)) lines.push(serverOffText());
@@ -3785,5 +3844,5 @@ const CODEX = {
 	attended: () => false
 };
 
-export { promptIdOf as a, GrantStore as c, readControls as d, signedIn as f, MAX_HOOK_TEXT as i, dataDirOf as l, count as m, argsOf as n, sessionIdOf as o, useHost as p, runCommand as r, runSender as s, CODEX as t, handle as u };
+export { GrantStore as a, readControls as c, count as d, MAX_HOOK_TEXT as f, runSender as i, signedIn as l, sessionIdOf as m, argsOf as n, dataDirOf as o, promptIdOf as p, runCommand as r, handle as s, CODEX as t, useHost as u };
 //# sourceMappingURL=host.mjs.map

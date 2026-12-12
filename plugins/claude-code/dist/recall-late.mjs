@@ -2,150 +2,20 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
-//   src/command.ts 6138f212befc9e35e5989bb167f38853d1233995
+//   src/command.ts 9995d31f204c8aa10ccea12bfc9b04b7202e68e2
 //   src/core.ts a9195340af2ca226690b97c7ec8bbd6bccc4939f
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
-//   src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   src/recall-cache.ts 74a622d5f564bf178d6a7b6d5bbd449c8fccec44
 //   src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
 //   src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
 
-import { A as readControls, B as recentKeys, C as setCapture, D as request, E as CaptureError, F as host, G as spooled, H as SPOOL_DIR, K as clean, L as countKeys, N as remotesRootOf, O as CONFIG_FILE, P as signedIn, R as deleteLedgers, T as retryAfterOf, V as takeKeys, W as dropKeys, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, k as excluded, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as forgotten } from "./sender.mjs";
+import { A as excluded, B as forgotten, C as setCapture, D as CaptureError, E as retryAfterOf, F as signedIn, H as takeKeys, I as host, K as dropKeys, O as request, P as remotesRootOf, Q as clean, R as countKeys, T as heldKeys, U as MAX_SPOOL_AGE_MS, V as recentKeys, W as SPOOL_DIR, Z as sessionIdOf, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as readControls, k as CONFIG_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as spooled, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as deleteLedgers } from "./sender.mjs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-
-// src/payload.ts
-/**
-* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
-* shape is refused, so an ID can't reach a path or carry text.
-*/
-const ID$1 = /^[A-Za-z0-9_-]{1,128}$/;
-/** The longest text a hook reads. A longer one is not a turn worth keeping whole. */
-const MAX_HOOK_TEXT = 1e6;
-function field(input, name) {
-	return Object.hasOwn(input, name) ? Reflect.get(input, name) : void 0;
-}
-function isSessionId(value) {
-	return typeof value === "string" && ID$1.test(value);
-}
-/** `value` as a session ID, or undefined when it is not one. */
-function sessionIdOf(value) {
-	return isSessionId(value) ? value : void 0;
-}
-function isPromptId(value) {
-	return typeof value === "string" && ID$1.test(value);
-}
-function text(value) {
-	return typeof value === "string" && value.length <= 1e6 ? value : void 0;
-}
-/** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
-const OTHER_AGENT_FIELDS = [
-	"cursor_version",
-	"conversation_id",
-	"hookEventName"
-];
-/**
-* Whether another agent, not Claude Code, ran this hook. Checked before the payload is read, so
-* a payload shaped like Claude Code's is still skipped.
-*
-* Grok's terminal UI gives every hook process GROK_SESSION_ID. The environment is inherited, so a
-* Claude Code session started from a Grok shell or hook has it too, under a session of its own.
-* So the variable marks Grok's hook only when it names the payload's own session.
-*/
-function otherAgentRan(raw, env) {
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
-	if (OTHER_AGENT_FIELDS.some((name) => Object.hasOwn(raw, name))) return true;
-	const grokSession = env.GROK_SESSION_ID ?? "";
-	return grokSession !== "" && field(raw, "session_id") === grokSession;
-}
-/** The hook input `raw` holds, or undefined when it is not one this plugin captures from. */
-function hookInputOf(raw) {
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return void 0;
-	const event = field(raw, "hook_event_name");
-	const session = field(raw, "session_id");
-	if (!isSessionId(session)) return void 0;
-	const promptId = field(raw, "prompt_id");
-	const turn = isPromptId(promptId) ? promptId : void 0;
-	const cwdValue = field(raw, "cwd");
-	const cwd = typeof cwdValue === "string" && cwdValue.length > 0 ? cwdValue : void 0;
-	const subagent = field(raw, "agent_id") !== void 0 || field(raw, "agent_type") !== void 0;
-	switch (event) {
-		case "UserPromptSubmit": {
-			const prompt = text(field(raw, "prompt"));
-			return prompt === void 0 ? void 0 : {
-				kind: "prompt",
-				session,
-				turn,
-				cwd,
-				subagent,
-				text: prompt
-			};
-		}
-		case "Stop": {
-			const reply = text(field(raw, "last_assistant_message"));
-			return reply === void 0 ? void 0 : {
-				kind: "reply",
-				session,
-				turn,
-				cwd,
-				subagent,
-				text: reply
-			};
-		}
-		case "SubagentStop": return { kind: "subagent-reply" };
-		case "SessionEnd": return {
-			kind: "session-end",
-			session
-		};
-		default: return;
-	}
-}
-const SESSION_SOURCES = [
-	"startup",
-	"resume",
-	"clear",
-	"compact",
-	"fork"
-];
-function isSessionSource(value) {
-	return SESSION_SOURCES.some((source) => source === value);
-}
-/**
-* The Metaphor forget tool, as Claude Code names an MCP tool: `mcp__<server>__forget`, where a
-* plugin's server is `plugin_<plugin>_<server>`. The plugin's server is `metaphor`, and a person
-* may connect it under a name of their own that still says metaphor.
-*/
-const FORGET_TOOL = /^mcp__[A-Za-z0-9_-]*metaphor[A-Za-z0-9_-]*__forget$/;
-/** The recall hook input `raw` holds, or undefined when it is not one. */
-function recallHookInputOf(raw) {
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return void 0;
-	const session = field(raw, "session_id");
-	if (!isSessionId(session)) return void 0;
-	switch (field(raw, "hook_event_name")) {
-		case "SessionStart": {
-			const value = field(raw, "source");
-			const source = isSessionSource(value) ? value : "other";
-			const cwdValue = field(raw, "cwd");
-			return {
-				kind: "session-start",
-				session,
-				cwd: typeof cwdValue === "string" && cwdValue.length > 0 ? cwdValue : void 0,
-				source
-			};
-		}
-		case "PostToolUse": {
-			const tool = field(raw, "tool_name");
-			return typeof tool === "string" && FORGET_TOOL.test(tool) ? {
-				kind: "forget-tool",
-				session
-			} : void 0;
-		}
-		default: return;
-	}
-}
 
 // src/forget.ts
 /** Where the server forgets captured turns, under the MCP host. */
@@ -559,8 +429,12 @@ function status(context, origin) {
 	const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
-	const waiting = existsSync(join(dataDir, "spool")) ? spooled(dataDir).length : 0;
-	if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
+	const spool = existsSync(join(dataDir, "spool")) ? spooled(dataDir) : [];
+	const now = (context.now ?? Date.now)();
+	const { exclusions } = readControls(dataDir);
+	const kept = heldKeys(spool, exclusions, context.home ?? homedir(), now).size;
+	if (spool.length > kept) lines.push(`${turns(spool.length - kept)} waiting to be sent.`);
+	if (kept > 0) lines.push(`${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 864e5} days.`);
 	const failures = readState(dataDir).failures;
 	if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
 	if (serverOff(dataDir)) lines.push(serverOffText());
@@ -1604,5 +1478,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { noteAdded as A, usableGrant as B, addedBefore as C, dropCache as D, clearRefused as E, recallOn as F, runCommand as G, within as H, recallWith as I, otherAgentRan as J, unreadableText as K, setRecall as L, pruneCaches as M, questionOf as N, markRefused as O, recallAllowed as P, startRefresh as R, REFRESH_MARGIN_MS as S, bounded as T, argsOf as U, wasRefused as V, heldText as W, recallHookInputOf as Y, takeCarry as _, noteTurn as a, RECALL_DEADLINE_MS as b, clearRecallContent as c, grantIdOf as d, noteForget as f, removeCached as g, readBrief as h, newLateToken as i, pick as j, marked as k, dropCarry as l, putBrief as m, claimLate as n, runLate as o, projectIdOf as p, hookInputOf as q, dropLate as r, LATE_DIR as s, awaitVerdict as t, forgotSince as u, RECALLED_TAG as v, blockOf as w, RECALL_LOCK as x, RECALL_CACHE_DIR as y, stillSignedIn as z };
+export { noteAdded as A, usableGrant as B, addedBefore as C, dropCache as D, clearRefused as E, recallOn as F, runCommand as G, within as H, recallWith as I, unreadableText as K, setRecall as L, pruneCaches as M, questionOf as N, markRefused as O, recallAllowed as P, startRefresh as R, REFRESH_MARGIN_MS as S, bounded as T, argsOf as U, wasRefused as V, heldText as W, takeCarry as _, noteTurn as a, RECALL_DEADLINE_MS as b, clearRecallContent as c, grantIdOf as d, noteForget as f, removeCached as g, readBrief as h, newLateToken as i, pick as j, marked as k, dropCarry as l, putBrief as m, claimLate as n, runLate as o, projectIdOf as p, dropLate as r, LATE_DIR as s, awaitVerdict as t, forgotSince as u, RECALLED_TAG as v, blockOf as w, RECALL_LOCK as x, RECALL_CACHE_DIR as y, stillSignedIn as z };
 //# sourceMappingURL=recall-late.mjs.map

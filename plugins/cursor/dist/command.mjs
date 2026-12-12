@@ -7,7 +7,7 @@
 //   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
 //   src/controls.ts 485f68afd8f6a59217f9a333bd3420967a91f7da
 
-import { A as host, O as readControls, S as signIn, T as CaptureError, _ as PRODUCTION_ORIGIN, a as runCommand, g as recallSignedIn, h as GrantUnreadableError, i as heldText, j as useHost, m as GrantStore, n as CURSOR, o as unreadableText, p as takeLock, r as argsOf, s as usageOf, v as RECALL_REQUESTED_SCOPE, x as revoke } from "./host.mjs";
+import { D as host, O as useHost, S as CaptureError, T as readControls, a as runCommand, d as GrantStore, f as GrantUnreadableError, h as RECALL_REQUESTED_SCOPE, i as heldText, m as PRODUCTION_ORIGIN, n as CURSOR, o as unreadableText, p as recallSignedIn, r as argsOf, s as usageOf, u as takeLock, v as revoke, y as signIn } from "./host.mjs";
 import { i as RECALL_LOCK, l as recallOn, r as RECALL_DEADLINE_MS, u as setRecall } from "./recall.mjs";
 import { n as clearRecallContent, t as dropLate } from "./recall-late.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";

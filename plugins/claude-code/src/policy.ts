@@ -438,6 +438,27 @@ export function excluded(
   return denied(where.cwd, exclusions, home, platform) ? "denied" : undefined;
 }
 
+/**
+ * Whether a turn spooled earlier may still be sent, under the pause and lists as they stand now.
+ * A turn that doesn't say where it came from is held while any of them could apply to it. So is
+ * one whose folder is gone: moved or renamed, its old path says nothing of what now covers it.
+ */
+export function stillAllowed(
+  exclusions: Exclusions,
+  from: { readonly session?: SessionId; readonly cwd?: string },
+  home: string,
+  now: number,
+): boolean {
+  const { session, cwd } = from;
+  if (session === undefined || cwd === undefined) {
+    const { pausedUntil, pausedSession, deny, allow } = exclusions;
+    const paused = (pausedUntil !== undefined && now < pausedUntil) || pausedSession !== undefined;
+    return !paused && deny.length === 0 && allow.length === 0;
+  }
+  if (!existsSync(cwd)) return false;
+  return excluded(exclusions, { session, cwd }, home, now) === undefined;
+}
+
 /** Whether to capture a turn at `where`, or why it is skipped. */
 export function decide(
   where: Where,

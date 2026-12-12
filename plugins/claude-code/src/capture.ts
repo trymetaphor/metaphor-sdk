@@ -81,7 +81,16 @@ export function handle(input: HookInput, context: Context): void {
       if (cleaned.kind !== "keep") return;
       if (cleaned.truncated) count(dataDir, "truncated");
       const key = turnKey(input.session, input.turn, role);
-      spool(dataDir, { key, role, text: cleaned.text, at: context.now });
+      spool(dataDir, {
+        key,
+        role,
+        text: cleaned.text,
+        at: context.now,
+        session: input.session,
+        turn: input.turn,
+        // Set: decide skips a turn with no folder.
+        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      });
       // After the spool, so a key is in the ledger only once its turn could be sent.
       record(dataDir, input.session, key);
       if (input.kind === "reply") startSend(dataDir);

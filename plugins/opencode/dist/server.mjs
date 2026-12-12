@@ -10,7 +10,7 @@
 //   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { B as remotesRootOf, C as claimSpend, E as GrantStore, F as handle, G as count, K as turnKey, L as readControls, M as refresh, N as revoke, O as recallSignedIn, R as readRemotes, S as sessionIdOf, T as takeLock, U as useHost, V as signedIn, W as SPOOL_DIR, a as MAX_INJECTED_CHARS, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as runSender, x as promptIdOf, z as remotesNeeded } from "./host.mjs";
+import { A as refresh, C as takeLock, E as recallSignedIn, F as readControls, G as sessionIdOf, H as SPOOL_DIR, I as readRemotes, K as turnKey, L as remotesNeeded, N as handle, R as remotesRootOf, S as runSender, U as count, V as useHost, W as promptIdOf, a as MAX_INJECTED_CHARS, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as revoke, k as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as GrantStore, x as claimSpend, z as signedIn } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";

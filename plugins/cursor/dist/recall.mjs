@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
 
-import { A as host, D as excluded, E as request, N as clean, O as readControls, _ as PRODUCTION_ORIGIN, g as recallSignedIn, m as GrantStore } from "./host.mjs";
+import { C as request, D as host, N as clean, T as readControls, d as GrantStore, m as PRODUCTION_ORIGIN, p as recallSignedIn, w as excluded } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";

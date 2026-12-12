@@ -27,7 +27,8 @@ import {
 import { MAX_TURN_TEXT } from "./clean.ts";
 import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";
-import { isTurnKey, type Role, type TurnKey } from "./keys.ts";
+import { isTurnKey, type Role, type TurnKey, turnKey } from "./keys.ts";
+import { type Exclusions, stillAllowed } from "./policy.ts";
 import {
   answeredCounts,
   type Count,
@@ -115,6 +116,33 @@ export function nextBatch(turns: readonly SpooledTurn[]): SpooledTurn[] {
   return batch;
 }
 
+/**
+ * The keys of the spooled turns the person's pause and lists keep out now. A reply whose prompt
+ * is kept out is held with it, wherever the reply came from.
+ */
+export function heldKeys(
+  turns: readonly SpooledTurn[],
+  exclusions: Exclusions | undefined,
+  home: string,
+  now: number,
+): ReadonlySet<TurnKey> {
+  if (exclusions === undefined) return new Set(turns.map((turn) => turn.key));
+  // Each folder is checked once: a list that names a remote runs git to check it.
+  const seen = new Map<string, boolean>();
+  const out = new Set<TurnKey>();
+  for (const turn of turns) {
+    const where = JSON.stringify([turn.session, turn.cwd]);
+    const allowed = seen.get(where) ?? stillAllowed(exclusions, turn, home, now);
+    seen.set(where, allowed);
+    if (!allowed) out.add(turn.key);
+  }
+  for (const { role, key, session, turn } of turns) {
+    if (role !== "assistant" || session === undefined || turn === undefined) continue;
+    if (out.has(turnKey(session, turn, "user"))) out.add(key);
+  }
+  return out;
+}
+
 /** Whether a spooled text still meets the server's rules. Spooled text was cleaned, so it does. */
 function sendable(turn: SpooledTurn): boolean {
   return /\S/.test(turn.text) && Array.from(turn.text).length <= MAX_TURN_TEXT;
@@ -122,16 +150,20 @@ function sendable(turn: SpooledTurn): boolean {
 
 /**
  * Sends one batch of the spool through `sender` and applies the answer. Returns what happened,
- * so the run loop can decide whether to send the next batch now.
+ * so the run loop can decide whether to send the next batch now. The turns `held` names, of
+ * those read for this batch, stay spooled and are not sent.
  */
 export async function flush(
   dataDir: string,
   sender: Sender,
+  held: (turns: readonly SpooledTurn[]) => ReadonlySet<TurnKey>,
 ): Promise<SendAnswer["kind"] | "empty"> {
   const all = spooled(dataDir);
   const bad = all.filter((turn) => !sendable(turn));
   unspoolSent(dataDir, bad);
-  const batch = nextBatch(all.filter(sendable));
+  const good = all.filter(sendable);
+  const out = held(good);
+  const batch = nextBatch(good.filter((turn) => !out.has(turn.key)));
   if (batch.length === 0) return "empty";
   const counts = takeCounts(
     dataDir,

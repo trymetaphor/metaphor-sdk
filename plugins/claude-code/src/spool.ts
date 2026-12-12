@@ -33,6 +33,7 @@ import {
 import { dirname, join } from "node:path";
 import { CAPTURE_COUNTS } from "@metaphorlabs/contract/capture";
 import { isTurnKey, type Role, type TurnKey } from "./keys.ts";
+import { type PromptId, promptIdOf, type SessionId, sessionIdOf } from "./payload.ts";
 
 export const SPOOL_DIR = "spool";
 export const COUNTS_FILE = "counts.log";
@@ -68,6 +69,14 @@ export interface SpooledTurn {
   readonly text: string;
   /** When it was spooled, in milliseconds since the epoch. */
   readonly at: number;
+  /**
+   * The session and folder it came from, so the sender can check the person's pause and lists
+   * again. Kept on this machine and never sent. Absent from a turn an older release spooled.
+   */
+  readonly session?: SessionId;
+  readonly cwd?: string;
+  /** The turn it is a side of, so a reply is held with its prompt. */
+  readonly turn?: PromptId;
 }
 
 const FILE_MODE = 0o600;
@@ -148,7 +157,11 @@ function turnOf(text: string): SpooledTurn | undefined {
   if (!isTurnKey(key)) return undefined;
   if (role !== "user" && role !== "assistant") return undefined;
   if (typeof body !== "string" || typeof at !== "number" || !Number.isFinite(at)) return undefined;
-  return { key, role, text: body, at };
+  const session = sessionIdOf(Reflect.get(raw, "session"));
+  const cwd: unknown = Reflect.get(raw, "cwd");
+  const from = session !== undefined && typeof cwd === "string" ? { session, cwd } : {};
+  const turn = promptIdOf(Reflect.get(raw, "turn"));
+  return { key, role, text: body, at, ...from, ...(turn === undefined ? {} : { turn }) };
 }
 
 interface Entry {

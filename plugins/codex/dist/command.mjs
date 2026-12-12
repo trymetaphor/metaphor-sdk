@@ -4,7 +4,7 @@
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   src/command.ts 4733901d874fb90df423688829ff5a7298d93a47
 
-import { c as GrantStore, n as argsOf, p as useHost, r as runCommand, t as CODEX } from "./host.mjs";
+import { a as GrantStore, n as argsOf, r as runCommand, t as CODEX, u as useHost } from "./host.mjs";
 
 // ../claude-code/src/args.ts
 function wordsLast(argv) {

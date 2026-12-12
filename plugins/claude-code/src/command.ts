@@ -16,6 +16,7 @@
 // abort the whole skill.
 
 import { existsSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { connectCapture, disconnectCapture } from "./account.ts";
 import { dataDirOf, setCapture } from "./capture.ts";
@@ -27,8 +28,9 @@ import type { listenLoopback, Opener } from "./loopback.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import { type SessionId, sessionIdOf } from "./payload.ts";
 import { CONFIG_FILE, readControls, signedIn } from "./policy.ts";
+import { heldKeys } from "./send.ts";
 import { readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
-import { SPOOL_DIR, spooled } from "./spool.ts";
+import { MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
 import type { GrantStore } from "./token-store.ts";
 
 /**
@@ -46,6 +48,8 @@ export interface CommandContext {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly origin?: string;
+  /** The person's home folder, which their lists are read against. */
+  readonly home?: string;
   readonly open?: Opener;
   readonly listen?: typeof listenLoopback;
 }
@@ -118,8 +122,16 @@ function status(context: CommandContext, origin: URL): string {
       : "This machine is not signed in to capture.",
   );
   // Only reads: spooled() would make the spool folder.
-  const waiting = existsSync(join(dataDir, SPOOL_DIR)) ? spooled(dataDir).length : 0;
-  if (waiting > 0) lines.push(`${turns(waiting)} waiting to be sent.`);
+  const spool = existsSync(join(dataDir, SPOOL_DIR)) ? spooled(dataDir) : [];
+  const now = (context.now ?? Date.now)();
+  const { exclusions } = readControls(dataDir);
+  const kept = heldKeys(spool, exclusions, context.home ?? homedir(), now).size;
+  if (spool.length > kept) lines.push(`${turns(spool.length - kept)} waiting to be sent.`);
+  if (kept > 0) {
+    lines.push(
+      `${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 86_400_000} days.`,
+    );
+  }
   const failures = readState(dataDir).failures;
   if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
   if (serverOff(dataDir)) lines.push(serverOffText());

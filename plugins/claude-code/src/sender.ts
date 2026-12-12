@@ -39,14 +39,15 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { turnOff } from "./capture.ts";
 import type { Fetch } from "./http.ts";
 import { pruneLedgers } from "./ledger.ts";
 import { originOf, PRODUCTION_ORIGIN, refresh } from "./oauth.ts";
 import { type Exclusions, readControls } from "./policy.ts";
-import { flush, httpSender, type SendAnswer } from "./send.ts";
-import { deleteSpool, spooled, writeAtomic } from "./spool.ts";
+import { flush, heldKeys, httpSender, type SendAnswer } from "./send.ts";
+import { deleteSpool, enforceCaps, spooled, writeAtomic } from "./spool.ts";
 import {
   type Grant,
   GrantNotKeptError,
@@ -98,6 +99,8 @@ export interface RunOptions {
   readonly log?: Log;
   /** The MCP host this plugin is set up for. Turns go there and nowhere else. */
   readonly origin?: string;
+  /** The person's home folder, which their lists are read against. */
+  readonly home?: string;
 }
 
 /**
@@ -668,6 +671,8 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
         await sleep(wait);
         continue;
       }
+      // A held turn ages out here too, not only when a new one is spooled.
+      enforceCaps(dataDir, now());
       if (spooled(dataDir).length === 0) return "sent";
       if (requests >= MAX_REQUESTS_PER_RUN) {
         log("sender.capped", { sent, requests });
@@ -696,14 +701,21 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
         fetch: fetchFn,
         now,
       });
+      // Read here, after the sign-in was renewed, so what the person excluded while the run
+      // waited still holds its turns.
+      const { exclusions } = readControls(dataDir);
       let last: SendAnswer | undefined;
-      const outcome = await flush(dataDir, {
-        async send(body) {
-          requests += 1;
-          last = await http.send(body);
-          return last;
+      const outcome = await flush(
+        dataDir,
+        {
+          async send(body) {
+            requests += 1;
+            last = await http.send(body);
+            return last;
+          },
         },
-      });
+        (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()),
+      );
       switch (outcome) {
         case "empty":
           return "sent";
