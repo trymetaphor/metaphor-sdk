@@ -14,8 +14,8 @@ type Table = Map<string, Value>;
 const OTHER = Symbol("other");
 const SERVER = ["mcp_servers", "metaphor"];
 
-/** Any line that opens a table this reader doesn't follow, such as `[[hooks]]`. */
-const OTHER_TABLE = /^\s*\[/;
+/** Any line that opens a table, `[name]`, or an array of tables, `[[name]]`. */
+const HEADER = /^\s*\[/;
 
 export function codexServer(text: string): CodexServer {
   let table: readonly string[] = [];
@@ -23,18 +23,19 @@ export function codexServer(text: string): CodexServer {
   let url: string | undefined;
   for (const line of withoutLongValues(text).split(/\r?\n/)) {
     const reader = new LineReader(line);
-    if (/^\s*\[\s*[^[]/.test(line)) {
+    if (HEADER.test(line)) {
+      const array = /^\s*\[\[/.test(line);
       reader.expect("[");
+      if (array) reader.expect("[");
       const name = reader.key();
-      table = name !== undefined && reader.expect("]") && reader.rest() ? name : ["?"];
-      if (startsWith(table, SERVER)) found = true;
-      continue;
-    }
-    // A table this reader doesn't follow ends the server's, so a later url isn't read as its.
-    // A nested array's line starting with "[" ends it too, which can only make setup add the
-    // server again, never skip it.
-    if (OTHER_TABLE.test(line)) {
-      table = ["?"];
+      // Only a plain table with nothing after it but a comment is followed. Any other header
+      // ends the server's table, so a later url isn't read as its. A nested array's line
+      // starting with "[" ends it too, which can only make setup add the server again.
+      table = !array && name !== undefined && reader.expect("]") && reader.rest() ? name : ["?"];
+      // A header naming the server or a table inside it means Codex holds something under the
+      // name, even when the header is an array of tables or has junk after it. Reporting
+      // nothing there would have `--remove` leave it.
+      if (name !== undefined && startsWith(name, SERVER)) found = true;
       continue;
     }
     const pair = reader.pair();

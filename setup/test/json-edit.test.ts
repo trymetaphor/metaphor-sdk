@@ -92,6 +92,36 @@ describe("planEntry", () => {
     const before = '{"mcpServers": {}, "mcpServers": {"x": {}}}';
     expect(planEntry(before, PATH, ENTRY)).toMatchObject({ kind: "unreadable" });
   });
+
+  it("adds lines that end as the file's do, at LF, CRLF and lone CR line ends", () => {
+    const layouts = [
+      // Another server already there.
+      ["{", '  "mcpServers": {', '    "a": 1', "  }", "}", ""],
+      // No mcpServers yet, under a tab indent.
+      ["{", '\t"theme": "dark"', "}", ""],
+      // An old entry, replaced.
+      [
+        "{",
+        "  // mine",
+        '  "mcpServers": {',
+        '    "metaphor": { "url": "https://old.test" }',
+        "  }",
+        "}",
+        "",
+      ],
+    ];
+    for (const rows of layouts) {
+      const lf = planEntry(rows.join("\n"), PATH, ENTRY);
+      if (lf.kind !== "write") throw new Error(lf.kind);
+      for (const eol of ["\r\n", "\r"]) {
+        const before = rows.join(eol);
+        expect(planEntry(before, PATH, ENTRY), JSON.stringify(before)).toEqual({
+          kind: "write",
+          after: lf.after.replaceAll("\n", eol),
+        });
+      }
+    }
+  });
 });
 
 describe("planRemoval", () => {
@@ -138,6 +168,31 @@ describe("planRemoval", () => {
     if (plan.kind !== "write") throw new Error(plan.kind);
     expect(JSON.parse(plan.after)).toEqual({ mcpServers: {} });
     expect(plan.after.replace(/\r\n/g, "")).not.toContain("\n");
+  });
+
+  it("takes the entry's whole line, leaving no blank one, at LF, CRLF and lone CR line ends", () => {
+    for (const eol of ["\n", "\r\n", "\r"]) {
+      const lines = (...rows: string[]) => [...rows, ""].join(eol);
+      for (const [before, after] of [
+        [
+          lines("{", '  "mcpServers": {', '    "a": 1,', `    "metaphor": {}`, "  }", "}"),
+          lines("{", '  "mcpServers": {', '    "a": 1', "  }", "}"),
+        ],
+        [
+          lines("{", '  "mcpServers": {', `    "metaphor": {},`, '    "a": 1', "  }", "}"),
+          lines("{", '  "mcpServers": {', '    "a": 1', "  }", "}"),
+        ],
+        [
+          lines("{", '  "mcpServers": {', '    "a": 1, // a', `    "metaphor": {} `, "  }", "}"),
+          lines("{", '  "mcpServers": {', '    "a": 1 // a', "  }", "}"),
+        ],
+      ]) {
+        expect(planRemoval(before, PATH), JSON.stringify(before)).toEqual({
+          kind: "write",
+          after,
+        });
+      }
+    }
   });
 
   it("undoes what planEntry added", () => {

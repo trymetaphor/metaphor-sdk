@@ -1,6 +1,6 @@
 // The command from end to end: what it shows, when it asks, and what it changes.
 
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PRODUCTION_MCP_ADDRESS } from "../src/addresses.ts";
@@ -290,6 +290,57 @@ describe("setup --remove", () => {
     expect(JSON.parse(await readFile(cursorFile(), "utf8"))).toEqual({ mcpServers: { other: {} } });
     expect(io.output()).toContain("Claude Code: removed.");
     expect(io.output()).not.toContain("sign in");
+  });
+
+  it("leaves a file that changed, became unreadable or went away while it asked", async () => {
+    const before = `{ "mcpServers": { "metaphor": { "url": "${PRODUCTION_MCP_ADDRESS}" }, "other": {} } }\n`;
+    const edited = '{ "mcpServers": { "other": {} } }\n';
+    const notText = Buffer.from([0x7b, 0xff, 0x7d]);
+    const cases: { name: string; edit: () => Promise<void>; check: () => Promise<void> }[] = [
+      {
+        name: "edited",
+        edit: () => writeFile(cursorFile(), edited),
+        check: async () => expect(await readFile(cursorFile(), "utf8")).toBe(edited),
+      },
+      {
+        name: "not UTF-8",
+        edit: () => writeFile(cursorFile(), notText),
+        check: async () => expect(await readFile(cursorFile())).toEqual(notText),
+      },
+      {
+        name: "a folder",
+        edit: async () => {
+          await rm(cursorFile());
+          await mkdir(cursorFile());
+        },
+        check: async () => expect((await stat(cursorFile())).isDirectory()).toBe(true),
+      },
+      {
+        name: "deleted",
+        edit: () => rm(cursorFile()),
+        check: () => expect(stat(cursorFile())).rejects.toThrow(),
+      },
+    ];
+    for (const { name, edit, check } of cases) {
+      await rm(join(m.home, ".cursor"), { recursive: true, force: true });
+      await m.file(".cursor/mcp.json", before);
+      const chunks: string[] = [];
+      const io: Io = {
+        out: (text) => chunks.push(text),
+        err: (text) => chunks.push(text),
+        ask: async () => {
+          await edit();
+          return "y";
+        },
+      };
+      expect(await main(["--remove", "--agent", "cursor"], io, m.host), name).toBe(1);
+      expect(chunks.join(""), name).toContain("changed after setup read it");
+      await check();
+      // No half-written file is left beside it.
+      expect(await readdir(join(m.home, ".cursor")), name).toEqual(
+        name === "deleted" ? [] : ["mcp.json"],
+      );
+    }
   });
 
   it("stops an agent's steps at the first that fails, and exits 1", async () => {

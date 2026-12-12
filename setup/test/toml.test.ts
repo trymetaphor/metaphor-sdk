@@ -83,6 +83,46 @@ describe("codexServer", () => {
     expect(codexServer(text)).toEqual({ kind: "url", url: ADDRESS });
   });
 
+  it("finds a server that only has tables inside it", () => {
+    for (const text of [
+      '[mcp_servers.metaphor.env]\nTOKEN = "x"\n[mcp_servers.metaphor.http_headers]\nA = "b"\n',
+      '[mcp_servers]\n[mcp_servers.metaphor.env]\nurl = "https://x.test"\n',
+      '[[mcp_servers.metaphor.tools]]\nname = "x"\n',
+    ]) {
+      expect(codexServer(text), text).toEqual({ kind: "other" });
+    }
+    const later = `[mcp_servers.metaphor.env]\nA = "1"\n[mcp_servers.metaphor]\nurl = "${ADDRESS}"\n`;
+    expect(codexServer(later)).toEqual({ kind: "url", url: ADDRESS });
+    for (const text of [
+      '[mcp_servers.other.env]\nA = "1"\n',
+      '[[mcp_servers.other.tools]]\nname = "x"\n',
+      '[mcp_servers.metaphor-old.env]\nA = "1"\n',
+    ]) {
+      expect(codexServer(text), text).toEqual({ kind: "none" });
+    }
+  });
+
+  it("says the server is there, but reads no url, when its header has junk after it", () => {
+    for (const text of [
+      `[mcp_servers.metaphor] junk\nurl = "${ADDRESS}"\n`,
+      `[mcp_servers.metaphor] url = "${ADDRESS}"\n`,
+      `[mcp_servers.metaphor]]\nurl = "${ADDRESS}"\n`,
+      `[mcp_servers.metaphor\nurl = "${ADDRESS}"\n`,
+      `[[mcp_servers.metaphor]\nurl = "${ADDRESS}"\n`,
+      `[mcp_servers.metaphor.env] x\n`,
+    ]) {
+      expect(codexServer(text), text).toEqual({ kind: "other" });
+    }
+    // Junk after a later header ends the server's table there.
+    for (const header of ["[mcp_servers.metaphor.env] junk", "[other] junk"]) {
+      const text = `[mcp_servers.metaphor]\nurl = "${ADDRESS}"\n${header}\nurl = "https://x.test"\n`;
+      expect(codexServer(text), text).toEqual({ kind: "url", url: ADDRESS });
+    }
+    expect(codexServer('[mcp_servers.other] junk\nurl = "https://x.test"\n')).toEqual({
+      kind: "none",
+    });
+  });
+
   it("never takes an array's lines for a table", () => {
     const text = `[mcp_servers.metaphor]\nargs = [\n  ["a"],\n  [ "b" ]\n]\nurl = "${ADDRESS}"\n`;
     expect(codexServer(text)).toEqual({ kind: "url", url: ADDRESS });

@@ -43,7 +43,7 @@ export function planEntry(
     if (node === undefined) break;
   }
   if (node !== undefined && same(valueAt(node), entry)) return { kind: "same" };
-  const style = { eol: before.includes("\r\n") ? "\r\n" : "\n", unit: indentOf(before) };
+  const style = { eol: eolOf(before), unit: indentOf(before) };
   const after = withEntry(before, root, path, entry, style);
   // Read the result back, so a file this edit misjudged is never written.
   const check = readTree(after);
@@ -132,16 +132,19 @@ function withoutProperty(
     end = after + 1;
     while (/[ \t]/.test(text[end] ?? "")) end += 1;
   }
-  // A property on lines of its own goes with those lines.
-  const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-  const lineEnd = text.indexOf("\n", end);
+  // A property on lines of its own goes with those lines. A line ends at LF, CRLF or a lone
+  // CR, as it does for jsonc-parser.
+  const lineStart =
+    Math.max(text.lastIndexOf("\n", start - 1), text.lastIndexOf("\r", start - 1)) + 1;
+  const lineBreak = text.slice(end).search(/[\r\n]/);
   if (
     /^[ \t]*$/.test(text.slice(lineStart, start)) &&
-    lineEnd !== -1 &&
-    /^[ \t\r]*$/.test(text.slice(end, lineEnd))
+    lineBreak !== -1 &&
+    /^[ \t]*$/.test(text.slice(end, end + lineBreak))
   ) {
+    const lineEnd = end + lineBreak;
     start = lineStart;
-    end = lineEnd + 1;
+    end = lineEnd + (text.startsWith("\r\n", lineEnd) ? 2 : 1);
   }
   const cut = text.slice(0, start) + text.slice(end);
   // The last property: the comma after the one before it would now trail, so it goes too.
@@ -251,7 +254,7 @@ function withEntry(
   const indent = lineIndent(text, last.offset);
   const property = `${JSON.stringify(key)}: ${serialise(value, indent, style)}`;
   const anchor = comma ?? end;
-  const lineEnd = text.slice(anchor).search(/\r?\n/) + anchor;
+  const lineEnd = text.slice(anchor).search(/[\r\n]/) + anchor;
   const added = splice(text, lineEnd, lineEnd, `${style.eol}${indent}${property}`);
   return comma === undefined ? splice(added, end, end, ",") : added;
 }
@@ -273,7 +276,8 @@ function splice(text: string, from: number, to: number, insert: string): string 
 }
 
 function lineIndent(text: string, offset: number): string {
-  const start = Math.max(text.lastIndexOf("\n", offset - 1) + 1, 0);
+  const start =
+    Math.max(text.lastIndexOf("\n", offset - 1), text.lastIndexOf("\r", offset - 1)) + 1;
   return /^[ \t]*/.exec(text.slice(start))?.[0] ?? "";
 }
 
@@ -356,10 +360,20 @@ function same(a: unknown, b: unknown): boolean {
   );
 }
 
+/**
+ * The file's own line end: CRLF if it has one, else LF, else a lone CR. A line ends at any of
+ * the three for jsonc-parser, so an added line must end the way the file's lines do.
+ */
+function eolOf(text: string): string {
+  if (text.includes("\r\n")) return "\r\n";
+  if (text.includes("\n") || !text.includes("\r")) return "\n";
+  return "\r";
+}
+
 /** The file's own indent: a tab, or the smallest run of spaces that starts a line. */
 function indentOf(text: string): string {
   let smallest: number | undefined;
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.split(/\r\n|\r|\n/)) {
     const lead = /^([ \t]+)\S/.exec(line)?.[1];
     if (lead === undefined) continue;
     if (lead.startsWith("\t")) return "\t";
