@@ -199,4 +199,123 @@ describe("setup", () => {
       await win.cleanup();
     }
   });
+
+  it("shows each new agent's entry in full, and masks another server's key", async () => {
+    const other =
+      '"other": { "url": "https://other.test", "headers": { "Authorization": "Bearer hush" } }';
+    await m.file(".copilot/mcp-config.json", `{ "mcpServers": { ${other} } }`);
+    await m.file(".config/devin/mcp_config.json", `{ "mcpServers": { ${other} } }`);
+    await m.file(".gemini/settings.json", `{ "mcpServers": { ${other} } }`);
+    const io = session(undefined);
+    const argv = ["--dry-run", "--agent", "vscode", "--agent", "windsurf", "--agent", "gemini"];
+    expect(await main(argv, io, m.host)).toBe(0);
+    const shown = io.output();
+    expect(shown).not.toContain("hush");
+    expect(shown).not.toContain("other.test");
+    expect(shown).toContain('"type":"http"');
+    expect(shown).toContain('"tools":["*"]');
+    expect(shown).toContain(`"serverUrl":"${PRODUCTION_MCP_ADDRESS}"`);
+    expect(shown).toContain(`"httpUrl":"${PRODUCTION_MCP_ADDRESS}"`);
+    expect(m.ran).toEqual([]);
+  });
+});
+
+describe("setup --remove", () => {
+  it("says there is nothing to remove, and exits 0, when nothing is set up", async () => {
+    await everyAgent();
+    const io = session("y");
+    expect(await main(["--remove"], io, m.host)).toBe(0);
+    expect(io.output()).toContain("Nothing to remove");
+    expect(io.asked).toEqual([]);
+    expect(m.ran).toEqual([]);
+  });
+
+  it("exits 0 when it finds no agent", async () => {
+    const io = session("y");
+    expect(await main(["--remove"], io, m.host)).toBe(0);
+    expect(io.output()).toContain("nothing to remove");
+  });
+
+  it("exits 0 for a named agent that isn't on the machine", async () => {
+    for (const agent of ["codex", "claude-code", "cursor"]) {
+      const io = session("y");
+      expect(await main(["--remove", "--agent", agent], io, m.host), agent).toBe(0);
+      expect(io.output()).toContain("Nothing to remove");
+    }
+  });
+
+  it("takes out an entry left for an agent it doesn't find", async () => {
+    const entry = `{ "mcpServers": { "metaphor": { "serverUrl": "${PRODUCTION_MCP_ADDRESS}" } } }`;
+    await m.file(".config/devin/mcp_config.json", entry);
+    await m.file(".copilot/mcp-config.json", entry);
+    const io = session("y");
+    expect(await main(["--remove", "--yes"], io, m.host)).toBe(0);
+    expect(io.output()).toContain("Windsurf: updated");
+    expect(io.output()).toContain("VS Code: updated");
+    expect(io.output()).not.toContain("Gemini CLI");
+    for (const file of [".config/devin/mcp_config.json", ".copilot/mcp-config.json"]) {
+      expect(await readFile(join(m.home, file), "utf8")).not.toContain(PRODUCTION_MCP_ADDRESS);
+    }
+  });
+
+  it("shows what it would take out and changes nothing on a dry run", async () => {
+    const before = `{ "mcpServers": { "metaphor": { "url": "${PRODUCTION_MCP_ADDRESS}" } } }`;
+    await m.file(".cursor/mcp.json", before);
+    const io = session("y");
+    expect(await main(["--remove", "--dry-run"], io, m.host)).toBe(0);
+    expect(io.output()).toContain(`"metaphor"`);
+    expect(io.asked).toEqual([]);
+    expect(await readFile(cursorFile(), "utf8")).toBe(before);
+  });
+
+  it("asks once, then takes the server out of each agent, with no sign-in after", async () => {
+    await everyAgent();
+    await m.file(".claude.json", JSON.stringify({ mcpServers: { metaphor: {} } }));
+    await m.file(
+      ".codex/config.toml",
+      `[mcp_servers.metaphor]\nurl = "${PRODUCTION_MCP_ADDRESS}"\n`,
+    );
+    await m.file(
+      ".cursor/mcp.json",
+      JSON.stringify({ mcpServers: { metaphor: { url: PRODUCTION_MCP_ADDRESS }, other: {} } }),
+    );
+    const io = session("y");
+    expect(await main(["--remove"], io, m.host)).toBe(0);
+    expect(io.asked).toHaveLength(1);
+    expect(m.ran.map((run) => run.args.join(" "))).toEqual([
+      "mcp remove --scope user metaphor",
+      "mcp logout metaphor",
+      "mcp remove metaphor",
+    ]);
+    expect(JSON.parse(await readFile(cursorFile(), "utf8"))).toEqual({ mcpServers: { other: {} } });
+    expect(io.output()).toContain("Claude Code: removed.");
+    expect(io.output()).not.toContain("sign in");
+  });
+
+  it("stops an agent's steps at the first that fails, and exits 1", async () => {
+    await m.command("codex");
+    await m.file(
+      ".codex/config.toml",
+      `[mcp_servers.metaphor]\nurl = "${PRODUCTION_MCP_ADDRESS}"\n`,
+    );
+    m.exits.set("codex", 1);
+    const io = session(undefined);
+    expect(await main(["--remove", "-y"], io, m.host)).toBe(1);
+    expect(m.ran.map((run) => run.args[1])).toEqual(["logout"]);
+  });
+
+  it("prints the commands on Windows and runs none", async () => {
+    const win = await machine("win32");
+    try {
+      await writeFile(join(win.bin, "claude.cmd"), "");
+      await win.file(".claude.json", JSON.stringify({ mcpServers: { metaphor: {} } }));
+      const io = session("y");
+      expect(await main(["--remove"], io, { ...win.host, env: { PATH: win.bin } })).toBe(0);
+      expect(win.ran).toEqual([]);
+      expect(io.output()).toContain("Run it yourself");
+      expect(io.output()).toContain("claude mcp remove --scope user metaphor");
+    } finally {
+      await win.cleanup();
+    }
+  });
 });

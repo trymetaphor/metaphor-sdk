@@ -9,13 +9,19 @@ import {
   AGENT_NAMES,
   AGENTS,
   CLAUDE_CODE_REMOVE_ARGS,
+  CODEX_LOGOUT_ARGS,
+  CODEX_REMOVE_ARGS,
   claudeCodeAddArgs,
   codexAddArgs,
   commandLine,
   cursorEntry,
+  ENTRY_WORDS,
+  geminiEntry,
   opencodeEntry,
   SERVER_NAME,
   SIGN_IN,
+  vscodeEntry,
+  windsurfEntry,
 } from "../src/agents.ts";
 
 const ADDRESS = PRODUCTION_MCP_ADDRESS;
@@ -54,15 +60,34 @@ describe("the agents", () => {
     );
   });
 
-  it("add it by its address in Codex", () => {
+  it("add it by its address in Codex, and log out before removing it", () => {
     expect(commandLine("codex", codexAddArgs(ADDRESS))).toBe(
       `codex mcp add metaphor --url ${ADDRESS}`,
     );
+    expect(commandLine("codex", CODEX_LOGOUT_ARGS)).toBe("codex mcp logout metaphor");
+    expect(commandLine("codex", CODEX_REMOVE_ARGS)).toBe("codex mcp remove metaphor");
   });
 
   it("write only the address, never a header or key", () => {
     expect(cursorEntry(ADDRESS)).toEqual({ url: ADDRESS });
     expect(opencodeEntry(ADDRESS)).toEqual({ type: "remote", url: ADDRESS });
+    expect(vscodeEntry(ADDRESS)).toEqual({ type: "http", url: ADDRESS, tools: ["*"] });
+    expect(windsurfEntry(ADDRESS)).toEqual({ serverUrl: ADDRESS });
+    expect(geminiEntry(ADDRESS)).toEqual({ httpUrl: ADDRESS });
+  });
+
+  it("name every string an entry holds but the address, so a diff shows them", () => {
+    const entries = [
+      cursorEntry(ADDRESS),
+      opencodeEntry(ADDRESS),
+      vscodeEntry(ADDRESS),
+      windsurfEntry(ADDRESS),
+      geminiEntry(ADDRESS),
+    ];
+    const words = entries.flatMap((entry) =>
+      Object.values(entry).flatMap((value: unknown) => (Array.isArray(value) ? value : [value])),
+    );
+    for (const word of words) expect([ADDRESS, ...ENTRY_WORDS]).toContain(word);
   });
 
   it("each have a name and a way to sign in", () => {
@@ -73,5 +98,6 @@ describe("the agents", () => {
     expect(SIGN_IN["claude-code"]).toContain("claude mcp login metaphor");
     expect(SIGN_IN.codex).toContain("codex mcp login metaphor");
     expect(SIGN_IN.opencode).toContain("opencode mcp auth metaphor");
+    expect(SIGN_IN.gemini).toContain("/mcp auth metaphor");
   });
 });

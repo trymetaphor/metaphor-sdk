@@ -1,7 +1,7 @@
 // Adding Metaphor's entry to a JSON or JSONC settings file, changing nothing else.
 
 import { describe, expect, it } from "vitest";
-import { planEntry } from "../src/json-edit.ts";
+import { planEntry, planRemoval } from "../src/json-edit.ts";
 
 const ADDRESS = "https://mcp.metaphorlabs.io/mcp";
 const PATH = ["mcpServers", "metaphor"];
@@ -91,5 +91,156 @@ describe("planEntry", () => {
   it("refuses a file with the same key twice, since agents read one and it can't say which", () => {
     const before = '{"mcpServers": {}, "mcpServers": {"x": {}}}';
     expect(planEntry(before, PATH, ENTRY)).toMatchObject({ kind: "unreadable" });
+  });
+});
+
+describe("planRemoval", () => {
+  it("does nothing when there is no file, or no entry", () => {
+    expect(planRemoval(undefined, PATH)).toEqual({ kind: "same" });
+    expect(planRemoval("", PATH)).toEqual({ kind: "same" });
+    expect(planRemoval('{ "mcpServers": { "other": {} } }', PATH)).toEqual({ kind: "same" });
+    expect(planRemoval('{ "mcpServers": [] }', PATH)).toEqual({ kind: "same" });
+  });
+
+  it("takes out the entry alone, keeping other servers, comments and indentation", () => {
+    const before = [
+      "// Cursor's servers",
+      "{",
+      '    "mcpServers": {',
+      '        "other": { "url": "https://other.test", "headers": { "Authorization": "Bearer k" } },',
+      "        // ours",
+      `        "metaphor": { "url": "${ADDRESS}" },`,
+      '        "last": { "url": "https://last.test" }',
+      "    },",
+      '    "theme": "dark"',
+      "}",
+      "",
+    ].join("\n");
+    const plan = planRemoval(before, PATH);
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(plan.after).not.toContain("metaphor");
+    expect(plan.after).toContain("// Cursor's servers");
+    expect(plan.after).toContain('        "other": { "url": "https://other.test", "headers"');
+    expect(plan.after).toContain('        "last": { "url": "https://last.test" }');
+    expect(plan.after).toContain('    "theme": "dark"');
+    expect(JSON.parse(plan.after.replace(/^\s*\/\/.*$/gm, ""))).toEqual({
+      mcpServers: {
+        other: { url: "https://other.test", headers: { Authorization: "Bearer k" } },
+        last: { url: "https://last.test" },
+      },
+      theme: "dark",
+    });
+  });
+
+  it("leaves an empty mcpServers, and keeps Windows line ends", () => {
+    const before = `{\r\n  "mcpServers": {\r\n    "metaphor": { "url": "${ADDRESS}" }\r\n  }\r\n}\r\n`;
+    const plan = planRemoval(before, PATH);
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(JSON.parse(plan.after)).toEqual({ mcpServers: {} });
+    expect(plan.after.replace(/\r\n/g, "")).not.toContain("\n");
+  });
+
+  it("undoes what planEntry added", () => {
+    const before =
+      '{\n  // mine\n  "mcpServers": { "other": { "url": "https://other.test" } }\n}\n';
+    const added = planEntry(before, PATH, ENTRY);
+    if (added.kind !== "write") throw new Error(added.kind);
+    const removed = planRemoval(added.after, PATH);
+    if (removed.kind !== "write") throw new Error(removed.kind);
+    expect(removed.after).toContain("// mine");
+    expect(planRemoval(removed.after, PATH)).toEqual({ kind: "same" });
+  });
+
+  it("never leaves a trailing comma, which Gemini CLI's parser rejects, and keeps every comment", () => {
+    const before = [
+      "{",
+      '  "mcpServers": {',
+      '    "other": { "url": "https://other.test" }, // a, b',
+      `    /* x, y */ "metaphor": { "url": "${ADDRESS}" }`,
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const plan = planRemoval(before, PATH);
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(plan.after).toBe(
+      [
+        "{",
+        '  "mcpServers": {',
+        '    "other": { "url": "https://other.test" } // a, b',
+        "    /* x, y */ ",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    for (const text of [
+      `{"mcpServers":{"a":1, "metaphor":{}}}`,
+      `{"mcpServers":{"metaphor":{}, "a":1}}`,
+      `{ "mcpServers": { "metaphor": {} } }`,
+    ]) {
+      const one = planRemoval(text, PATH);
+      if (one.kind !== "write") throw new Error(one.kind);
+      expect(one.after).not.toMatch(/,\s*[}\]]/);
+      expect(Object.keys(JSON.parse(one.after).mcpServers)).not.toContain("metaphor");
+    }
+  });
+
+  it("ends a line comment where the parser does, even at a lone carriage return", () => {
+    const before =
+      '{"x": [1,], "mcpServers": {"a": 1 // a\r , /* note\n , keep */ "metaphor": {}}}';
+    const plan = planRemoval(before, PATH);
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(plan.after).toBe('{"x": [1,], "mcpServers": {"a": 1 // a\r  /* note\n , keep */ }}');
+  });
+
+  it("takes a comment between the entry and its comma with the entry", () => {
+    const plan = planRemoval('{"mcpServers": {"a": 1, "metaphor": {} /* ours */, "b": 2}}', PATH);
+    expect(plan).toEqual({ kind: "write", after: '{"mcpServers": {"a": 1, "b": 2}}' });
+  });
+
+  it("refuses a file that ends inside a comment or a string", () => {
+    for (const before of [
+      '{"mcpServers": {"metaphor": {}} /*',
+      '{"mcpServers": {"metaphor": {}} "',
+    ]) {
+      expect(planRemoval(before, PATH)).toMatchObject({ kind: "unreadable" });
+      expect(planEntry(before, PATH, {})).toMatchObject({ kind: "unreadable" });
+    }
+  });
+
+  it("refuses a file nested deeper than any settings go, rather than running out of stack", () => {
+    const deep = `{"other": ${"[".repeat(5000)}${"]".repeat(5000)}, "mcpServers": {"metaphor": {}}}`;
+    expect(planRemoval(deep, PATH)).toMatchObject({ kind: "unreadable" });
+    expect(planEntry(deep, PATH, {})).toMatchObject({ kind: "unreadable" });
+  });
+
+  it("never takes a comma inside a comment for the one to cut", () => {
+    const before = `{\n  "mcpServers": {\n    "a": 1, /* one, */\n    "metaphor": {} // ours, for now\n  }\n}\n`;
+    const plan = planRemoval(before, PATH);
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(plan.after).toBe(
+      `{\n  "mcpServers": {\n    "a": 1 /* one, */\n     // ours, for now\n  }\n}\n`,
+    );
+  });
+
+  it("keeps a trailing comma only where the file already had one", () => {
+    const plan = planRemoval(
+      '{\n  "mcpServers": {\n    "a": 1,\n    "metaphor": {},\n  }\n}\n',
+      PATH,
+    );
+    if (plan.kind !== "write") throw new Error(plan.kind);
+    expect(plan.after).toBe('{\n  "mcpServers": {\n    "a": 1,\n  }\n}\n');
+  });
+
+  it("leaves a file it can't read, or one with the key twice", () => {
+    expect(planRemoval("{ nope", PATH).kind).toBe("unreadable");
+    expect(
+      planRemoval(`{ "mcpServers": { "metaphor": {}, "metaphor": { "url": "${ADDRESS}" } } }`, PATH)
+        .kind,
+    ).toBe("unreadable");
+    expect(planRemoval('{ "mcpServers": {}, "mcpServers": { "metaphor": {} } }', PATH).kind).toBe(
+      "unreadable",
+    );
   });
 });

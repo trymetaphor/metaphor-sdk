@@ -1,28 +1,33 @@
 // Reading the address of Metaphor's server out of Codex's config.toml. Setup never writes this
-// file: `codex mcp add` does. So a reader that finds the plain shape `codex mcp add` writes is
-// enough, and anything else under that name is reported as there but unread.
+// file: `codex mcp add` does. The reader follows every way TOML can name the server (a table,
+// dotted keys, an inline table) because `--remove` relies on it to find the entry and to know
+// whether Codex holds a sign-in for it. Anything else under that name is there but unread.
 
 export type CodexServer =
   | { readonly kind: "none" }
   | { readonly kind: "url"; readonly url: string }
   | { readonly kind: "other" };
 
-const HEADER = /^\s*\[\s*([^[\]]+?)\s*\]\s*(?:#.*)?$/;
-/** Any other line that opens a table, such as an array of tables (`[[hooks]]`). */
+/** A value as this reader sees it: a string, a table, or something it doesn't follow. */
+type Value = string | Table | typeof OTHER;
+type Table = Map<string, Value>;
+const OTHER = Symbol("other");
+const SERVER = ["mcp_servers", "metaphor"];
+
+/** Any line that opens a table this reader doesn't follow, such as `[[hooks]]`. */
 const OTHER_TABLE = /^\s*\[/;
-const URL_LINE = /^\s*url\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(?:#.*)?$/;
-const KEY = /^\s*("?)metaphor\1\s*[.=]/;
-const DOTTED = /^\s*mcp_servers\s*\.\s*("?)metaphor\1\s*[.=]/;
 
 export function codexServer(text: string): CodexServer {
-  let table: string[] = [];
+  let table: readonly string[] = [];
   let found = false;
   let url: string | undefined;
   for (const line of withoutLongValues(text).split(/\r?\n/)) {
-    const header = HEADER.exec(line);
-    if (header?.[1] !== undefined) {
-      table = segments(header[1]);
-      if (table[0] === "mcp_servers" && table[1] === "metaphor") found = true;
+    const reader = new LineReader(line);
+    if (/^\s*\[\s*[^[]/.test(line)) {
+      reader.expect("[");
+      const name = reader.key();
+      table = name !== undefined && reader.expect("]") && reader.rest() ? name : ["?"];
+      if (startsWith(table, SERVER)) found = true;
       continue;
     }
     // A table this reader doesn't follow ends the server's, so a later url isn't read as its.
@@ -32,22 +37,159 @@ export function codexServer(text: string): CodexServer {
       table = ["?"];
       continue;
     }
-    if (table.length === 2 && table[0] === "mcp_servers" && table[1] === "metaphor") {
-      const match = URL_LINE.exec(line);
-      if (match !== null) url = match[1] ?? match[2];
-    } else if (table.length === 1 && table[0] === "mcp_servers" && KEY.test(line)) {
-      found = true;
-    } else if (table.length === 0 && DOTTED.test(line)) {
-      found = true;
-    }
+    const pair = reader.pair();
+    if (pair === undefined) continue;
+    const server = at(nest([...table, ...pair.key], pair.value), SERVER);
+    if (server === undefined) continue;
+    found = true;
+    const value = server instanceof Map ? server.get("url") : undefined;
+    if (typeof value === "string") url = value;
   }
   if (url !== undefined) return { kind: "url", url };
   return found ? { kind: "other" } : { kind: "none" };
 }
 
-/** A table name's dotted parts, with quotes taken off. */
-function segments(name: string): string[] {
-  return name.split(".").map((part) => part.trim().replace(/^(["'])(.*)\1$/, "$2"));
+function startsWith(path: readonly string[], prefix: readonly string[]): boolean {
+  return prefix.every((part, index) => path[index] === part);
+}
+
+/** The value at `path` inside the value, if every step is a table that has it. */
+function at(value: Value, path: readonly string[]): Value | undefined {
+  let current: Value | undefined = value;
+  for (const part of path) current = current instanceof Map ? current.get(part) : undefined;
+  return current;
+}
+
+function nest(path: readonly string[], value: Value): Value {
+  return path.reduceRight<Value>((inner, part) => new Map([[part, inner]]), value);
+}
+
+/** A table with `value` set at a dotted key, merging into tables the key already made. */
+function set(table: Table, key: readonly string[], value: Value): void {
+  const [first, ...rest] = key;
+  if (first === undefined) return;
+  if (rest.length === 0) {
+    table.set(first, value);
+    return;
+  }
+  const inner = table.get(first);
+  const next = inner instanceof Map ? inner : new Map<string, Value>();
+  table.set(first, next);
+  set(next, rest, value);
+}
+
+const BARE = /[A-Za-z0-9_-]/;
+
+/**
+ * Reads one line's key and value. Strings with escapes are left unread, as is any value that
+ * isn't a string or an inline table, so a url is only ever taken from a plain string.
+ */
+class LineReader {
+  private at = 0;
+  private readonly line: string;
+
+  constructor(line: string) {
+    this.line = line;
+  }
+
+  /** The line as `key = value`, with only a comment after it, or undefined. */
+  pair(): { key: string[]; value: Value } | undefined {
+    const key = this.key();
+    if (key === undefined || !this.expect("=")) return undefined;
+    const value = this.value();
+    return value !== undefined && this.rest() ? { key, value } : undefined;
+  }
+
+  /** A dotted key's parts, with quotes taken off. */
+  key(): string[] | undefined {
+    const parts: string[] = [];
+    for (;;) {
+      this.space();
+      const part = this.part();
+      if (part === undefined) return undefined;
+      parts.push(part);
+      this.space();
+      if (this.line[this.at] !== ".") return parts;
+      this.at += 1;
+    }
+  }
+
+  expect(char: string): boolean {
+    this.space();
+    if (this.line[this.at] !== char) return false;
+    this.at += 1;
+    return true;
+  }
+
+  /** Whether nothing but spaces and a comment is left. */
+  rest(): boolean {
+    this.space();
+    return this.at >= this.line.length || this.line[this.at] === "#";
+  }
+
+  private part(): string | undefined {
+    const char = this.line[this.at];
+    if (char === '"' || char === "'") {
+      const value = this.string();
+      return typeof value === "string" ? value : undefined;
+    }
+    const start = this.at;
+    while (BARE.test(this.line[this.at] ?? "")) this.at += 1;
+    return this.at > start ? this.line.slice(start, this.at) : undefined;
+  }
+
+  private value(): Value | undefined {
+    this.space();
+    const char = this.line[this.at];
+    if (char === '"' || char === "'") return this.string();
+    if (char === "{") return this.table();
+    // An array was blanked to spaces, so a value can be empty. Anything else runs to the next
+    // separator.
+    while (this.at < this.line.length && !/[,}#\s]/.test(this.line[this.at] ?? "")) this.at += 1;
+    return OTHER;
+  }
+
+  private string(): string | typeof OTHER | undefined {
+    const quote = this.line[this.at] ?? "";
+    if (this.line.startsWith(quote.repeat(3), this.at)) {
+      const close = this.line.indexOf(quote.repeat(3), this.at + 3);
+      if (close === -1) return undefined;
+      this.at = close + 3;
+      return OTHER;
+    }
+    let escaped = false;
+    for (let index = this.at + 1; index < this.line.length; index += 1) {
+      const char = this.line[index];
+      if (quote === '"' && char === "\\") {
+        escaped = true;
+        index += 1;
+      } else if (char === quote) {
+        const inside = this.line.slice(this.at + 1, index);
+        this.at = index + 1;
+        return escaped ? OTHER : inside;
+      }
+    }
+    return undefined;
+  }
+
+  private table(): Table | undefined {
+    this.at += 1;
+    const table: Table = new Map();
+    if (this.expect("}")) return table;
+    for (;;) {
+      const key = this.key();
+      if (key === undefined || !this.expect("=")) return undefined;
+      const value = this.value();
+      if (value === undefined) return undefined;
+      set(table, key, value);
+      if (this.expect("}")) return table;
+      if (!this.expect(",")) return undefined;
+    }
+  }
+
+  private space(): void {
+    while (this.line[this.at] === " " || this.line[this.at] === "\t") this.at += 1;
+  }
 }
 
 /**

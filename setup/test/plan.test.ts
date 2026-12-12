@@ -366,6 +366,143 @@ describe("OpenCode", () => {
   });
 });
 
+describe("VS Code", () => {
+  const copilot = () => join(m.home, ".copilot", "mcp-config.json");
+
+  it("is found by its command or its own folder, not by Copilot's", async () => {
+    await mkdir(join(m.home, ".copilot"));
+    expect(await detectAgents(m.host)).toEqual([]);
+    await mkdir(join(m.home, "Library", "Application Support", "Code"), { recursive: true });
+    expect(await detectAgents(m.host)).toEqual(["vscode"]);
+    const other = await machine("linux");
+    try {
+      await other.command("code-insiders");
+      expect(await detectAgents(other.host)).toEqual(["vscode"]);
+    } finally {
+      await other.cleanup();
+    }
+  });
+
+  it("adds an HTTP entry to Copilot's own mcp-config.json, which VS Code's Copilot reads", async () => {
+    const change = await planAgent("vscode", ADDRESS, m.host);
+    expect(change).toMatchObject({ kind: "file", path: copilot(), before: undefined });
+    if (change.kind !== "file") return;
+    expect(JSON.parse(change.after)).toEqual({
+      mcpServers: { metaphor: { type: "http", url: ADDRESS, tools: ["*"] } },
+    });
+  });
+
+  it("keeps the person's comments and servers, and does nothing the second time", async () => {
+    const before =
+      '{\n  // Copilot CLI\n  "mcpServers": { "gh": { "type": "local", "command": "gh" } }\n}\n';
+    await m.file(".copilot/mcp-config.json", before);
+    const change = await planAgent("vscode", ADDRESS, m.host);
+    if (change.kind !== "file") throw new Error(change.kind);
+    expect(change.after).toContain("// Copilot CLI");
+    expect(change.after).toContain('"gh": { "type": "local", "command": "gh" }');
+    await writeFile(copilot(), change.after);
+    expect(await planAgent("vscode", ADDRESS, m.host)).toMatchObject({ kind: "same" });
+  });
+
+  it("follows COPILOT_HOME, and never writes under a relative one", async () => {
+    const folder = join(m.root, "copilot");
+    const host = { ...m.host, env: { ...m.host.env, COPILOT_HOME: folder } };
+    expect(await planAgent("vscode", ADDRESS, host)).toMatchObject({
+      kind: "file",
+      path: join(folder, "mcp-config.json"),
+    });
+    const relative = { ...m.host, env: { ...m.host.env, COPILOT_HOME: "copilot" } };
+    const change = await inFolder(m.root, () => planAgent("vscode", ADDRESS, relative));
+    if (change.kind !== "manual") throw new Error(change.kind);
+    expect(change.reason).toContain("COPILOT_HOME");
+    expect(change.snippet).toContain(ADDRESS);
+  });
+});
+
+describe("Windsurf", () => {
+  it("is found by its command or its old folder", async () => {
+    await mkdir(join(m.home, ".codeium", "windsurf"), { recursive: true });
+    expect(await detectAgents(m.host)).toEqual(["windsurf"]);
+  });
+
+  it("adds a serverUrl entry to the file Cascade reads, not the old discovery one", async () => {
+    await m.file(".codeium/windsurf/mcp_config.json", "{}");
+    const change = await planAgent("windsurf", ADDRESS, m.host);
+    expect(change).toMatchObject({
+      kind: "file",
+      path: join(m.home, ".config", "devin", "mcp_config.json"),
+    });
+    if (change.kind !== "file") return;
+    expect(JSON.parse(change.after)).toEqual({ mcpServers: { metaphor: { serverUrl: ADDRESS } } });
+  });
+
+  it("follows XDG_CONFIG_HOME, and never writes under a relative one", async () => {
+    const xdg = join(m.root, "xdg");
+    expect(
+      await planAgent("windsurf", ADDRESS, {
+        ...m.host,
+        env: { ...m.host.env, XDG_CONFIG_HOME: xdg },
+      }),
+    ).toMatchObject({ kind: "file", path: join(xdg, "devin", "mcp_config.json") });
+    const relative = { ...m.host, env: { ...m.host.env, XDG_CONFIG_HOME: "xdg" } };
+    const change = await inFolder(m.root, () => planAgent("windsurf", ADDRESS, relative));
+    expect(change).toMatchObject({ kind: "manual" });
+  });
+
+  it("uses APPDATA on Windows, and asks for a hand without one", async () => {
+    const win = await machine("win32");
+    try {
+      // On this test machine the Windows path is never there, so setup only reads and finds nothing.
+      const appData = "C:\\Users\\dev\\AppData\\Roaming";
+      const host = { ...win.host, env: { ...win.host.env, APPDATA: appData } };
+      const change = await planAgent("windsurf", ADDRESS, host);
+      expect(change).toMatchObject({
+        kind: "file",
+        path: join(appData, "devin", "mcp_config.json"),
+      });
+      const none = await planAgent("windsurf", ADDRESS, win.host);
+      if (none.kind !== "manual") throw new Error(none.kind);
+      expect(none.reason).toContain("APPDATA");
+      const relative = { ...win.host, env: { ...win.host.env, APPDATA: "Roaming" } };
+      expect(await planAgent("windsurf", ADDRESS, relative)).toMatchObject({ kind: "manual" });
+    } finally {
+      await win.cleanup();
+    }
+  });
+});
+
+describe("Gemini CLI", () => {
+  it("is found by its command or its settings file, not the folder Google's other tools share", async () => {
+    await mkdir(join(m.home, ".gemini", "antigravity"), { recursive: true });
+    expect(await detectAgents(m.host)).toEqual([]);
+    await m.file(".gemini/settings.json", "{}");
+    expect(await detectAgents(m.host)).toEqual(["gemini"]);
+  });
+
+  it("adds an httpUrl entry, which Gemini CLI reads as streamable HTTP", async () => {
+    await m.file(".gemini/settings.json", '{\n  // mine\n  "ui": { "theme": "GitHub" }\n}\n');
+    const change = await planAgent("gemini", ADDRESS, m.host);
+    if (change.kind !== "file") throw new Error(change.kind);
+    expect(change.path).toBe(join(m.home, ".gemini", "settings.json"));
+    expect(change.after).toContain("// mine");
+    expect(change.after).toContain(`"httpUrl": "${ADDRESS}"`);
+    expect(change.after).not.toContain('"url"');
+  });
+
+  it("follows GEMINI_CLI_HOME, and never writes under a relative one", async () => {
+    const home = join(m.root, "gemini-home");
+    const host = { ...m.host, env: { ...m.host.env, GEMINI_CLI_HOME: home } };
+    expect(await planAgent("gemini", ADDRESS, host)).toMatchObject({
+      kind: "file",
+      path: join(home, ".gemini", "settings.json"),
+    });
+    const relative = { ...m.host, env: { ...m.host.env, GEMINI_CLI_HOME: "gemini-home" } };
+    const change = await inFolder(m.root, () => planAgent("gemini", ADDRESS, relative));
+    if (change.kind !== "manual") throw new Error(change.kind);
+    expect(change.reason).toContain("GEMINI_CLI_HOME");
+  });
+});
+
 /** Runs `work` with `folder` as the current folder. */
 async function inFolder<T>(folder: string, work: () => Promise<T>): Promise<T> {
   const before = process.cwd();

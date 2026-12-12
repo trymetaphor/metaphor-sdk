@@ -1,11 +1,19 @@
-// metaphor-setup: adds Metaphor's MCP server to the agents a developer already uses. It shows
-// every change first, asks once, then makes them.
+// metaphor-setup: adds Metaphor's MCP server to the agents a developer already uses, or takes
+// it out again. It shows every change first, asks once, then makes them.
 
 import { PRODUCTION_MCP_ADDRESS } from "./addresses.ts";
-import { AGENT_NAMES, AGENTS, type AgentId, commandLine, SERVER_NAME, SIGN_IN } from "./agents.ts";
+import {
+  AGENT_NAMES,
+  AGENTS,
+  type AgentId,
+  commandLine,
+  ENTRY_WORDS,
+  SERVER_NAME,
+  SIGN_IN,
+} from "./agents.ts";
 import { printable, showDiff } from "./diff.ts";
 import type { Host } from "./host.ts";
-import { type Change, detectAgents, planAgent } from "./plan.ts";
+import { type Change, detectAgents, planAgent, planRemove } from "./plan.ts";
 import { writeSettings } from "./settings-file.ts";
 
 export interface Io {
@@ -17,12 +25,14 @@ export interface Io {
 
 const USAGE = `Usage: metaphor-setup [options]
 
-Adds Metaphor's MCP server to Claude Code, Codex, Cursor and OpenCode. It shows
-every change first and asks before making them. Agents sign in with OAuth, so
-no key is written anywhere.
+Adds Metaphor's MCP server to Claude Code, Codex, Cursor, OpenCode, VS Code,
+Windsurf and Gemini CLI. It shows every change first and asks before making
+them. Agents sign in with OAuth, so no key is written anywhere.
 
 Options:
-  --agent <name>  Set up only this agent: ${AGENTS.join(", ")}. Repeatable.
+  --agent <name>  Set up only this agent: ${AGENTS.join(", ")}.
+                  Repeatable.
+  --remove        Take Metaphor's server out instead.
   --dry-run       Show the changes and make none.
   -y, --yes       Make the changes without asking.
   -h, --help      Show this help.
@@ -30,6 +40,7 @@ Options:
 
 interface Options {
   readonly agents: AgentId[];
+  readonly remove: boolean;
   readonly dryRun: boolean;
   readonly yes: boolean;
   readonly help: boolean;
@@ -52,7 +63,24 @@ export async function main(argv: readonly string[], terminal: Io, host: Host): P
     return 0;
   }
   const address = PRODUCTION_MCP_ADDRESS;
-  const agents = options.agents.length > 0 ? options.agents : await detectAgents(host);
+  const named = options.agents.length > 0;
+  const agents = named ? options.agents : await detectAgents(host);
+  if (options.remove) {
+    // An entry outlives its agent, and `--agent` adds one without finding the agent, so a bare
+    // remove looks in every agent's settings. For an agent it didn't find, it reports only an
+    // entry it can take out.
+    const changes: Change[] = [];
+    for (const agent of named ? agents : AGENTS) {
+      const change = await planRemove(agent, host);
+      const removable = change.kind === "file" || change.kind === "run";
+      if (named || agents.includes(agent) || removable) changes.push(change);
+    }
+    if (changes.length === 0) {
+      io.out("Setup found none of the agents it knows, so there is nothing to remove.\n");
+      return 0;
+    }
+    return apply(changes, address, options, host, io);
+  }
   if (agents.length === 0) {
     io.out(
       [
@@ -68,8 +96,25 @@ export async function main(argv: readonly string[], terminal: Io, host: Host): P
 
   const changes: Change[] = [];
   for (const agent of agents) changes.push(await planAgent(agent, address, host));
-  io.out(`Metaphor's MCP server: ${address}\n\n`);
-  for (const change of changes) io.out(describe(change, address, host.home));
+  return apply(changes, address, options, host, io);
+}
+
+/** Shows the planned changes, asks once, then makes them. Returns the exit code. */
+async function apply(
+  changes: readonly Change[],
+  address: string,
+  options: Options,
+  host: Host,
+  io: Io,
+): Promise<number> {
+  io.out(
+    options.remove
+      ? `Taking out Metaphor's MCP server, ${SERVER_NAME}.\n\n`
+      : `Metaphor's MCP server: ${address}\n\n`,
+  );
+  for (const change of changes) io.out(describe(change, address, host.home, options.remove));
+  // Sign-in follows only an add.
+  const next = (done: readonly Change[]) => (options.remove ? "" : signIn(done));
 
   const pending = changes.filter(
     (change) => change.kind === "file" || (change.kind === "run" && change.runnable),
@@ -77,7 +122,7 @@ export async function main(argv: readonly string[], terminal: Io, host: Host): P
   // An agent setup could only describe is not set up, so the run did not finish.
   const byHand = changes.some((change) => change.kind === "manual");
   if (pending.length === 0) {
-    io.out(signIn(changes.filter((change) => change.kind === "run")));
+    io.out(next(changes.filter((change) => change.kind === "run")));
     return byHand ? 1 : 0;
   }
   if (options.dryRun) {
@@ -112,7 +157,7 @@ export async function main(argv: readonly string[], terminal: Io, host: Host): P
           if (code !== 0)
             throw new Error(`${commandLine(step.program, step.args)} exited with ${code}.`);
         }
-        io.out(`${name}: added.\n`);
+        io.out(`${name}: ${options.remove ? "removed" : "added"}.\n`);
       }
       done.push(change);
     } catch (error) {
@@ -120,12 +165,13 @@ export async function main(argv: readonly string[], terminal: Io, host: Host): P
       io.err(`${name}: ${error instanceof Error ? error.message : String(error)}\n`);
     }
   }
-  io.out(signIn(done));
+  io.out(next(done));
   return failed || byHand ? 1 : 0;
 }
 
 function parseOptions(argv: readonly string[]): Options | string {
   const agents: AgentId[] = [];
+  let remove = false;
   let dryRun = false;
   let yes = false;
   let help = false;
@@ -140,24 +186,27 @@ function parseOptions(argv: readonly string[]): Options | string {
       if (value === "") return "--agent needs an agent's name.";
       if (!isAgent(value)) return `Setup doesn't know the agent ${JSON.stringify(value)}.`;
       if (!agents.includes(value)) agents.push(value);
-    } else if (arg === "--dry-run") dryRun = true;
+    } else if (arg === "--remove") remove = true;
+    else if (arg === "--dry-run") dryRun = true;
     else if (arg === "--yes" || arg === "-y") yes = true;
     else if (arg === "--help" || arg === "-h") help = true;
     else return `Setup doesn't know the option ${JSON.stringify(arg)}.`;
   }
-  return { agents, dryRun, yes, help };
+  return { agents, remove, dryRun, yes, help };
 }
 
 function isAgent(value: string): value is AgentId {
   return AGENTS.some((agent) => agent === value);
 }
 
-function describe(change: Change, address: string, home: string): string {
+function describe(change: Change, address: string, home: string, remove: boolean): string {
   const lines = [AGENT_NAMES[change.agent]];
   switch (change.kind) {
     case "same":
       lines.push(
-        `  Already set up: ${change.reason.replace(/^Already added$/, "the server is there")}.`,
+        remove
+          ? `  Nothing to remove: ${change.reason}.`
+          : `  Already set up: ${change.reason.replace(/^Already added$/, "the server is there")}.`,
       );
       break;
     case "run":
@@ -167,12 +216,14 @@ function describe(change: Change, address: string, home: string): string {
       break;
     case "file":
       lines.push(`  Changes ${tilde(change.path, home)}:`);
-      for (const line of showDiff(change.before, change.after, [address, "remote"])) {
+      for (const line of showDiff(change.before, change.after, [address, ...ENTRY_WORDS])) {
         lines.push(`    ${line}`);
       }
       break;
     case "manual":
-      lines.push(`  Setup can't change this one: ${change.reason}. Add this yourself:`);
+      lines.push(
+        `  Setup can't change this one: ${change.reason}. ${remove ? "Do this" : "Add this"} yourself:`,
+      );
       for (const line of change.snippet.split("\n")) lines.push(`    ${line}`);
       break;
   }

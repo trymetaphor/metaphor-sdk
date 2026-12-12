@@ -26,11 +26,37 @@ describe("codexServer", () => {
     });
   });
 
+  it("reads the url however TOML names the server", () => {
+    const url = { kind: "url", url: ADDRESS };
+    for (const text of [
+      `[mcp_servers]\nmetaphor = { url = "${ADDRESS}" }\n`,
+      `[mcp_servers]\nmetaphor.url = "${ADDRESS}"\n`,
+      `mcp_servers = { metaphor = { url = "${ADDRESS}", tools = [ "*" ] } }\n`,
+      `mcp_servers = { metaphor.url = '${ADDRESS}' }\n`,
+      `mcp_servers.metaphor.url = "${ADDRESS}" # added by hand\n`,
+      `[ "mcp_servers" . 'metaphor' ]\nurl = "${ADDRESS}"\n`,
+    ]) {
+      expect(codexServer(text), text).toEqual(url);
+    }
+  });
+
   it("says a server it can't read is there", () => {
-    expect(codexServer(`[mcp_servers]\nmetaphor = { url = "${ADDRESS}" }\n`)).toEqual({
+    expect(codexServer('[mcp_servers.metaphor]\ncommand = "npx"\n')).toEqual({ kind: "other" });
+    expect(codexServer('mcp_servers = { metaphor = { command = "npx" } }\n')).toEqual({
       kind: "other",
     });
-    expect(codexServer('[mcp_servers.metaphor]\ncommand = "npx"\n')).toEqual({ kind: "other" });
+    // A string with an escape is never taken for the address.
+    expect(codexServer('[mcp_servers.metaphor]\nurl = "https:\\u002F/x"\n')).toEqual({
+      kind: "other",
+    });
+  });
+
+  it("takes no url from a table inside the server's", () => {
+    const text = `[mcp_servers.metaphor.env]\nurl = "${ADDRESS}"\n`;
+    expect(codexServer(text)).toEqual({ kind: "other" });
+    expect(codexServer(`mcp_servers = { other = { url = "${ADDRESS}" } }\n`)).toEqual({
+      kind: "none",
+    });
   });
 
   it("ends the server's table at an array of tables", () => {

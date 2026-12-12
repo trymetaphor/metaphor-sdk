@@ -60,6 +60,13 @@ describe("showDiff", () => {
     expect(showDiff(before, after, []).join("\n")).not.toContain("\u001b");
   });
 
+  it("never prints a bidirectional mark from the file", () => {
+    for (const mark of ["\u061c", "\u200f", "\u202e", "\u2067"]) {
+      const shown = showDiff(`{ "a${mark}b": 1 }\n`, `{ "a${mark}b": 2 }\n`, []).join("\n");
+      expect(shown, mark.codePointAt(0)?.toString(16)).not.toContain(mark);
+    }
+  });
+
   it("shows nothing of a file it can't parse, since a value there can't be told apart", () => {
     const after = '{ "mcpServers" :\n  "metaphor" : /* c0mment */ { "url": "s3cret" } }\n';
     const shown = showDiff(undefined, after, []).join("\n");
