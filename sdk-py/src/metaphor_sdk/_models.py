@@ -14,6 +14,7 @@ class ErrorCode(
             'invalid-request',
             'unauthenticated',
             'forbidden',
+            'two-step-required',
             'not-found',
             'not-ready',
             'not-saved',
@@ -38,6 +39,7 @@ class ErrorCode(
         'invalid-request',
         'unauthenticated',
         'forbidden',
+        'two-step-required',
         'not-found',
         'not-ready',
         'not-saved',
@@ -62,6 +64,7 @@ class ErrorCode(
     - `invalid-request` (400): the request is not valid. `message` names the fields that are wrong.
     - `unauthenticated` (401): no valid API key was sent.
     - `forbidden` (403): the API key does not allow this.
+    - `two-step-required` (403): the key's business requires two-step sign-in, and the key's person has not signed in to the console with two steps since. Nothing was done. The key works again once they do.
     - `not-found` (404): no such route, or no such thing at it.
     - `not-ready` (404): the memory was accepted and is waiting to be written. Read it again in a few seconds.
     - `not-saved` (404): the memory was accepted, but could not be written in 24 hours, or the business's own provider key failed for 7 days, so it was dropped and nothing of it is kept. Write it again. This answer is given for 31 days, then `not-found`.

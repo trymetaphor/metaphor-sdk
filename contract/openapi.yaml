@@ -17,6 +17,7 @@ components:
         - invalid-request
         - unauthenticated
         - forbidden
+        - two-step-required
         - not-found
         - not-ready
         - not-saved
@@ -44,6 +45,10 @@ components:
         - `unauthenticated` (401): no valid API key was sent.
 
         - `forbidden` (403): the API key does not allow this.
+
+        - `two-step-required` (403): the key's business requires two-step
+        sign-in, and the key's person has not signed in to the console with two
+        steps since. Nothing was done. The key works again once they do.
 
         - `not-found` (404): no such route, or no such thing at it.
 
