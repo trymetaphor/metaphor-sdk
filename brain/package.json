@@ -2,6 +2,22 @@
   "name": "@metaphorlabs/brain",
   "version": "0.0.0",
   "description": "Imports a company's brain, a folder of markdown, into Metaphor, and exports it back as markdown in git.",
+  "keywords": [
+    "ai memory",
+    "long-term memory",
+    "knowledge base",
+    "markdown",
+    "git",
+    "cli",
+    "import",
+    "export",
+    "company brain",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

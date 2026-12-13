@@ -2,6 +2,21 @@
   "name": "@metaphorlabs/mcp",
   "version": "0.0.1",
   "description": "Metaphor's MCP tool definitions and the rules agents follow.",
+  "keywords": [
+    "mcp",
+    "model context protocol",
+    "mcp tools",
+    "ai memory",
+    "long-term memory",
+    "agent memory",
+    "llm",
+    "ai agents",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

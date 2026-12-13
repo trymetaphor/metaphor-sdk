@@ -6,13 +6,40 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
+keywords = [
+    "ai memory",
+    "long-term memory",
+    "agent memory",
+    "llm",
+    "ai agents",
+    "memory api",
+    "sdk",
+    "python",
+    "pydantic",
+    "httpx",
+    "metaphor",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries",
+]
 dependencies = [
     "httpx>=0.28",
     "pydantic>=2.10",
 ]
 
 [project.urls]
+Homepage = "https://metaphorlabs.io"
+Documentation = "https://docs.metaphorlabs.io"
 Repository = "https://github.com/trymetaphor/metaphor-sdk"
+Issues = "https://github.com/trymetaphor/metaphor-sdk/issues"
 
 [dependency-groups]
 dev = [

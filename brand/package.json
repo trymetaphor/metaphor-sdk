@@ -2,6 +2,19 @@
   "name": "@metaphorlabs/brand",
   "version": "0.2.0",
   "description": "Metaphor design tokens, as TypeScript values and a Tailwind theme.",
+  "keywords": [
+    "design tokens",
+    "tailwind",
+    "tailwindcss",
+    "tailwind theme",
+    "css theme",
+    "typescript",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

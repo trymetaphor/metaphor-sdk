@@ -2,6 +2,21 @@
   "name": "@metaphorlabs/sdk",
   "version": "0.1.0",
   "description": "TypeScript SDK for the Metaphor API.",
+  "keywords": [
+    "ai memory",
+    "long-term memory",
+    "agent memory",
+    "llm",
+    "ai agents",
+    "memory api",
+    "sdk",
+    "typescript",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

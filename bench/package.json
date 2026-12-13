@@ -2,6 +2,19 @@
   "name": "@metaphorlabs/bench",
   "version": "0.0.0",
   "description": "The published benchmark: questions, expected answers, prompts and a runner.",
+  "keywords": [
+    "ai memory",
+    "long-term memory",
+    "memory benchmark",
+    "benchmark",
+    "llm evaluation",
+    "ai agents",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

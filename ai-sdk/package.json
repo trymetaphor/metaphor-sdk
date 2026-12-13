@@ -2,6 +2,22 @@
   "name": "@metaphorlabs/ai-sdk",
   "version": "0.0.0",
   "description": "Metaphor memory for the Vercel AI SDK: middleware that recalls before a model call, and remember, recall and forget tools.",
+  "keywords": [
+    "ai memory",
+    "long-term memory",
+    "vercel ai sdk",
+    "ai sdk",
+    "middleware",
+    "tool calling",
+    "llm",
+    "ai agents",
+    "typescript",
+    "metaphor"
+  ],
+  "homepage": "https://metaphorlabs.io",
+  "bugs": {
+    "url": "https://github.com/trymetaphor/metaphor-sdk/issues"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
