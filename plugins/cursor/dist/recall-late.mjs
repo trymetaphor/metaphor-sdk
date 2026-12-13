@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/recall-cache.ts 74a622d5f564bf178d6a7b6d5bbd449c8fccec44
+//   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
 
 import { n as RECALL_CACHE_DIR } from "./recall.mjs";
@@ -15,6 +15,7 @@ const GRANT_ID_FILE = "grant-id";
 const CARRY_DIR = "carry";
 const BRIEF_DIR = "brief";
 const LATE_DIR = "late";
+const HOOKS_DIR = "hooks";
 /** Removes `path` whatever it is, link or folder, and never throws. */
 function discard(path) {
 	try {
@@ -24,12 +25,16 @@ function discard(path) {
 		});
 	} catch {}
 }
-/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+/**
+* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+* to.
+*/
 function clearRecallContent(dataDir) {
 	const root = join(dataDir, RECALL_CACHE_DIR);
 	discard(join(root, CARRY_DIR));
 	discard(join(root, BRIEF_DIR));
 	discard(join(root, GRANT_ID_FILE));
+	discard(join(root, HOOKS_DIR));
 }
 /** Removes a cache file or folder, never throwing. */
 function removeCached(path) {

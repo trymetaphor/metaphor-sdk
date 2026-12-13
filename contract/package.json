@@ -27,6 +27,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./capture": "./src/capture.ts",
+    "./hooks": "./src/hooks.ts",
     "./openapi.yaml": "./openapi.yaml"
   },
   "files": [
@@ -44,11 +45,15 @@
         "types": "./dist/capture.d.mts",
         "default": "./dist/capture.mjs"
       },
+      "./hooks": {
+        "types": "./dist/hooks.d.mts",
+        "default": "./dist/hooks.mjs"
+      },
       "./openapi.yaml": "./openapi.yaml"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/capture.ts --dts",
+    "build": "tsdown src/index.ts src/capture.ts src/hooks.ts --dts",
     "generate": "node scripts/generate.ts && biome format --write openapi.yaml",
     "typecheck": "tsc",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"

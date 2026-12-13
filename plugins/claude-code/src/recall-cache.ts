@@ -8,6 +8,7 @@
 //   recall-cache/late/<session>              the token of the session's one late recall
 //   recall-cache/late/<session>.turn         the prompt hook's word on the session's last prompt
 //   recall-cache/forgot-at                   when the person last forgot something here
+//   recall-cache/hooks/runs.log              counts of the hooks' runs, no content (hook-stats.ts)
 //
 // A file is read only when it is a plain file of this user's, readable by them alone, small,
 // in date and of the right shape. Anything else is deleted and read as nothing, so a bad cache
@@ -36,6 +37,7 @@ export const CARRY_DIR = "carry";
 export const BRIEF_DIR = "brief";
 export const LATE_DIR = "late";
 export const FORGOT_FILE = "forgot-at";
+export const HOOKS_DIR = "hooks";
 
 /** How long a late recall's lines wait for the next prompt. Older ones no longer bear on it. */
 export const CARRY_TTL_MS = 10 * 60 * 1000;
@@ -130,7 +132,12 @@ function readSafe(path: string, platform: NodeJS.Platform): string | undefined {
   try {
     // O_NOFOLLOW refuses a link, which could point the read at a file the person didn't choose.
     // Windows has no such flag; the lstat below refuses links there.
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    // O_NONBLOCK opens a FIFO at once, for the checks below to refuse, instead of waiting for a
+    // writer and hanging the hook.
+    fd = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
+    );
   } catch (error) {
     const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
     if (code !== "ENOENT") discard(path);
@@ -228,12 +235,17 @@ export function useGrantId(
   return dir !== undefined && writeCacheText(dir, GRANT_ID_FILE, gid);
 }
 
-/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+/**
+ * Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+ * to.
+ */
 export function clearRecallContent(dataDir: string): void {
   const root = join(dataDir, RECALL_CACHE_DIR);
   discard(join(root, CARRY_DIR));
   discard(join(root, BRIEF_DIR));
   discard(join(root, GRANT_ID_FILE));
+  // Counts, not content, but kept for one sign-in: they ride only with that sign-in's recalls.
+  discard(join(root, HOOKS_DIR));
 }
 
 // --- Forgetting -----------------------------------------------------------------------------
@@ -377,6 +389,14 @@ export function lateDir(
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   return dirOf(dataDir, [LATE_DIR], platform);
+}
+
+/** The folder of the hooks' counts (hook-stats.ts), made and checked, or undefined. */
+export function hooksDir(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return dirOf(dataDir, [HOOKS_DIR], platform);
 }
 
 /** Reads a small cache file safely: what late recall's token check uses. */

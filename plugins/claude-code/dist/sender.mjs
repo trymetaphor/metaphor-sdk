@@ -491,6 +491,19 @@ function turnKey(session, turn, role) {
 }
 
 // ../../contract/src/capture.ts
+/** The clients a capture may name. Any other is written as `unknown`. */
+const CAPTURE_CLIENTS = [
+	"claude-code",
+	"cursor",
+	"codex",
+	"opencode"
+];
+/**
+* A plugin's version as telemetry writes it: three numbers, then at most an `alpha`, `beta` or
+* `rc` tag with a number. A free pre-release tag such as `1.0.0-myname` is not taken, since it
+* could carry anything.
+*/
+const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(?:\.\d{1,4})?)?$/;
 /**
 * The counts a plugin keeps on the machine and sends with its next capture, for turns it did not
 * send and sends that did not get through:
@@ -531,6 +544,14 @@ const MAX_CAPTURE_COUNT = 1e5;
 * either side may deploy first.
 */
 const CAPTURE_ANCHOR = "anchor";
+/** `value` if it is a client a capture may name, else `unknown`. */
+function captureClientOf(value) {
+	return CAPTURE_CLIENTS.find((client) => client === value) ?? "unknown";
+}
+/** `value` if it is a version of CAPTURE_VERSION's shape, else `unknown`. */
+function captureVersionOf(value) {
+	return typeof value === "string" && CAPTURE_VERSION.test(value) ? value : "unknown";
+}
 /**
 * What each double holds, in order (double1 is the first). `count` is 1 on every point.
 * `turns` is how many the body held, once it was read as a capture; `accepted`, `same` and
@@ -3393,5 +3414,5 @@ async function runSender(options) {
 	}
 }
 
-export { excluded as A, forgotten as B, setCapture as C, CaptureError as D, retryAfterOf as E, signedIn as F, count as G, takeKeys as H, host as I, hookInputOf as J, dropKeys as K, useHost as L, readRemotes as M, remotesNeeded as N, request as O, remotesRootOf as P, clean as Q, countKeys as R, handle as S, heldKeys as T, MAX_SPOOL_AGE_MS as U, recentKeys as V, SPOOL_DIR as W, recallHookInputOf as X, otherAgentRan as Y, sessionIdOf as Z, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, readControls as j, CONFIG_FILE as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, spooled as q, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, GrantStore as u, refresh as v, turnOff as w, dataDirOf as x, revoke as y, deleteLedgers as z };
+export { captureClientOf as $, CONFIG_FILE as A, deleteLedgers as B, setCapture as C, CaptureError as D, retryAfterOf as E, remotesRootOf as F, SPOOL_DIR as G, recentKeys as H, signedIn as I, spooled as J, count as K, host as L, readControls as M, readRemotes as N, request as O, remotesNeeded as P, sessionIdOf as Q, useHost as R, handle as S, heldKeys as T, takeKeys as U, forgotten as V, MAX_SPOOL_AGE_MS as W, otherAgentRan as X, hookInputOf as Y, recallHookInputOf as Z, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, captureVersionOf as et, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, excluded as j, PLUGIN_VERSION as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, dropKeys as q, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, clean as tt, GrantStore as u, refresh as v, turnOff as w, dataDirOf as x, revoke as y, countKeys as z };
 //# sourceMappingURL=sender.mjs.map

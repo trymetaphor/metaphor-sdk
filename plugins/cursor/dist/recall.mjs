@@ -1,7 +1,8 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
+//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
+//   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
 
 import { C as request, D as host, N as clean, T as readControls, d as GrantStore, m as PRODUCTION_ORIGIN, p as recallSignedIn, w as excluded } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
@@ -9,6 +10,13 @@ import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+
+// ../../contract/src/hooks.ts
+/**
+* The header of a recall's POST /mcp that carries the counts. A plugin sends it only on a recall
+* it was making anyway, never on a request of its own.
+*/
+const HOOK_STATS_HEADER = "metaphor-hook-stats";
 
 // ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
@@ -291,6 +299,14 @@ async function usableGrant(context, store, origin, deadline) {
 	if (grant.accessExpiresAt - context.now < 6e5) (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
 	return grant.accessExpiresAt > context.now + 3e4 ? grant : void 0;
 }
+/** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
+function statsToSend(context) {
+	try {
+		return context.hookStats?.();
+	} catch {
+		return;
+	}
+}
 /**
 * Asks the server's recall tool `question` as the person, within `deadline`. "late" only when
 * `late` itself has fired: a deadline the caller set for another reason, or a failure before
@@ -303,6 +319,7 @@ async function ask(question, context, deadline, late) {
 		const grant = await usableGrant(context, context.store ?? new GrantStore(context.dataDir, { slot: "recall" }), origin, deadline);
 		marked(context.trace, "granted");
 		if (grant === void 0) return failed();
+		const stats = statsToSend(context);
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
 			method: "POST",
 			headers: {
@@ -310,7 +327,8 @@ async function ask(question, context, deadline, late) {
 				"content-type": "application/json",
 				accept: "application/json, text/event-stream",
 				"mcp-protocol-version": MCP_PROTOCOL_VERSION,
-				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey }
+				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey },
+				...stats === void 0 ? {} : { [HOOK_STATS_HEADER]: stats }
 			},
 			body: JSON.stringify({
 				jsonrpc: "2.0",

@@ -4,8 +4,8 @@
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
 //   src/run.ts 8db8e02a4eb2eedb7563ccb623d8ee36b152fff9
 
-import { G as count, I as host, J as hookInputOf, L as useHost, M as readRemotes, N as remotesNeeded, P as remotesRootOf, S as handle, X as recallHookInputOf, Y as otherAgentRan, j as readControls, x as dataDirOf } from "./sender.mjs";
-import { k as marked } from "./recall-late.mjs";
+import { F as remotesRootOf, K as count, L as host, M as readControls, N as readRemotes, P as remotesNeeded, R as useHost, S as handle, X as otherAgentRan, Y as hookInputOf, Z as recallHookInputOf, x as dataDirOf } from "./sender.mjs";
+import { M as marked } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
 import { n as readStdin, t as parsed } from "./stdin.mjs";
 import { homedir } from "node:os";

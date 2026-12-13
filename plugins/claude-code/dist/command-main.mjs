@@ -5,8 +5,8 @@
 //   src/controls.ts ed668a3969734665da165dc655c6cbd78f5a48ae
 //   src/recall-command.ts 37f9dce3eed27aef3220782323e29977b320512d
 
-import { F as recallOn, G as runCommand, K as unreadableText, L as setRecall, U as argsOf, W as heldText, b as RECALL_DEADLINE_MS, c as clearRecallContent, r as dropLate, x as RECALL_LOCK } from "./recall-late.mjs";
-import { D as CaptureError, I as host, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, j as readControls, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
+import { B as setRecall, C as RECALL_DEADLINE_MS, J as runCommand, K as argsOf, R as recallOn, Y as unreadableText, l as clearRecallContent, q as heldText, r as dropLate, w as RECALL_LOCK } from "./recall-late.mjs";
+import { D as CaptureError, L as host, M as readControls, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
 import { n as forgotten } from "./recall-hook.mjs";
 
 // src/recall-command.ts

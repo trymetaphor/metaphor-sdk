@@ -2,6 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
+//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
@@ -19,9 +20,9 @@
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   ../claude-code/src/policy.ts 89adb8b0cdfe8e1168928d161afb0174a574b0ab
-//   ../claude-code/src/recall-cache.ts 74a622d5f564bf178d6a7b6d5bbd449c8fccec44
+//   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
-//   ../claude-code/src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
+//   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/spool.ts a9c220a8979acccba5f1820b0737dd0bff0a98ea
@@ -3917,6 +3918,13 @@ function pluginDataDir(name, env, platform = process.platform, home = homedir())
 	return posix.join(data, "metaphor", name);
 }
 
+// ../../contract/src/hooks.ts
+/**
+* The header of a recall's POST /mcp that carries the counts. A plugin sends it only on a recall
+* it was making anyway, never on a request of its own.
+*/
+const HOOK_STATS_HEADER = "metaphor-hook-stats";
+
 // ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
 const RECALL_CACHE_DIR = "recall-cache";
@@ -4194,6 +4202,14 @@ async function usableGrant(context, store, origin, deadline) {
 	if (grant.accessExpiresAt - context.now < 6e5) (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
 	return grant.accessExpiresAt > context.now + 3e4 ? grant : void 0;
 }
+/** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
+function statsToSend(context) {
+	try {
+		return context.hookStats?.();
+	} catch {
+		return;
+	}
+}
 /**
 * Asks the server's recall tool `question` as the person, within `deadline`. "late" only when
 * `late` itself has fired: a deadline the caller set for another reason, or a failure before
@@ -4206,6 +4222,7 @@ async function ask(question, context, deadline, late) {
 		const grant = await usableGrant(context, context.store ?? new GrantStore(context.dataDir, { slot: "recall" }), origin, deadline);
 		marked(context.trace, "granted");
 		if (grant === void 0) return failed();
+		const stats = statsToSend(context);
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
 			method: "POST",
 			headers: {
@@ -4213,7 +4230,8 @@ async function ask(question, context, deadline, late) {
 				"content-type": "application/json",
 				accept: "application/json, text/event-stream",
 				"mcp-protocol-version": MCP_PROTOCOL_VERSION,
-				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey }
+				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey },
+				...stats === void 0 ? {} : { [HOOK_STATS_HEADER]: stats }
 			},
 			body: JSON.stringify({
 				jsonrpc: "2.0",
@@ -4317,6 +4335,7 @@ const GRANT_ID_FILE = "grant-id";
 const CARRY_DIR = "carry";
 const BRIEF_DIR = "brief";
 const LATE_DIR = "late";
+const HOOKS_DIR = "hooks";
 /** Removes `path` whatever it is, link or folder, and never throws. */
 function discard(path) {
 	try {
@@ -4326,12 +4345,16 @@ function discard(path) {
 		});
 	} catch {}
 }
-/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+/**
+* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+* to.
+*/
 function clearRecallContent(dataDir) {
 	const root = join(dataDir, RECALL_CACHE_DIR);
 	discard(join(root, CARRY_DIR));
 	discard(join(root, BRIEF_DIR));
 	discard(join(root, GRANT_ID_FILE));
+	discard(join(root, HOOKS_DIR));
 }
 /** Removes a cache file or folder, never throwing. */
 function removeCached(path) {

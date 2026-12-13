@@ -13,8 +13,11 @@
 // interface doesn't show as a message, and no hook prints anything else.
 
 import { join } from "node:path";
+import type { HookName, HookOutcome } from "@metaphorlabs/contract/hooks";
 import { BRIEF_CHARS, BRIEF_NOTE } from "./brief.ts";
 import type { Fetch, GrantStore, SessionId } from "./core.ts";
+import { recordHookRun, takeHookStats, wholeOf } from "./hook-stats.ts";
+import { host } from "./host.ts";
 import type { PromptId, SessionSource } from "./payload.ts";
 import {
   addedBefore,
@@ -26,6 +29,7 @@ import {
   RECALL_CACHE_DIR,
   type RecallResult,
   recallAllowed,
+  recallOn,
   recallWith,
   type StartRefresh,
   type Trace,
@@ -43,6 +47,7 @@ import {
 import { claimLate, dropLate, newLateToken, noteTurn } from "./recall-late.ts";
 import { sessionContextOf } from "./session-context.ts";
 import { isSmallTalk } from "./small-talk.ts";
+import { PLUGIN_VERSION } from "./version.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -101,14 +106,42 @@ export function sessionStart(
   const parts: string[] = [];
   const said = sessionContextOf(dataDir);
   if (said !== undefined) parts.push(said);
+  let lines = 0;
   if (brief !== undefined && brief.lines.length > 0) {
     const picked = pick(brief.lines, addedBefore(dataDir, input.session), BRIEF_CHARS, BRIEF_NOTE);
     if (picked.lines.length > 0) {
       noteAdded(dataDir, input.session, picked.hashes);
       parts.push(blockOf(picked.lines, BRIEF_NOTE));
+      lines = picked.lines.length;
     }
   }
-  return parts.length === 0 ? undefined : parts.join("\n\n");
+  const text = parts.length === 0 ? undefined : parts.join("\n\n");
+  countRun(context, "session-start", lines > 0 ? "cached" : "nothing", lines, text);
+  return text;
+}
+
+/**
+ * Counts one run of a recall hook in the machine's log (hook-stats.ts): its time from the hook
+ * process's start, and the lines and characters it added. Recall is checked again here: it may
+ * have been turned off while the hook waited on the network.
+ */
+function countRun(
+  context: HookContext,
+  hook: HookName,
+  outcome: HookOutcome,
+  lines: number,
+  text: string | undefined,
+): void {
+  if (!recallOn(context.dataDir)) return;
+  const clock = context.clock ?? (() => performance.now());
+  recordHookRun(context.dataDir, {
+    hook,
+    outcome,
+    ms: wholeOf(clock() - (context.startedAt ?? 0)),
+    lines,
+    // Code points, as the contract counts a memory's characters.
+    chars: text === undefined ? 0 : Array.from(text).length,
+  });
 }
 
 /**
@@ -153,6 +186,7 @@ export async function promptRecall(
       return token !== undefined;
     },
     ...(key === undefined ? {} : { requestKey: key }),
+    hookStats: () => takeHookStats(dataDir, host().client, PLUGIN_VERSION),
     // With a turn ID, the background hook renews the sign-in; without one, the refresher starts.
     ...(turn !== undefined
       ? {
@@ -168,6 +202,10 @@ export async function promptRecall(
     ...(context.origin === undefined ? {} : { origin: context.origin }),
     ...(context.trace === undefined ? {} : { trace: context.trace }),
   });
+  if (result.outcome !== "off") {
+    countRun(context, "prompt", result.outcome, result.lines, result.block);
+    marked(context.trace, "counted");
+  }
   if (turn !== undefined && result.outcome !== "off") {
     try {
       noteTurn(dataDir, prompt.session, turn, { token, refresh });

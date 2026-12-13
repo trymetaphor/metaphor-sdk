@@ -39,6 +39,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOOK_STATS_HEADER } from "@metaphorlabs/contract/hooks";
 import {
   clean,
   excluded,
@@ -283,6 +284,7 @@ export type HookPhase =
   | "asked"
   | "claimed"
   | "written"
+  | "counted"
   | "noted";
 
 /** Called as each phase ends. Unset outside the bench. */
@@ -314,6 +316,12 @@ export interface RecallContext {
    * key counts the prompt's recall once. The server ignores the header today.
    */
   readonly requestKey?: string;
+  /**
+   * The HOOK_STATS_HEADER to send, taken from the machine's log (hook-stats.ts). Called only
+   * once the request is about to go out, so a recall never made takes nothing. The prompt hook's
+   * own recall alone passes it.
+   */
+  readonly hookStats?: () => string | undefined;
   /** Ends recall early, as well as the deadline after `startedAt`. */
   readonly deadline?: AbortSignal;
   /** When the hook started, by `clock`: the deadline counts from here. Now unless given. */
@@ -508,7 +516,16 @@ export function within<T>(promise: Promise<T>, deadline: AbortSignal): Promise<T
 /** What recall's context needs to reach the server. */
 export type AskContext = Pick<
   RecallContext,
-  "dataDir" | "env" | "now" | "fetch" | "store" | "origin" | "startRefresh" | "trace" | "requestKey"
+  | "dataDir"
+  | "env"
+  | "now"
+  | "fetch"
+  | "store"
+  | "origin"
+  | "startRefresh"
+  | "trace"
+  | "requestKey"
+  | "hookStats"
 >;
 
 /** The kept grant, when it can be used now. Starts the refresher when it nears its end. */
@@ -546,6 +563,15 @@ export async function stillSignedIn(context: AskContext, grant: Grant): Promise<
   }
 }
 
+/** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
+function statsToSend(context: AskContext): string | undefined {
+  try {
+    return context.hookStats?.();
+  } catch {
+    return undefined;
+  }
+}
+
 /** What one ask of the server came to. */
 export type Asked =
   | { readonly kind: "answered"; readonly lines: string[]; readonly grant: Grant }
@@ -570,6 +596,7 @@ export async function ask(
     const grant = await usableGrant(context, store, origin, deadline);
     marked(context.trace, "granted");
     if (grant === undefined) return failed();
+    const stats = statsToSend(context);
 
     const answer = await within(
       request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
@@ -580,6 +607,7 @@ export async function ask(
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": MCP_PROTOCOL_VERSION,
           ...(context.requestKey === undefined ? {} : { "idempotency-key": context.requestKey }),
+          ...(stats === undefined ? {} : { [HOOK_STATS_HEADER]: stats }),
         },
         body: JSON.stringify({
           jsonrpc: "2.0",

@@ -1,21 +1,125 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
+//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
 //   src/command.ts 9995d31f204c8aa10ccea12bfc9b04b7202e68e2
 //   src/core.ts a9195340af2ca226690b97c7ec8bbd6bccc4939f
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
-//   src/recall-cache.ts 74a622d5f564bf178d6a7b6d5bbd449c8fccec44
+//   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
-//   src/recall.ts abf6e6dc7b18d75f2daa0876b6b35c5ccaec5675
+//   src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
 
-import { A as excluded, B as forgotten, C as setCapture, D as CaptureError, E as retryAfterOf, F as signedIn, H as takeKeys, I as host, K as dropKeys, O as request, P as remotesRootOf, Q as clean, R as countKeys, T as heldKeys, U as MAX_SPOOL_AGE_MS, V as recentKeys, W as SPOOL_DIR, Z as sessionIdOf, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as readControls, k as CONFIG_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as spooled, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as deleteLedgers } from "./sender.mjs";
+import { $ as captureClientOf, A as CONFIG_FILE, B as deleteLedgers, C as setCapture, D as CaptureError, E as retryAfterOf, F as remotesRootOf, G as SPOOL_DIR, H as recentKeys, I as signedIn, J as spooled, L as host, M as readControls, O as request, Q as sessionIdOf, T as heldKeys, U as takeKeys, V as forgotten, W as MAX_SPOOL_AGE_MS, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, et as captureVersionOf, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as excluded, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as dropKeys, t as SERVER_OFF_FILE, tt as clean, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as countKeys } from "./sender.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+
+// ../../contract/src/hooks.ts
+/**
+* The header of a recall's POST /mcp that carries the counts. A plugin sends it only on a recall
+* it was making anyway, never on a request of its own.
+*/
+const HOOK_STATS_HEADER = "metaphor-hook-stats";
+/**
+* The hooks a run may name: `session-start` adds the project's brief as a session starts, and
+* `prompt` recalls before a prompt.
+*/
+const HOOK_NAMES = ["session-start", "prompt"];
+/**
+* What a run came to. A prompt's recall is `answered`, `late` (it ran out of its time),
+* `failed`, `skipped` (small talk, never asked) or `asked-before` (asked earlier in the session,
+* not asked again). A session's start is `cached` when it added brief lines from the machine's
+* cache, else `nothing`.
+*/
+const HOOK_OUTCOMES = [
+	"answered",
+	"late",
+	"failed",
+	"skipped",
+	"asked-before",
+	"cached",
+	"nothing"
+];
+/**
+* The longest header a plugin sends, in bytes. Cloudflare's limit on a request's headers is
+* shared with the bearer token and the idempotency key, and a refused request would cost the
+* recall. The server ignores a longer header.
+*/
+const MAX_HOOK_STATS_BYTES = 8192;
+/** The most a run's time, lines, characters, or a header's dropped count may say. */
+const MAX_HOOK_COUNT = 1e6;
+/** `value` if it is a whole number from 0 to MAX_HOOK_COUNT. */
+function countOf(value) {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1e6 ? value : void 0;
+}
+/** `value` as a run, if it is one: a hook, an outcome, then three counts. */
+function hookRunOf(value) {
+	if (!Array.isArray(value) || value.length !== 5) return void 0;
+	const [named, came, msOf, linesOf, charsOf] = value;
+	const hook = HOOK_NAMES.find((known) => known === named);
+	const outcome = HOOK_OUTCOMES.find((known) => known === came);
+	const ms = countOf(msOf);
+	const lines = countOf(linesOf);
+	const chars = countOf(charsOf);
+	if (hook === void 0 || outcome === void 0) return void 0;
+	if (ms === void 0 || lines === void 0 || chars === void 0) return void 0;
+	return {
+		hook,
+		outcome,
+		ms,
+		lines,
+		chars
+	};
+}
+const capped = (count) => Math.min(count, MAX_HOOK_COUNT);
+const encoded = (client, version, dropped, runs) => JSON.stringify({
+	c: client,
+	v: version,
+	d: capped(dropped),
+	r: runs.map((run) => [
+		run.hook,
+		run.outcome,
+		run.ms,
+		run.lines,
+		run.chars
+	])
+});
+/**
+* The header value for `stats`, or undefined when it has nothing to say. A run that isn't one
+* is counted as dropped. It holds the newest runs that fit in MAX_HOOK_RUNS and
+* MAX_HOOK_STATS_BYTES, and counts the older ones as dropped. Plain ASCII: every field is a
+* fixed name or a number.
+*/
+function hookStatsHeader(stats) {
+	const client = captureClientOf(stats.client);
+	const version = captureVersionOf(stats.version);
+	const valid = [];
+	for (const run of stats.runs) {
+		const read = hookRunOf([
+			run.hook,
+			run.outcome,
+			run.ms,
+			run.lines,
+			run.chars
+		]);
+		if (read !== void 0) valid.push(read);
+	}
+	let dropped = (countOf(stats.dropped) ?? 0) + (stats.runs.length - valid.length);
+	let kept = valid.slice(-100);
+	dropped += valid.length - kept.length;
+	let text = encoded(client, version, dropped, kept);
+	while (text.length > 8192 && kept.length > 0) {
+		kept = kept.slice(1);
+		dropped += 1;
+		text = encoded(client, version, dropped, kept);
+	}
+	if (kept.length === 0 && dropped === 0) return void 0;
+	return text;
+}
 
 // src/forget.ts
 /** Where the server forgets captured turns, under the MCP host. */
@@ -951,6 +1055,14 @@ async function stillSignedIn(context, grant) {
 		return false;
 	}
 }
+/** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
+function statsToSend(context) {
+	try {
+		return context.hookStats?.();
+	} catch {
+		return;
+	}
+}
 /**
 * Asks the server's recall tool `question` as the person, within `deadline`. "late" only when
 * `late` itself has fired: a deadline the caller set for another reason, or a failure before
@@ -963,6 +1075,7 @@ async function ask(question, context, deadline, late) {
 		const grant = await usableGrant(context, context.store ?? new GrantStore(context.dataDir, { slot: "recall" }), origin, deadline);
 		marked(context.trace, "granted");
 		if (grant === void 0) return failed();
+		const stats = statsToSend(context);
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
 			method: "POST",
 			headers: {
@@ -970,7 +1083,8 @@ async function ask(question, context, deadline, late) {
 				"content-type": "application/json",
 				accept: "application/json, text/event-stream",
 				"mcp-protocol-version": MCP_PROTOCOL_VERSION,
-				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey }
+				...context.requestKey === void 0 ? {} : { "idempotency-key": context.requestKey },
+				...stats === void 0 ? {} : { [HOOK_STATS_HEADER]: stats }
 			},
 			body: JSON.stringify({
 				jsonrpc: "2.0",
@@ -1068,6 +1182,7 @@ const CARRY_DIR = "carry";
 const BRIEF_DIR = "brief";
 const LATE_DIR = "late";
 const FORGOT_FILE = "forgot-at";
+const HOOKS_DIR = "hooks";
 /** How long a late recall's lines wait for the next prompt. Older ones no longer bear on it. */
 const CARRY_TTL_MS = 6e5;
 /** How long a brief is shown without a newer one. The refresher replaces it each session. */
@@ -1141,7 +1256,7 @@ function dirOf(dataDir, parts, platform) {
 function readSafe(path, platform) {
 	let fd;
 	try {
-		fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+		fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
 	} catch (error) {
 		if ((error instanceof Error ? Reflect.get(error, "code") : void 0) !== "ENOENT") discard(path);
 		return;
@@ -1212,12 +1327,16 @@ function useGrantId(dataDir, gid, platform = process.platform) {
 	const dir = dirOf(dataDir, [], platform);
 	return dir !== void 0 && writeCacheText(dir, "grant-id", gid);
 }
-/** Removes every cached line, carried or brief, and the sign-in they belong to. */
+/**
+* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+* to.
+*/
 function clearRecallContent(dataDir) {
 	const root = join(dataDir, RECALL_CACHE_DIR);
 	discard(join(root, CARRY_DIR));
 	discard(join(root, BRIEF_DIR));
 	discard(join(root, GRANT_ID_FILE));
+	discard(join(root, HOOKS_DIR));
 }
 /**
 * Notes that the person forgot something at `now`. A late recall or brief fetch that started
@@ -1315,6 +1434,10 @@ function readBrief(dataDir, project, now, platform = process.platform) {
 /** The late recall folder for a session's token, made and checked, or undefined. */
 function lateDir(dataDir, platform = process.platform) {
 	return dirOf(dataDir, [LATE_DIR], platform);
+}
+/** The folder of the hooks' counts (hook-stats.ts), made and checked, or undefined. */
+function hooksDir(dataDir, platform = process.platform) {
+	return dirOf(dataDir, [HOOKS_DIR], platform);
 }
 /** Reads a small cache file safely: what late recall's token check uses. */
 function readCacheText(path, platform = process.platform) {
@@ -1478,5 +1601,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { noteAdded as A, usableGrant as B, addedBefore as C, dropCache as D, clearRefused as E, recallOn as F, runCommand as G, within as H, recallWith as I, unreadableText as K, setRecall as L, pruneCaches as M, questionOf as N, markRefused as O, recallAllowed as P, startRefresh as R, REFRESH_MARGIN_MS as S, bounded as T, argsOf as U, wasRefused as V, heldText as W, takeCarry as _, noteTurn as a, RECALL_DEADLINE_MS as b, clearRecallContent as c, grantIdOf as d, noteForget as f, removeCached as g, readBrief as h, newLateToken as i, pick as j, marked as k, dropCarry as l, putBrief as m, claimLate as n, runLate as o, projectIdOf as p, dropLate as r, LATE_DIR as s, awaitVerdict as t, forgotSince as u, RECALLED_TAG as v, blockOf as w, RECALL_LOCK as x, RECALL_CACHE_DIR as y, stillSignedIn as z };
+export { dropCache as A, setRecall as B, RECALL_DEADLINE_MS as C, blockOf as D, addedBefore as E, pruneCaches as F, within as G, stillSignedIn as H, questionOf as I, runCommand as J, argsOf as K, recallAllowed as L, marked as M, noteAdded as N, bounded as O, pick as P, recallOn as R, RECALL_CACHE_DIR as S, REFRESH_MARGIN_MS as T, usableGrant as U, startRefresh as V, wasRefused as W, hookRunOf as X, unreadableText as Y, hookStatsHeader as Z, readBrief as _, noteTurn as a, takeCarry as b, LATE_DIR as c, forgotSince as d, grantIdOf as f, putBrief as g, projectIdOf as h, newLateToken as i, markRefused as j, clearRefused as k, clearRecallContent as l, noteForget as m, claimLate as n, runLate as o, hooksDir as p, heldText as q, dropLate as r, HOOKS_DIR as s, awaitVerdict as t, dropCarry as u, readCacheText as v, RECALL_LOCK as w, RECALLED_TAG as x, removeCached as y, recallWith as z };
 //# sourceMappingURL=recall-late.mjs.map
