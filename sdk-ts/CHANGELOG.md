@@ -1,5 +1,20 @@
 # @metaphorlabs/sdk
 
+## 0.2.0
+
+### Minor Changes
+
+- 2f4708d: `next()` reads what's next from a space: what the user said they would do, and when. `timeZone` sets the zone its times are written in.
+
+### Patch Changes
+
+- b57ff69: Add keywords, homepage and issue tracker links, so the packages can be found on npm and PyPI.
+- Updated dependencies [2f4708d]
+- Updated dependencies [0623a68]
+- Updated dependencies [b57ff69]
+- Updated dependencies [e972156]
+  - @metaphorlabs/contract@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

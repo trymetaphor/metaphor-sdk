@@ -1,5 +1,17 @@
 # @metaphorlabs/contract
 
+## 0.2.0
+
+### Minor Changes
+
+- 2f4708d: `GET /v1/spaces/{space_id}/next` reads what's next from a space: what the user said they would do, and when, due first. `time_zone` is the user's zone: a time or a day they named is read on its clock, every time in the answer is written at its offset, and the answer names it.
+- e972156: `POST /v1/users/erase` answers 200 once the user's space is wiped, and 202 with `state` `erasing` when it has not finished within 10 seconds. The erase then finishes on its own. Send the same request again after the seconds `Retry-After` gives, until it answers 200. Sending it again while the erase runs never begins a second one. The answer is the new `UserErasure`, which adds `state` to `erased_at`. The route is still a draft, served on staging alone.
+
+### Patch Changes
+
+- 0623a68: A forget's `closed` state no longer says nothing of it can be read. It says what the API does: what the forget took is deleted from the space, but an older copy of the space could still open it until the state is `erased`. `erased_at` no longer says a key "will be" destroyed: it is null until `state` is `erased`, then gives when the last key was destroyed. Only the descriptions change.
+- b57ff69: Add keywords, homepage and issue tracker links, so the packages can be found on npm and PyPI.
+
 ## 0.1.0
 
 ### Minor Changes

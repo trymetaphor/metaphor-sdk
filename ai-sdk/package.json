@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/ai-sdk",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Metaphor memory for the Vercel AI SDK: middleware that recalls before a model call, and remember, recall and forget tools.",
   "keywords": [
     "ai memory",

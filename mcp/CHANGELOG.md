@@ -1,5 +1,16 @@
 # @metaphorlabs/mcp
 
+## 0.0.2
+
+### Patch Changes
+
+- b57ff69: Add keywords, homepage and issue tracker links, so the packages can be found on npm and PyPI.
+- Updated dependencies [2f4708d]
+- Updated dependencies [0623a68]
+- Updated dependencies [b57ff69]
+- Updated dependencies [e972156]
+  - @metaphorlabs/contract@0.2.0
+
 ## 0.0.1
 
 ### Patch Changes

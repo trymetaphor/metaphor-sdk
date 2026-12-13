@@ -1,5 +1,11 @@
 # @metaphorlabs/brand
 
+## 0.2.1
+
+### Patch Changes
+
+- b57ff69: Add keywords, homepage and issue tracker links, so the packages can be found on npm and PyPI.
+
 ## 0.2.0
 
 ### Minor Changes

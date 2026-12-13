@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/brain",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Imports a company's brain, a folder of markdown, into Metaphor, and exports it back as markdown in git.",
   "keywords": [
     "ai memory",

@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/brand",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Metaphor design tokens, as TypeScript values and a Tailwind theme.",
   "keywords": [
     "design tokens",
