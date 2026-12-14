@@ -535,13 +535,26 @@ class Memory(BaseModel):
     received_at: Annotated[AwareDatetime, Field(examples=['2027-01-31T09:30:00Z'])]
     status: str
     """
-    `stored`: kept. It is the one value served today, and does not say whether the memory is ready for recall. Other values may be added.
+    `stored`: kept. It does not say whether the memory is ready for recall. `forgotten`: a forget took it and can still be undone, given only to a list asked with `include=forgotten`. Other values may be added.
     """
     last_recalled_at: Annotated[
         AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])
     ]
     """
     When a recall last returned it, to the minute. Null when none has in the last 90 days. Forgetting it clears this, and an undo does not bring it back.
+    """
+    undo_until: Annotated[
+        AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])
+    ] = None
+    """
+    Given only by a list asked with `include=forgotten`. For a forgotten memory, when its forget's undo window ends; past that time the memory is gone from every list. Null for one not forgotten, and for one a forget the user did not make took, such as the business's retention period.
+    """
+    forget_id: Annotated[
+        str | None,
+        Field(examples=['b7e04c2a9d3f18e6c5a0f29d4b81e7c3'], pattern='^[0-9a-f]{32}$'),
+    ] = None
+    """
+    Given only by a list asked with `include=forgotten`. For a forgotten memory, the forget that took it, to read or undo; null for one not forgotten, and for one a forget the user did not make took, such as the business's retention period. Several memories share one when one forget took them together.
     """
 
 

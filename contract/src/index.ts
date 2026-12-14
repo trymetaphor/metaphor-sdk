@@ -658,6 +658,11 @@ export const WrittenMemory = z
   .openapi("WrittenMemory");
 export type WrittenMemory = z.infer<typeof WrittenMemory>;
 
+const ForgetId = z
+  .string()
+  .regex(/^[0-9a-f]{32}$/)
+  .openapi({ example: "b7e04c2a9d3f18e6c5a0f29d4b81e7c3" });
+
 /**
  * A memory as the acting user may see it. A user can always read, list and forget what they
  * wrote themselves, whatever its audience, until they are removed from the project; recall
@@ -700,11 +705,19 @@ export const Memory = z
     received_at: Time,
     status: z.string().openapi({
       description:
-        "`stored`: kept. It is the one value served today, and does not say whether the memory is ready for recall. Other values may be added.",
+        "`stored`: kept. It does not say whether the memory is ready for recall. `forgotten`: a forget took it and can still be undone, given only to a list asked with `include=forgotten`. Other values may be added.",
     }),
     last_recalled_at: Time.nullable().openapi({
       description:
         "When a recall last returned it, to the minute. Null when none has in the last 90 days. Forgetting it clears this, and an undo does not bring it back.",
+    }),
+    undo_until: Time.nullable().optional().openapi({
+      description:
+        "Given only by a list asked with `include=forgotten`. For a forgotten memory, when its forget's undo window ends; past that time the memory is gone from every list. Null for one not forgotten, and for one a forget the user did not make took, such as the business's retention period.",
+    }),
+    forget_id: ForgetId.nullable().optional().openapi({
+      description:
+        "Given only by a list asked with `include=forgotten`. For a forgotten memory, the forget that took it, to read or undo; null for one not forgotten, and for one a forget the user did not make took, such as the business's retention period. Several memories share one when one forget took them together.",
     }),
   })
   .openapi("Memory");
@@ -825,11 +838,6 @@ export const ForgetRequest = z
       "One of: `what`, in the user's words; `memory_ids`; `source`, every version of one item, with `author` when another user wrote it; or `author`, everything one user wrote in the space. Served today: `memory_ids`, and `source` without `author`, in the `personal` space. The others are refused with `invalid-request` until they are served.",
   });
 export type ForgetRequest = z.infer<typeof ForgetRequest>;
-
-const ForgetId = z
-  .string()
-  .regex(/^[0-9a-f]{32}$/)
-  .openapi({ example: "b7e04c2a9d3f18e6c5a0f29d4b81e7c3" });
 
 /**
  * Where a forget stands. It reads the same whether or not the forget found anything, so it
@@ -1079,12 +1087,18 @@ export const listMemoriesRoute = createRoute({
   path: "/v1/spaces/{space_id}/memories",
   summary: "List memories",
   description:
-    "Needs `memories:read`. The memories in the space the acting user can see or wrote, newest first, optionally only one agent's. A memory a newer one replaced is left out. The business owner's `memories:forget-others` key lists every member's memories in `team`, each with its author's name and no agent or recall time.",
+    "Needs `memories:read`. The memories in the space the acting user can see or wrote, newest first, optionally only one agent's. A memory a newer one replaced is left out. The business owner's `memories:forget-others` key lists every member's memories in `team`, each with its author's name and no agent or recall time. With `include=forgotten`, the list in `personal` also holds the memories a forget took whose undo window is still open, in the same order, each with `status` `forgotten`, `undo_until` and `forget_id`. Both are null for a forget the user did not make, such as one the business's retention period made, which no one can undo from this list. Once the window ends, the memory is gone from the list, as one that never existed. `team` refuses `include` with `invalid-request`. A cursor goes with the `include` it was given for.",
   security,
   request: {
     headers: actingUser,
     params: spaceParams,
-    query: page.extend({ agent: z.string().regex(NAME).optional() }),
+    query: page.extend({
+      agent: z.string().regex(NAME).optional(),
+      include: z.literal("forgotten").optional().openapi({
+        description:
+          "`forgotten` adds the memories a forget took that can still be undone. Served in `personal` alone.",
+      }),
+    }),
   },
   responses: {
     200: {

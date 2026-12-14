@@ -877,8 +877,10 @@ components:
           example: 2027-01-31T09:30:00Z
         status:
           type: string
-          description: "`stored`: kept. It is the one value served today, and does not say
-            whether the memory is ready for recall. Other values may be added."
+          description: "`stored`: kept. It does not say whether the memory is ready for
+            recall. `forgotten`: a forget took it and can still be undone, given
+            only to a list asked with `include=forgotten`. Other values may be
+            added."
         last_recalled_at:
           type:
             - string
@@ -888,6 +890,28 @@ components:
           description: When a recall last returned it, to the minute. Null when none has
             in the last 90 days. Forgetting it clears this, and an undo does not
             bring it back.
+        undo_until:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: 2027-01-31T09:30:00Z
+          description: Given only by a list asked with `include=forgotten`. For a
+            forgotten memory, when its forget's undo window ends; past that time
+            the memory is gone from every list. Null for one not forgotten, and
+            for one a forget the user did not make took, such as the business's
+            retention period.
+        forget_id:
+          type:
+            - string
+            - "null"
+          pattern: ^[0-9a-f]{32}$
+          example: b7e04c2a9d3f18e6c5a0f29d4b81e7c3
+          description: Given only by a list asked with `include=forgotten`. For a
+            forgotten memory, the forget that took it, to read or undo; null for
+            one not forgotten, and for one a forget the user did not make took,
+            such as the business's retention period. Several memories share one
+            when one forget took them together.
       required:
         - id
         - content
@@ -1239,7 +1263,15 @@ paths:
         can see or wrote, newest first, optionally only one agent's. A memory a
         newer one replaced is left out. The business owner's
         `memories:forget-others` key lists every member's memories in `team`,
-        each with its author's name and no agent or recall time.
+        each with its author's name and no agent or recall time. With
+        `include=forgotten`, the list in `personal` also holds the memories a
+        forget took whose undo window is still open, in the same order, each
+        with `status` `forgotten`, `undo_until` and `forget_id`. Both are null
+        for a forget the user did not make, such as one the business's retention
+        period made, which no one can undo from this list. Once the window ends,
+        the memory is gone from the list, as one that never existed. `team`
+        refuses `include` with `invalid-request`. A cursor goes with the
+        `include` it was given for.
       security: *a1
       parameters:
         - schema:
@@ -1272,6 +1304,17 @@ paths:
             pattern: ^[a-z0-9][a-z0-9-]{0,62}$
           required: false
           name: agent
+          in: query
+        - schema:
+            type: string
+            enum:
+              - forgotten
+            description: "`forgotten` adds the memories a forget took that can still be
+              undone. Served in `personal` alone."
+          required: false
+          description: "`forgotten` adds the memories a forget took that can still be
+            undone. Served in `personal` alone."
+          name: include
           in: query
         - schema:
             $ref: "#/components/schemas/UserId"

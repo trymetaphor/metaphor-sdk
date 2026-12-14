@@ -67,7 +67,7 @@ describe("contract v0 drafts", () => {
     }
   });
 
-  it("takes no query parameter but paging, the agent filter and what's next's own", () => {
+  it("takes no query parameter but paging, the agent filter, the list's include and what's next's own", () => {
     for (const route of everyRoute) {
       const names = (operation(route)?.parameters ?? [])
         .filter((p) => "in" in p && p.in === "query")
@@ -75,7 +75,9 @@ describe("contract v0 drafts", () => {
       const known =
         route === nextRoute
           ? ["budget", "limit", "before", "time_zone"]
-          : ["after", "limit", "agent"];
+          : route === listMemoriesRoute
+            ? ["after", "limit", "agent", "include"]
+            : ["after", "limit", "agent"];
       for (const name of names) expect(known, route.path).toContain(name);
     }
   });
@@ -426,6 +428,13 @@ describe("queries", () => {
   it.each(["1", "50", "99", "100"])("takes the limit %s", (limit) =>
     expect(query.safeParse({ limit }).success).toBe(true),
   );
+
+  it("takes include=forgotten alone", () => {
+    expect(query.safeParse({ include: "forgotten" }).success).toBe(true);
+    for (const include of ["", "Forgotten", "forgotten,versions", "all"]) {
+      expect(query.safeParse({ include }).success, include).toBe(false);
+    }
+  });
 });
 
 describe("group routes", () => {
