@@ -640,6 +640,10 @@ export const WriteMemory = z
         "The agent writing it for the acting user, if one is, such as `claude-code`. Not kept yet: a value other than null is refused.",
       example: "claude-code",
     }),
+    replace: z.boolean().default(false).openapi({
+      description:
+        "Whether new content for a source already used replaces it. The new content is kept as the item's next version, under a new memory ID, and once it is written its older versions are forgotten, as one forget the acting user can undo while its window is open. The answer does not name that forget yet. Without it, other content for a used source is refused with 409 `conflict`. A space where replacing is not on yet refuses it the same.",
+    }),
   })
   .openapi("WriteMemory");
 export type WriteMemory = z.input<typeof WriteMemory>;
@@ -910,6 +914,21 @@ const sharedSpaceParams = z.object({
       example: "support",
     }),
 });
+/** A shared space's name as one is made: `team` names a project's own shared space, and is kept. */
+const newSpaceParams = z.object({
+  space_id: z
+    .string()
+    .regex(NAME)
+    .refine(
+      (name) => name !== "personal" && name !== SHARED_SPACE_LABEL,
+      `\`personal\` and \`${SHARED_SPACE_LABEL}\` cannot be made.`,
+    )
+    .openapi({
+      not: { enum: ["personal", SHARED_SPACE_LABEL] },
+      description: `A shared space's name. \`personal\` is not one, and \`${SHARED_SPACE_LABEL}\` names the project's own shared space.`,
+      example: "support",
+    }),
+});
 
 /** The answers every space route can give, beyond those of any keyed route. */
 const acting = {
@@ -954,11 +973,11 @@ export const putSpaceRoute = createRoute({
   method: "put",
   path: "/v1/spaces/{space_id}",
   summary: "Make a shared space",
-  description: `Needs \`spaces:manage\`. Makes the shared space if it does not exist; sent again with the same settings, it changes nothing. A space's settings never change, and an erased space's ID is never used again. \`personal\` cannot be made. The body may be up to ${BODY_LIMITS.putSpace.toLocaleString("en")} bytes.`,
+  description: `Needs \`spaces:manage\`. Makes the shared space if it does not exist; sent again with the same settings, it changes nothing. A space's settings never change, and an erased space's ID is never used again. \`personal\` and \`${SHARED_SPACE_LABEL}\` cannot be made. The body may be up to ${BODY_LIMITS.putSpace.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: actingUser,
-    params: sharedSpaceParams,
+    params: newSpaceParams,
     body: { required: true, content: { "application/json": { schema: PutSpace } } },
   },
   responses: {
@@ -995,7 +1014,7 @@ export const writeMemoryRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/memories",
   summary: "Write a memory",
-  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A business that has written what its plan allows this month has its writes wait until the plan is raised or the month ends, and a write on its own provider key is refused with 429 \`allowance-reached\`. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
+  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A business that has written what its plan allows this month has its writes wait until the plan is raised or the month ends, and a write on its own provider key is refused with 429 \`allowance-reached\`. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. With \`replace\`, new content for a used source gets a new memory ID: the answer names it, and the older versions' IDs read as forgotten. Such a write answers once the new version is written and the older ones are forgotten. A member's key held to a project that has a shared space writes in \`${SHARED_SPACE_LABEL}\` for its own member, who is the author. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: actingUser,
@@ -1010,15 +1029,15 @@ export const writeMemoryRoute = createRoute({
     },
     ...acting,
     409: refused(
-      `\`conflict\`: the source ID is already used, by other content or by a memory forgotten past undoing. Replacing an item is not served yet. \`user-erased\`: the acting user was erased after the request was let in. Nothing was kept. \`space-full\`: the space holds as much as it may. Nothing was kept. Forgetting memories frees room only when their 30-day undo window closes. ${SPACE_REFUSED}`,
+      `\`conflict\`: the source ID is already used, by other content sent without \`replace\`, or by a memory forgotten past undoing. A space where replacing is not on yet answers this to \`replace\` too. \`user-erased\`: the acting user was erased after the request was let in. Nothing was kept. \`space-full\`: the space holds as much as it may. Nothing was kept. Forgetting memories frees room only when their 30-day undo window closes. ${SPACE_REFUSED}`,
     ),
     413: tooLarge(BODY_LIMITS.writeMemory),
     415: json,
     429: refused(
-      `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. \`allowance-reached\`: the business has written what its plan allows this month, and the write was on its own provider key, or the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB waiting for the plan to be raised or the month to end. Nothing was kept. Each time, wait the seconds \`Retry-After\` gives.`,
+      `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. \`allowance-reached\`: the business has written what its plan allows this month, and the write was on its own provider key, or the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB waiting for the plan to be raised or the month to end. Nothing was kept. Each time, wait the seconds \`Retry-After\` gives. \`open-forgets\`: a \`replace\` would forget older versions while the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when a place frees, and no \`Retry-After\` is sent. Usually nothing was kept. If the space filled while the new version was being written, it is kept beside the older ones. Either way, the same write sent once a place frees finishes the replace.`,
     ),
     503: refused(
-      "The request could not be checked, or the tenant is not set up to take memories yet. Try again later.",
+      "The request could not be checked, or the tenant is not set up to take memories yet. Try again later. With `replace`, `unavailable` and a `Retry-After` can also mean the new version is kept and not yet written, or waits behind one that is not: the older versions stay until the same write, sent again after `Retry-After`, finds it written.",
     ),
   },
 });
@@ -1049,8 +1068,7 @@ export const getMemoryRoute = createRoute({
   method: "get",
   path: "/v1/spaces/{space_id}/memories/{memory_id}",
   summary: "Read a memory",
-  description:
-    "Needs `memories:read`. A memory the acting user can neither see nor wrote answers as if it did not exist. So does one that was forgotten or that a newer one replaced, though a recall line about an earlier version can still name a replaced memory's ID.",
+  description: `Needs \`memories:read\`. A memory the acting user can neither see nor wrote answers as if it did not exist. So does one that was forgotten or that a newer one replaced, though a recall line about an earlier version can still name a replaced memory's ID. In \`team\`, a member's key held to a project that has a shared space reads what its member wrote; another member's memory answers as if it did not exist, as does one not yet written.`,
   security,
   request: { headers: actingUser, params: spaceParams.extend({ memory_id: MemoryId }) },
   responses: {
@@ -1260,7 +1278,7 @@ export const forgetRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/forget",
   summary: "Forget",
-  description: `Needs \`memories:forget\`, which reaches only what the acting user wrote. \`memories:forget-others\` reaches what others wrote too, in \`team\` alone and by \`memory_ids\` alone, and needs an \`Idempotency-Key\`; each such forget is recorded in the business's audit log, and one that could not be recorded takes nothing and answers 503. \`what\` always reaches only the acting user's own writing. What a forget reaches leaves recall at once, with every memory made from it, and can be brought back until the undo window closes. It answers the same whether or not anything matched. A forget by \`memory_ids\` or \`source\` takes the memories named and what was made from them, and nothing else: the same number or fact in another memory stays until that memory is forgotten too, as does the reply to a forgotten message unless it is named too. A memory another forget has already taken is passed over: if that forget is undone, the memory comes back, and this one does not hold it. A space holds at most ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open at once, counting forgets that matched nothing: a forget past that answers 429 \`open-forgets\` and changes nothing, for at most 30 days, until the earliest open forget's undo window ends. \`frees_at\` gives that time. Undoing a forget frees a place at once. A space also makes at most ${FORGETS_PER_HOUR} forgets in a clock hour (UTC), counting forgets that matched nothing: past that a forget answers 429 \`rate-limited\`, changes nothing, and \`Retry-After\` gives the seconds until the hour ends. Undoing a forget gives back no place in the hour. A forget sent again under an \`Idempotency-Key\` already honoured is answered as before and is not counted. One whose forget was undone answers 409 \`forget-undone\` with that forget, and takes nothing. Reading or undoing a forget is never refused for it. The body may be up to ${BODY_LIMITS.forget.toLocaleString("en")} bytes.`,
+  description: `Needs \`memories:forget\`, which reaches only what the acting user wrote. \`memories:forget-others\` reaches what others wrote too, in \`team\` alone and by \`memory_ids\` alone, and needs an \`Idempotency-Key\`; each such forget is recorded in the business's audit log, and one that could not be recorded takes nothing and answers 503. \`what\` always reaches only the acting user's own writing. In \`${SHARED_SPACE_LABEL}\`, a member's key held to a project that has a shared space forgets what its member wrote, by \`memory_ids\` or \`source\`; another member's memory is passed over as one that does not exist. A source names every version a \`replace\` made of its item. What a forget reaches leaves recall at once, with every memory made from it, and can be brought back until the undo window closes. It answers the same whether or not anything matched. A forget by \`memory_ids\` or \`source\` takes the memories named and what was made from them, and nothing else: the same number or fact in another memory stays until that memory is forgotten too, as does the reply to a forgotten message unless it is named too. A memory another forget has already taken is passed over: if that forget is undone, the memory comes back, and this one does not hold it. A space holds at most ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open at once, counting forgets that matched nothing: a forget past that answers 429 \`open-forgets\` and changes nothing, for at most 30 days, until the earliest open forget's undo window ends. \`frees_at\` gives that time. Undoing a forget frees a place at once. A space also makes at most ${FORGETS_PER_HOUR} forgets in a clock hour (UTC), counting forgets that matched nothing: past that a forget answers 429 \`rate-limited\`, changes nothing, and \`Retry-After\` gives the seconds until the hour ends. Undoing a forget gives back no place in the hour. A forget sent again under an \`Idempotency-Key\` already honoured is answered as before and is not counted. One whose forget was undone answers 409 \`forget-undone\` with that forget, and takes nothing. Reading or undoing a forget is never refused for it. The body may be up to ${BODY_LIMITS.forget.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: forgetHeaders,

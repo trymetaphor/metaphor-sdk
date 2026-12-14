@@ -11,14 +11,15 @@ npx metaphor-brain import ./docs
 
 The key is read from `METAPHOR_API_KEY` alone, never from the command line, where the shell's history would keep it.
 
-| Option             | What it does                                                       |
-| ------------------ | ------------------------------------------------------------------ |
-| `--file <path>`    | Also imports this file, by its path inside the folder. Repeatable. |
-| `--source <name>`  | The source the memories are written under. Defaults to `brain`.    |
-| `--space <id>`     | The space to write to. Defaults to `personal`.                     |
-| `--user <id>`      | The user to act for, with a key of your own server.                |
-| `--base-url <url>` | The API's address.                                                 |
-| `--dry-run`        | Says what an import would do, and sends nothing.                   |
+| Option             | What it does                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--file <path>`    | Also imports this file, by its path inside the folder. Repeatable.                                                                                                                                |
+| `--source <name>`  | The source the memories are written under. Defaults to `brain`.                                                                                                                                   |
+| `--project`        | Writes to `team`, the shared space of the project your key is held to. The console makes a member's keys for the default project, which has no shared space, so this works with none of them yet. |
+| `--space <id>`     | The space to write to. Defaults to `personal`.                                                                                                                                                    |
+| `--user <id>`      | The user to act for, with a key of your own server.                                                                                                                                               |
+| `--base-url <url>` | The API's address.                                                                                                                                                                                |
+| `--dry-run`        | Says what an import would do, and sends nothing.                                                                                                                                                  |
 
 ## What it imports
 
@@ -42,14 +43,14 @@ A file longer than one memory holds (32,000 characters) is split at its headings
 ## How a run works
 
 1. It lists the files and reads them.
-2. It writes each new or changed file, keeping at most 900 writes waiting at once.
+2. It writes each new or changed file, keeping at most 900 writes waiting at once. A changed file is sent as its memories' next version, and the API forgets the version before once the new one is written.
 3. It reads each memory back, so a file counts as written only once the space holds it.
-4. It forgets the memories of files that changed or were deleted, once their new version is in.
-5. It reports what was written, left unchanged, left out and forgotten.
+4. It forgets the memories of files that were deleted, and parts a file no longer has.
+5. It reports what was written, replaced, left unchanged, left out and forgotten.
 
 A forget counts toward the space's 200 an hour. Past that, the rest wait for the next run, and the report says how many.
 
-Each memory's source ID is a hash of the file's path and its content, so no path or name is sent as an ID. A changed file is written under a new ID, because the API never writes over a memory, and its old memories are then forgotten.
+Each memory's source ID is a hash of the file's path, so no path or name is sent as an ID. Each version of a memory gets a new memory ID; the run reads it from the API's answer. Where the API does not replace yet and answers `conflict`, the changed file is written under new source IDs, and its old memories are forgotten only once the new ones are written.
 
 ## The record it keeps
 

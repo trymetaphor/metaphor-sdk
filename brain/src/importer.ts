@@ -71,7 +71,9 @@ export interface ImportReport {
   waiting: number;
   /** Files left out, and why. */
   refused: Array<{ path: string; reason: string }>;
-  /** Memories forgotten, or on a dry run, to forget. */
+  /** Files written as the next version of their memories, which the API forgot. */
+  replaced: number;
+  /** Memories forgotten, or on a dry run, to forget or replace. */
   forgotten: number;
   /** Memories still to forget, on a later run. */
   forgetsLeft: number;
@@ -170,6 +172,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       unchanged: 0,
       waiting: 0,
       refused: [...listing.refused],
+      replaced: 0,
       forgotten: 0,
       forgetsLeft: 0,
       stopped: null,
@@ -234,6 +237,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       report.written = toWrite.length;
       for (const file of toWrite) {
         const before = record.files[file.key];
+        // Replaced or forgotten, each old memory goes: a dry run cannot know which the API does.
         if (before && before.content !== file.hash) forget.push(...before.replaces, ...before.ids);
       }
       report.forgotten = new Set(forget).size;
@@ -253,6 +257,8 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
     // How often each file took new IDs this run: a few at most, so a run always ends.
     const rekeys = new Map<string, number>();
     const mayRekey = (file: Planned) => (rekeys.get(file.key) ?? 0) < REKEYS_MAX;
+    // Files sent under the IDs they had, as their next version, until the API refuses that.
+    const replacingNow = new Set<string>();
     const rekeyed = (file: Planned) => rekeys.set(file.key, (rekeys.get(file.key) ?? 0) + 1);
 
     const prove = async (file: Planned): Promise<"done" | "rekey"> => {
@@ -288,6 +294,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       record.forget = unique([...record.forget, ...entry.replaces]);
       entry.replaces = [];
       report.written++;
+      if (replacingNow.delete(file.key)) report.replaced++;
       onProgress?.(report.written, toWrite.length);
       return "done";
     };
@@ -300,6 +307,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
         const entry = record.files[file.key];
         if (entry) {
           rekeyed(file);
+          replacingNow.delete(file.key);
           await sendAndQueue(
             file,
             freshIds(file, entry.ids),
@@ -352,8 +360,10 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
         ids = before.ids;
         replaces = before.replaces;
       } else {
-        ids = freshIds(file, before.ids);
-        replaces = unique([...before.replaces, ...before.ids]);
+        const kept = replacing(file, before, new Set(record.forget));
+        ids = kept.ids ?? freshIds(file, before.ids);
+        replaces = kept.replaces;
+        if (kept.ids) replacingNow.add(file.key);
       }
 
       await sendAndQueue(file, ids, replaces);
@@ -377,15 +387,22 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
           const id = ids[part];
           if (content === undefined || id === undefined) throw new Error("A part with no ID.");
           try {
-            const written = await client.remember({ content, source: { name: source, id } }, call);
+            // `replace` makes new content under a used ID that ID's next version. An API that does
+            // not serve it yet answers `conflict`, as for any used ID, and the file takes new IDs.
+            const written = await client.remember(
+              { content, source: { name: source, id }, replace: true },
+              call,
+            );
             entry.memories[part] = written.id;
             break;
           } catch (error) {
             const code = codeOf(error);
             if (code === "conflict" && mayRekey(file)) {
-              // A memory under this ID holds other content: the file changed since a run whose
-              // record is gone. Write it under the next IDs, and forget these once it is in.
+              // A memory under this ID holds other content, and the API does not replace it: it
+              // does not serve replacing yet. Write the file under the next IDs, and forget these
+              // only once it is in, so a write that fails never leaves the file with none.
               rekeyed(file);
+              replacingNow.delete(file.key);
               const old = ids;
               ids = freshIds(file, old);
               entry.ids = ids;
@@ -401,8 +418,13 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
               await save();
               return "refused";
             }
-            if (error instanceof MetaphorApiError && error.status === 429 && tries < FULL_TRIES) {
-              // The space has too much waiting. Prove what this run sent, then wait as it says.
+            if (
+              error instanceof MetaphorApiError &&
+              (error.status === 429 || error.status === 503) &&
+              tries < FULL_TRIES
+            ) {
+              // The space has too much waiting, or the version this replaces is not written yet.
+              // Prove what this run sent, then wait as it says.
               if (pending.length > 0) {
                 while (pending.length > 0) await proveOldest();
               } else if (error.retryAfter !== null) {
@@ -448,6 +470,27 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
   } finally {
     await unlock();
   }
+}
+
+/**
+ * The IDs a changed file is sent under, and those to forget once it is in. Each part keeps the
+ * ID it was sent under, and a new part takes its base ID: sent with `replace`, the API writes the
+ * new text as that ID's next version and forgets the old one itself. Parts the file no longer has
+ * are forgotten here, as a deleted file's are. A forget waiting on one of those IDs would take the
+ * new version with the old, so then `ids` is undefined and the file takes new IDs: its old ones
+ * are forgotten once it is in, as when the API does not replace.
+ */
+function replacing(
+  file: Planned,
+  before: FileRecord,
+  queued: ReadonlySet<string>,
+): { ids: string[] | undefined; replaces: string[] } {
+  const ids = file.memories.map((_, n) => before.ids[n] ?? baseIdOf(file.path, n + 1));
+  const waiting = new Set([...queued, ...before.replaces]);
+  if (ids.some((id) => waiting.has(id)) || new Set(ids).size !== ids.length) {
+    return { ids: undefined, replaces: unique([...before.replaces, ...before.ids]) };
+  }
+  return { ids, replaces: unique([...before.replaces, ...before.ids.slice(ids.length)]) };
 }
 
 function unique(ids: readonly string[]): string[] {

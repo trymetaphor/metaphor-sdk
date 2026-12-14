@@ -9,21 +9,29 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createClient as createSdkClient, DEFAULT_BASE_URL } from "@metaphorlabs/sdk";
+import {
+  createClient as createSdkClient,
+  DEFAULT_BASE_URL,
+  MetaphorApiError,
+} from "@metaphorlabs/sdk";
 import { type ExportReport, exportBrain } from "./exporter.ts";
 import { type BrainClient, type ImportReport, importBrain } from "./importer.ts";
 
 const USAGE = `Usage: metaphor-brain import <folder> [options]
        metaphor-brain export <export.jsonl> <folder> [--partial]
 
-Writes the folder's markdown to your Metaphor space, one memory per file, and forgets
-the memories of files changed or deleted since the last import.
+Writes the folder's markdown to your Metaphor space, one memory per file. A changed file
+replaces its memories, and a deleted file's are forgotten. Each space an import writes to
+keeps its own record.
 
 Set METAPHOR_API_KEY to your API key first.
 
 Options:
   --file <path>       Also import this file, by its path inside the folder. Repeatable.
   --source <name>     The source the memories are written under. Defaults to brain.
+  --project           Write to your project's shared space, team, which every member of
+                      the project reads. Needs a member's key held to the project,
+                      which the console does not make yet.
   --space <id>        The space to write to. Defaults to personal.
   --user <id>         The user to act for, for a key of your own server.
   --base-url <url>    The API's address. Defaults to ${DEFAULT_BASE_URL}.
@@ -37,6 +45,19 @@ one an earlier export wrote: each export clears it and writes it again.
 
   --partial           Write an export that holds part of the project. Files it lacks
                       leave the folder.`;
+
+/** The name the API gives the shared space of the project an API key is held to. */
+const SHARED_SPACE = "team";
+
+/**
+ * What --project says when the API answers that the key reaches no shared space. The API answers
+ * a space the key may not reach as one that does not exist, so this names the likely cause: the
+ * console makes a member's keys for the default project, which has no shared space.
+ */
+const NO_SHARED_SPACE =
+  "Your key reaches no project's shared space. A member's key from the console belongs to " +
+  "the business's default project, which has none, so --project does not work with it yet. " +
+  "Import without --project to write to your personal space.";
 
 /** A source name the API takes, but not `capture`, which is kept for automatic capture. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -88,6 +109,7 @@ function parse(argv: readonly string[]) {
 const OPTIONS = {
   file: { type: "string", multiple: true },
   source: { type: "string" },
+  project: { type: "boolean" },
   space: { type: "string" },
   user: { type: "string" },
   "base-url": { type: "string" },
@@ -104,7 +126,7 @@ function reportLines(report: ImportReport, dryRun: boolean): string[] {
     );
   } else {
     lines.push(
-      `${plural(report.written, "file", "files")} written, ${report.unchanged.toLocaleString("en")} unchanged, ${plural(report.forgotten, "memory", "memories")} forgotten.`,
+      `${plural(report.written, "file", "files")} written, ${report.replaced.toLocaleString("en")} of them replaced, ${report.unchanged.toLocaleString("en")} unchanged, ${plural(report.forgotten, "memory", "memories")} forgotten.`,
     );
     if (report.waiting > 0) {
       lines.push(
@@ -151,6 +173,15 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
     );
     return 2;
   }
+  if (values.project && values.space !== undefined) {
+    deps.stderr("Give --project or --space, not both.");
+    return 2;
+  }
+  // A member's key writes in the project's shared space for its own member alone.
+  if (values.project && values.user !== undefined) {
+    deps.stderr("--project writes as the key's own member, so it takes no --user.");
+    return 2;
+  }
   const apiKey = deps.env.METAPHOR_API_KEY;
   if (!apiKey) {
     deps.stderr("Set METAPHOR_API_KEY to your Metaphor API key.");
@@ -159,7 +190,8 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
 
   const settings: ClientSettings = { apiKey };
   if (values["base-url"] !== undefined) settings.baseUrl = values["base-url"];
-  if (values.space !== undefined) settings.space = values.space;
+  if (values.project) settings.space = SHARED_SPACE;
+  else if (values.space !== undefined) settings.space = values.space;
   if (values.user !== undefined) settings.user = values.user;
   settings.source = source;
   const dryRun = values["dry-run"] ?? false;
@@ -189,6 +221,15 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
     for (const line of reportLines(report, dryRun)) deps.stdout(line);
     return 0;
   } catch (error) {
+    if (
+      values.project &&
+      error instanceof MetaphorApiError &&
+      error.status === 404 &&
+      error.code === "not-found"
+    ) {
+      deps.stderr(NO_SHARED_SPACE);
+      return 1;
+    }
     const message = error instanceof Error ? error.message : String(error);
     deps.stderr(printable(message.split(apiKey).join("[API key]")));
     return 1;
@@ -213,7 +254,7 @@ function exportLines(report: ExportReport): string[] {
 async function exportCommand(parsed: ReturnType<typeof parse>, deps: CliDeps): Promise<number> {
   const { values, positionals } = parsed;
   const [, file, folder, ...rest] = positionals;
-  const importOnly = ["file", "source", "space", "user", "base-url", "dry-run"] as const;
+  const importOnly = ["file", "source", "project", "space", "user", "base-url", "dry-run"] as const;
   if (file === undefined || folder === undefined || rest.length > 0) {
     deps.stderr(USAGE);
     return 2;

@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MetaphorApiError } from "@metaphorlabs/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CliDeps, main } from "../src/cli.ts";
 import { FakeClient } from "./fake-client.ts";
@@ -79,6 +80,50 @@ describe("metaphor-brain", () => {
         source: "sofar",
       },
     ]);
+  });
+
+  it("writes to the project's shared space for --project, with its own record", async () => {
+    expect(await main(["import", root, "--project"], deps())).toBe(0);
+    expect(made).toEqual([{ apiKey: KEY, space: "team", source: "brain" }]);
+    expect(out.join("\n")).toMatch(/1 file written/);
+
+    // The personal space is another place: its import writes the file again.
+    out = [];
+    expect(await main(["import", root], deps())).toBe(0);
+    expect(out.join("\n")).toMatch(/1 file written/);
+  });
+
+  it("names why --project reached no shared space, and only for --project", async () => {
+    const noSpace = (over: Partial<CliDeps> = {}): CliDeps => ({
+      ...deps(),
+      createClient: (options) => {
+        made.push(options);
+        client = new FakeClient(options.source);
+        client.failNext = new MetaphorApiError(404, "not-found", "No such space.", {
+          retryAfter: null,
+          freesAt: null,
+          limit: null,
+          forget: null,
+        });
+        return client;
+      },
+      ...over,
+    });
+    expect(await main(["import", root, "--project"], noSpace())).toBe(1);
+    expect(err.join("\n")).toMatch(/default project, which has none/);
+    expect(err.join("\n")).not.toContain("No such space.");
+
+    // Any other space's 404 is the API's own words.
+    err = [];
+    expect(await main(["import", root, "--space", "personal"], noSpace())).toBe(1);
+    expect(err.join("\n")).toBe("No such space.");
+  });
+
+  it("refuses --project with --space or --user, and makes no client", async () => {
+    expect(await main(["import", root, "--project", "--space", "personal"], deps())).toBe(2);
+    expect(await main(["import", root, "--project", "--user", "customer-4821"], deps())).toBe(2);
+    expect(err.join("\n")).toMatch(/--project/);
+    expect(made).toEqual([]);
   });
 
   it("refuses to run without a key, and makes no client", async () => {
@@ -186,5 +231,6 @@ describe("metaphor-brain", () => {
     expect(await main(["export", file, join(root, "out"), "--key", KEY], deps({}))).toBe(2);
     expect(err.join("\n")).not.toContain(KEY);
     expect(await main(["import", root, "--partial"], deps())).toBe(2);
+    expect(await main(["export", file, join(root, "out"), "--project"], deps({}))).toBe(2);
   });
 });

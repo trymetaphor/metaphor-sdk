@@ -124,6 +124,187 @@ describe("importBrain", () => {
     expect(calls.at(-1)).toBe(`forget ${baseIdOf("a.md")}`);
   });
 
+  it("sends every write with replace", async () => {
+    put("a.md", "Alpha.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    await run();
+    expect(client.calls.filter((call) => call.startsWith("remember"))).toHaveLength(3);
+    expect(client.sentWithoutReplace).toBe(0);
+  });
+
+  it("replaces a changed file under the same source ID where the space replaces", async () => {
+    client.replaces = true;
+    put("a.md", "Alpha.");
+    await run();
+    const first = client.live()[0]?.id;
+    put("a.md", "Alpha, changed.");
+    client.calls.length = 0;
+
+    const report = await run();
+
+    expect(report).toMatchObject({ written: 1, replaced: 1, forgotten: 0, refused: [] });
+    const live = client.live();
+    expect(live.map((kept) => [kept.sourceId, kept.content])).toEqual([
+      [baseIdOf("a.md"), "File: a.md\n\nAlpha, changed."],
+    ]);
+    // The new version has a new memory ID, and the old one reads as forgotten.
+    expect(live[0]?.id).not.toBe(first);
+    expect(client.calls.some((call) => call.startsWith("forget"))).toBe(false);
+    expect((await readState(root)).targets[TARGET]?.forget).toEqual([]);
+  });
+
+  it("replaces a file that changed back to what it once was, keeping one memory", async () => {
+    client.replaces = true;
+    for (const text of ["One.", "Two.", "One."]) {
+      put("a.md", text);
+      await run();
+    }
+    expect(client.live().map((kept) => [kept.sourceId, kept.content])).toEqual([
+      [baseIdOf("a.md"), "File: a.md\n\nOne."],
+    ]);
+    expect(client.all()).toHaveLength(3);
+  });
+
+  it("replaces a long file's kept parts, and forgets the parts it no longer has", async () => {
+    client.replaces = true;
+    const long = (word: string, parts: number) =>
+      `# Long\n\n${Array.from({ length: parts }, (_, n) => `## ${n}\n\n${`${word} `.repeat(4000)}\n`).join("")}`;
+    put("long.md", long("alpha", 2));
+    await run();
+
+    put("long.md", "Short now.");
+    const report = await run();
+
+    expect(report).toMatchObject({ written: 1, replaced: 1, forgotten: 1 });
+    expect(client.live().map((kept) => [kept.sourceId, kept.content])).toEqual([
+      [baseIdOf("long.md"), "File: long.md\n\nShort now."],
+    ]);
+    expect(client.calls.at(-1)).toBe(`forget ${baseIdOf("long.md", 2)}`);
+  });
+
+  it("forgets every version of a deleted file that was replaced", async () => {
+    client.replaces = true;
+    put("a.md", "Alpha.");
+    put("b.md", "Beta.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    await run();
+    unlinkSync(join(root, "a.md"));
+
+    const report = await run();
+
+    expect(report).toMatchObject({ forgotten: 1 });
+    expect(
+      client
+        .all()
+        .filter((kept) => !kept.forgotten)
+        .map((kept) => kept.sourceId),
+    ).toEqual([baseIdOf("b.md")]);
+  });
+
+  it("writes the new version before it forgets the old, where the space does not replace", async () => {
+    put("a.md", "Alpha.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    client.calls.length = 0;
+
+    await run();
+
+    // The replace is refused as a conflict, so the file takes new IDs, and the old one is
+    // forgotten only after the new one reads back written.
+    const fresh = client.live()[0]?.sourceId ?? "";
+    expect(client.calls).toEqual([
+      `remember ${baseIdOf("a.md")}`,
+      `remember ${fresh}`,
+      `read ${memoryIdOf(fresh)}`,
+      `forget ${baseIdOf("a.md")}`,
+    ]);
+  });
+
+  it("never forgets the old version when the new one fails to write", async () => {
+    put("a.md", "Alpha.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    const refuse = (status: number, code: string) =>
+      new MetaphorApiError(status, code, `Refused: ${code}.`, {
+        retryAfter: null,
+        freesAt: null,
+        limit: null,
+        forget: null,
+      });
+
+    // Refused outright, after the conflict sends it to new IDs: the run stops.
+    client.failWhen = (id) => (id.includes("@") ? refuse(500, "internal") : null);
+    await expect(run()).rejects.toThrow(/internal/);
+    // Refused as this file alone: the run goes on without it.
+    client.failWhen = (id) => (id.includes("@") ? refuse(422, "invalid-request") : null);
+    expect((await run()).refused).toEqual([{ path: "a.md", reason: "invalid-request" }]);
+    // Taken, but the space could not write it.
+    client.failWhen = null;
+    client.dropWhen = (id) => id.includes("@");
+    expect((await run()).refused).toEqual([{ path: "a.md", reason: "not-saved" }]);
+
+    expect(client.calls.some((call) => call.startsWith("forget"))).toBe(false);
+    expect(client.kept.get(baseIdOf("a.md"))).toMatchObject({
+      content: "File: a.md\n\nAlpha.",
+      forgotten: false,
+    });
+
+    // Once it writes, the old version goes.
+    client.dropWhen = null;
+    await run();
+    expect(client.live().map((kept) => kept.content)).toEqual(["File: a.md\n\nAlpha, changed."]);
+  });
+
+  it("sends a replace again when the version it replaces is not written yet", async () => {
+    client.replaces = true;
+    put("a.md", "Alpha.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    client.failNext = new MetaphorApiError(503, "unavailable", "Refused: unavailable.", {
+      retryAfter: 5,
+      freesAt: null,
+      limit: null,
+      forget: null,
+    });
+    const slept: number[] = [];
+
+    const report = await run({ sleep: async (ms) => void slept.push(ms) });
+
+    expect(slept).toEqual([5000]);
+    expect(report).toMatchObject({ written: 1, replaced: 1 });
+    expect(client.live().map((kept) => kept.content)).toEqual(["File: a.md\n\nAlpha, changed."]);
+  });
+
+  it("never replaces under a source ID a queued forget would take", async () => {
+    client.replaces = true;
+    const long = (word: string) =>
+      `# Long\n\n${[0, 1].map((n) => `## ${n}\n\n${`${word} `.repeat(4000)}\n`).join("")}`;
+    put("long.md", long("alpha"));
+    await run();
+    // The file shrinks to one part, and its second part's forget is left for a later run.
+    put("long.md", "Short now.");
+    client.forgetsLeft = 0;
+    await run();
+    expect((await readState(root)).targets[TARGET]?.forget).toEqual([baseIdOf("long.md", 2)]);
+
+    // It grows back. Sent under its second part's old ID, the new text would be taken by the
+    // forget still queued for it, so the file takes new IDs.
+    put("long.md", long("beta"));
+    client.forgetsLeft = Number.POSITIVE_INFINITY;
+    await run();
+
+    const live = client.live();
+    expect(live).toHaveLength(2);
+    for (const kept of live) {
+      expect(kept.content).toContain("beta");
+      expect(kept.sourceId).toMatch(new RegExp(`^${baseIdOf("long.md")}`));
+      expect(kept.sourceId).not.toBe(baseIdOf("long.md", 2));
+    }
+    expect((await readState(root)).targets[TARGET]?.forget).toEqual([]);
+  });
+
   it("keeps a file that changed back to what it once was", async () => {
     put("a.md", "One.");
     await run();

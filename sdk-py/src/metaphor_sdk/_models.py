@@ -580,6 +580,10 @@ class WriteMemory(BaseModel):
     """
     The agent writing it for the acting user, if one is, such as `claude-code`. Not kept yet: a value other than null is refused.
     """
+    replace: bool | None = False
+    """
+    Whether new content for a source already used replaces it. The new content is kept as the item's next version, under a new memory ID, and once it is written its older versions are forgotten, as one forget the acting user can undo while its window is open. The answer does not name that forget yet. Without it, other content for a used source is refused with 409 `conflict`. A space where replacing is not on yet refuses it the same.
+    """
 
 
 class Recall(BaseModel):

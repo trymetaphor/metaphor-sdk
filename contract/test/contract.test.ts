@@ -238,14 +238,22 @@ describe("PutSpace", () => {
 describe("WriteMemory", () => {
   const write = { content: "Prefers email.", source: { name: "api", id: "ticket-1042" } };
 
-  it("defaults to the space's audience, now and no agent", () => {
+  it("defaults to the space's audience, now, no agent and no replace", () => {
     expect(WriteMemory.parse(write)).toEqual({
       ...write,
       source: { ...write.source, url: null },
       occurred_at: null,
       audience: null,
       agent: null,
+      replace: false,
     });
+  });
+
+  it("takes replace as a boolean alone, never coerced", () => {
+    expect(WriteMemory.parse({ ...write, replace: true }).replace).toBe(true);
+    for (const replace of ["true", 1, null]) {
+      expect(WriteMemory.safeParse({ ...write, replace }).success).toBe(false);
+    }
   });
 
   it("refuses a field it does not know, such as another tenant or project", () => {
@@ -582,6 +590,10 @@ describe("space routes", () => {
     const params = route.request.params;
     expect(params.safeParse({ space_id: "personal" }).success).toBe(false);
     expect(params.safeParse({ space_id: "support" }).success).toBe(true);
+  });
+
+  it("PUT refuses `team`, which names a project's own shared space", () => {
+    expect(putSpaceRoute.request.params.safeParse({ space_id: "team" }).success).toBe(false);
   });
 });
 
