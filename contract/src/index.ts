@@ -1113,6 +1113,28 @@ export const getMemoryRoute = createRoute({
   },
 });
 
+export const listMemoryVersionsRoute = createRoute({
+  method: "get",
+  path: "/v1/spaces/{space_id}/memories/{memory_id}/versions",
+  summary: "List a memory's versions",
+  description: `Needs \`memories:read\`. The versions of the fact a memory states, newest first: the one now current and each earlier one it replaced, the memory asked about included. Each version's \`received_at\` is when the fact changed to it. A memory whose fact has no other version is its own one version. The memory asked about may be the current version or an earlier one, as a recall line about an earlier version names. A version forgotten, waiting in an undo window or erased is left out, and is never given again. A memory the acting user can neither see nor wrote answers as if it did not exist, and such a version is left out of the list without changing the page sizes or cursors. In \`team\`, a member's key held to a project that has a shared space reads the versions its member wrote; the business owner's \`memories:forget-others\` key is not served here and is answered as for no such memory.`,
+  security,
+  request: {
+    headers: actingUser,
+    params: spaceParams.extend({ memory_id: MemoryId }),
+    query: page,
+  },
+  responses: {
+    200: {
+      description: "A page of the memory's versions.",
+      content: { "application/json": { schema: MemoryList } },
+    },
+    ...acting,
+    404: refused("`not-found`: no such memory, or no such shared space."),
+    409: erasedOrRefused,
+  },
+});
+
 export const recallRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/recall",
@@ -1526,6 +1548,7 @@ export const routes = [
   undoForgetRoute,
   listMemoriesRoute,
   getMemoryRoute,
+  listMemoryVersionsRoute,
 ];
 
 /**
