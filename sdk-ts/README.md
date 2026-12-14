@@ -40,6 +40,7 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 | `memories.list(query)`                    | `GET /v1/spaces/{space}/memories`                |
 | `memories.get(id)`                        | `GET /v1/spaces/{space}/memories/{id}`           |
 | `memories.waitUntilWritten(id)`           | `memories.get` until the memory is written       |
+| `memories.versions(id, query)`            | `GET /v1/spaces/{space}/memories/{id}/versions`  |
 | `forgets.get(id)`, `forgets.undo(id)`     | `GET …/forgets/{id}`, `POST …/forgets/{id}/undo` |
 | `keys.create`, `keys.list`, `keys.revoke` | `/v1/keys`                                       |
 | `health()`                                | `GET /health`, with no key                       |

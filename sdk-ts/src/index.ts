@@ -26,6 +26,7 @@ export type {
   ClientOptions,
   ForgetOptions,
   ListMemoriesQuery,
+  MemoryVersionsQuery,
   NextQuery,
   RememberInput,
   SpaceCallOptions,

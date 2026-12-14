@@ -2069,8 +2069,9 @@ paths:
         as if it did not exist, and such a version is left out of the list
         without changing the page sizes or cursors. In `team`, a member's key
         held to a project that has a shared space reads the versions its member
-        wrote; the business owner's `memories:forget-others` key is not served
-        here and is answered as for no such memory."
+        wrote. The business owner's `memories:forget-others` key reads every
+        member's versions there, each with its author's name and no agent or
+        recall time."
       security: *a1
       parameters:
         - schema:
@@ -2146,7 +2147,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: "`not-found`: no such memory, or no such shared space."
+          description: "`not-found`: no such memory, or no such shared space. `not-ready`:
+            the memory was accepted and is waiting to be written; read it again
+            in a few seconds. `not-saved`: the memory was accepted but could not
+            be written in 24 hours, or the business's own provider key failed
+            for 7 days, so it was dropped and nothing of it is kept; write it
+            again. `not-saved` is answered for 31 days, then `not-found`."
           content:
             application/json:
               schema:

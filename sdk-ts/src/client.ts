@@ -119,6 +119,13 @@ export interface ListMemoriesQuery {
   agent?: string;
 }
 
+export interface MemoryVersionsQuery {
+  /** The `next` of the page before. */
+  after?: string;
+  /** 1 to 100. The API's default is 50. */
+  limit?: number;
+}
+
 export interface NextQuery {
   /** How much of the space to read, 100 to 10,000. The API's default is 2,000. */
   budget?: number;
@@ -157,6 +164,16 @@ export interface Client {
      * deadline it rejects with the last refusal, or a timed-out `MetaphorConnectionError`.
      */
     waitUntilWritten(memoryId: string, options?: WaitOptions): Promise<Memory>;
+    /**
+     * The versions of the fact a memory states, newest first: the current one and each earlier
+     * one it replaced. `memoryId` may name an earlier version. Rejects as `get` does for a
+     * memory not written yet or not saved.
+     */
+    versions(
+      memoryId: string,
+      query?: MemoryVersionsQuery,
+      options?: SpaceCallOptions,
+    ): Promise<MemoryList>;
   };
   forgets: {
     get(forgetId: string, options?: SpaceCallOptions): Promise<Forget>;
@@ -531,6 +548,22 @@ export function makeClient(options: ClientOptions, waits: Waits): Client {
       },
 
       get: (memoryId, options) => getMemory(memoryId, options),
+
+      versions: async (memoryId, query = {}, options) => {
+        const params = new URLSearchParams();
+        if (query.after !== undefined) params.set("after", query.after);
+        if (query.limit !== undefined) params.set("limit", String(query.limit));
+        return request(
+          {
+            method: "GET",
+            ...inSpace(`/memories/${segment(memoryId, "memoryId")}/versions`, options),
+            query: params,
+            keyed: true,
+            idempotent: true,
+          },
+          MemoryListSchema,
+        );
+      },
 
       waitUntilWritten: async (memoryId, options = {}) => {
         const {

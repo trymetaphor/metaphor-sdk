@@ -372,6 +372,24 @@ describe("the write inbox", () => {
       "/v1/spaces/personal/memories?after=c1&limit=10&agent=claude-code",
     );
   });
+
+  it("lists a memory's versions a page at a time", async () => {
+    server.answer({ body: { data: [MEMORY], next: "c2" } });
+    const page = await client().memories.versions(MEMORY_ID, { limit: 10, after: "c1" });
+    expect(page).toEqual({ data: [MEMORY], next: "c2" });
+    expect(server.seen[0]?.method).toBe("GET");
+    expect(server.seen[0]?.path).toBe(
+      `/v1/spaces/personal/memories/${MEMORY_ID}/versions?after=c1&limit=10`,
+    );
+    expect(server.seen[0]?.headers["metaphor-user"]).toBe("customer-4821");
+  });
+
+  it("rejects a memory's versions as a read does while it waits to be written", async () => {
+    server.answer({ status: 404, body: refusal("not-ready", "The memory is waiting") });
+    const error = await refusedWith(client().memories.versions(MEMORY_ID, {}, { space: "team" }));
+    expect(error).toMatchObject({ status: 404, code: "not-ready" });
+    expect(server.seen[0]?.path).toBe(`/v1/spaces/team/memories/${MEMORY_ID}/versions`);
+  });
 });
 
 describe("waiting and sending again", () => {
@@ -573,6 +591,7 @@ describe("addresses", () => {
       const calls = [
         made.memories.get(id),
         made.memories.waitUntilWritten(id),
+        made.memories.versions(id),
         made.forgets.get(id),
         made.forgets.undo(id),
         made.keys.revoke(id),
