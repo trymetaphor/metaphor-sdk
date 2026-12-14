@@ -30,8 +30,8 @@ Options:
   --file <path>       Also import this file, by its path inside the folder. Repeatable.
   --source <name>     The source the memories are written under. Defaults to brain.
   --project           Write to your project's shared space, team, which every member of
-                      the project reads. Needs a member's key held to the project,
-                      which the console does not make yet.
+                      the project reads. Needs a key made in the console for that
+                      project's shared space.
   --space <id>        The space to write to. Defaults to personal.
   --user <id>         The user to act for, for a key of your own server.
   --base-url <url>    The API's address. Defaults to ${DEFAULT_BASE_URL}.
@@ -51,13 +51,14 @@ const SHARED_SPACE = "team";
 
 /**
  * What --project says when the API answers that the key reaches no shared space. The API answers
- * a space the key may not reach as one that does not exist, so this names the likely cause: the
- * console makes a member's keys for the default project, which has no shared space.
+ * a space the key may not reach as one that does not exist, so this names the likely causes: a
+ * key for the person's own space, or a project they are no longer in.
  */
 const NO_SHARED_SPACE =
-  "Your key reaches no project's shared space. A member's key from the console belongs to " +
-  "the business's default project, which has none, so --project does not work with it yet. " +
-  "Import without --project to write to your personal space.";
+  "Your key reaches no project's shared space. In the console, create a key and choose the " +
+  "project's shared space as its space. A key for your own space can't use --project, and a " +
+  "project key stops working there once you leave the project. Import without --project to " +
+  "write to your personal space.";
 
 /** A source name the API takes, but not `capture`, which is kept for automatic capture. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;

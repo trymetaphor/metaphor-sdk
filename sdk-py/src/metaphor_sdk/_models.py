@@ -114,7 +114,7 @@ class Scope(
         'memories:forget-others',
     ]
     """
-    What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then. `memories:forget-others` is for the business's owner, on a key the console makes for them alone, held to one project: no key can make a key that holds it. Such a key reaches only its project's shared space, `team`, where it lists and reads what every member wrote and forgets it by `memory_ids`.
+    What an API key may do. There is no scope that stands for all of them. `users:erase` is for erasing an end user, a route not yet served: a key may carry it, and reaches nothing with it until then. `memories:forget-others` is for the business's owner, on a key the console makes for them alone, held to one project: no key can make a key that holds it. Such a key reaches only its project's shared space, `team`, where it lists and reads what every member wrote and forgets it by `memory_ids`. A member may also hold a key, made in the console, held to one of their projects: it carries only `memories:read`, `memories:write` and `memories:forget`, reaches only that project's `team` for what the member wrote, and is answered as a missing space once they leave the project.
     """
 
 

@@ -151,7 +151,11 @@ components:
         console makes for them alone, held to one project: no key can make a key
         that holds it. Such a key reaches only its project's shared space,
         `team`, where it lists and reads what every member wrote and forgets it
-        by `memory_ids`."
+        by `memory_ids`. A member may also hold a key, made in the console, held
+        to one of their projects: it carries only `memories:read`,
+        `memories:write` and `memories:forget`, reaches only that project's
+        `team` for what the member wrote, and is answered as a missing space
+        once they leave the project."
     ApiKey:
       type: object
       properties:

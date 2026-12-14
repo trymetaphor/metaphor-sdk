@@ -11,15 +11,15 @@ npx metaphor-brain import ./docs
 
 The key is read from `METAPHOR_API_KEY` alone, never from the command line, where the shell's history would keep it.
 
-| Option             | What it does                                                                                                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--file <path>`    | Also imports this file, by its path inside the folder. Repeatable.                                                                                                                                |
-| `--source <name>`  | The source the memories are written under. Defaults to `brain`.                                                                                                                                   |
-| `--project`        | Writes to `team`, the shared space of the project your key is held to. The console makes a member's keys for the default project, which has no shared space, so this works with none of them yet. |
-| `--space <id>`     | The space to write to. Defaults to `personal`.                                                                                                                                                    |
-| `--user <id>`      | The user to act for, with a key of your own server.                                                                                                                                               |
-| `--base-url <url>` | The API's address.                                                                                                                                                                                |
-| `--dry-run`        | Says what an import would do, and sends nothing.                                                                                                                                                  |
+| Option             | What it does                                                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--file <path>`    | Also imports this file, by its path inside the folder. Repeatable.                                                                                       |
+| `--source <name>`  | The source the memories are written under. Defaults to `brain`.                                                                                          |
+| `--project`        | Writes to `team`, the shared space of the project your key is held to. Create the key in the console and choose the project's shared space as its space. |
+| `--space <id>`     | The space to write to. Defaults to `personal`.                                                                                                           |
+| `--user <id>`      | The user to act for, with a key of your own server.                                                                                                      |
+| `--base-url <url>` | The API's address.                                                                                                                                       |
+| `--dry-run`        | Says what an import would do, and sends nothing.                                                                                                         |
 
 ## What it imports
 
