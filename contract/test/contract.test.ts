@@ -5,6 +5,8 @@ import {
   ACTING_USER_HEADER,
   Audience,
   BODY_LIMITS,
+  CONNECTOR_APPS,
+  ConnectorApp,
   CreateApiKey,
   deleteSpaceRoute,
   draftRoutes,
@@ -680,5 +682,27 @@ describe("what's next", () => {
 
   it("says it reads first-person lines alone", () => {
     expect(nextRoute.description).toMatch(/first person/);
+  });
+});
+
+describe("ConnectorApp", () => {
+  it.each(["granola", "wisprflow", "superhuman"])("accepts %s", (app) => {
+    expect(ConnectorApp.safeParse(app)).toEqual({ success: true, data: app });
+  });
+
+  it("accepts every listed app, each once", () => {
+    for (const app of CONNECTOR_APPS) expect(ConnectorApp.safeParse(app).success).toBe(true);
+    expect(new Set(CONNECTOR_APPS).size).toBe(CONNECTOR_APPS.length);
+  });
+
+  it.each(["myspace", "Granola", " granola", "granola ", "wispr-flow", "", "slack,granola"])(
+    "refuses %j",
+    (app) => {
+      expect(ConnectorApp.safeParse(app).success).toBe(false);
+    },
+  );
+
+  it.each([null, 1, ["granola"]])("refuses a non-string: %j", (app) => {
+    expect(ConnectorApp.safeParse(app).success).toBe(false);
   });
 });

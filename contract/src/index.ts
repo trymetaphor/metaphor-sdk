@@ -1452,6 +1452,35 @@ What stays. For 30 days, Cloudflare's point-in-time history keeps two things fro
   },
 });
 
+/**
+ * The apps a business can connect, by the ID the API names each by. The console lists them in
+ * this order. Accepting an ID says nothing about how an app is read.
+ */
+export const CONNECTOR_APPS = [
+  "slack",
+  "wisprflow",
+  "granola",
+  "superhuman",
+  "linear",
+  "gmail",
+  "gdrive",
+  "notion",
+  "github",
+  "jira",
+  "gcal",
+  "zoom",
+  "gmeet",
+  "hubspot",
+  "salesforce",
+] as const;
+
+/**
+ * An app a business can connect. Any other ID is refused. It stays out of openapi.yaml until
+ * a served route takes it (D11).
+ */
+export const ConnectorApp = z.enum(CONNECTOR_APPS);
+export type ConnectorApp = z.infer<typeof ConnectorApp>;
+
 /** Every public route. The API implements each one and openapi.yaml documents them. */
 export const routes = [
   healthRoute,
