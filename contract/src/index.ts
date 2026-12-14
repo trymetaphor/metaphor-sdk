@@ -763,6 +763,37 @@ export type RecallItem = z.infer<typeof RecallItem>;
 export const Recall = z.object({ items: z.array(RecallItem) }).openapi("Recall");
 export type Recall = z.infer<typeof Recall>;
 
+/** The most characters of an agent's name a line gives, as the console's routes cut it. */
+export const LINE_AGENT_MAX = 200;
+
+/**
+ * Who wrote a recalled line's newest memory, as the console's Playground shows it beside the
+ * line. Not part of the API: no `/v1` or MCP recall carries it.
+ */
+export const LineWriter = z.strictObject({
+  source: Source.shape.name
+    .nullable()
+    .describe(
+      "The source the write named, or null for one that named none, such as a Playground write.",
+    ),
+  agent: z
+    .string()
+    .min(1)
+    .max(LINE_AGENT_MAX)
+    .nullable()
+    .describe(
+      "The name the agent that wrote it registered, or null for a write no agent made, or an agent whose name is not known.",
+    ),
+});
+export type LineWriter = z.infer<typeof LineWriter>;
+
+/**
+ * A recalled line as the console's Playground gets it: the API's line, and who wrote it.
+ * `written_by` is left out where the space did not say, as from a space on code from before.
+ */
+export const PlaygroundLine = RecallItem.extend({ written_by: LineWriter.optional() });
+export type PlaygroundLine = z.infer<typeof PlaygroundLine>;
+
 /** The memories a forget names, by ID. */
 export const ForgetMemoryIds = z
   .array(MemoryId)
