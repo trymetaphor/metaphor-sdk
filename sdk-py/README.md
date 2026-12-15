@@ -39,9 +39,10 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 | `remember(text or memory)`                           | `POST /v1/spaces/{space}/memories`               |
 | `recall(question or request)`                        | `POST /v1/spaces/{space}/recall`                 |
 | `forget(request)`                                    | `POST /v1/spaces/{space}/forget`                 |
-| `memories.list(after=, limit=, agent=)`              | `GET /v1/spaces/{space}/memories`                |
+| `memories.list(after=, limit=, agent=, include=)`    | `GET /v1/spaces/{space}/memories`                |
 | `memories.get(id)`                                   | `GET /v1/spaces/{space}/memories/{id}`           |
 | `memories.wait_until_written(id)`                    | `memories.get` until the memory is written       |
+| `memories.versions(id, after=, limit=)`              | `GET /v1/spaces/{space}/memories/{id}/versions`  |
 | `forgets.get(id)`, `forgets.undo(id)`                | `GET …/forgets/{id}`, `POST …/forgets/{id}/undo` |
 | `keys.create(key)`, `keys.list()`, `keys.revoke(id)` | `/v1/keys`                                       |
 | `health()`                                           | `GET /health`, with no key                       |
@@ -49,6 +50,8 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 A request is a dict or one of the SDK's models, such as `WriteMemory` or `RecallRequest`. An answer is a model, with dates read as `datetime`. A field the API adds later is left out of it, so an older SDK keeps working.
 
 Every space call goes to the client's `space` (`personal` by default) as its `user`. Pass `space=` or `user=` to change either for one call.
+
+`memories.list(include="forgotten")` also lists the memories a forget took that can still be undone, each with `forget_id`, for `forgets.undo`, and `undo_until`. Both are `None` where the user did not make the forget, such as one the business's retention period made. Only the `personal` space serves it: `team` refuses it with `invalid-request`.
 
 ## Writes are kept first, then written
 

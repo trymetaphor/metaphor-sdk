@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypeVar
+from typing import Any, Literal, NoReturn, TypeVar
 from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
@@ -563,12 +563,20 @@ class Memories:
         after: str | None = None,
         limit: int | None = None,
         agent: str | None = None,
+        include: Literal["forgotten"] | None = None,
         space: str | None = None,
         user: str | None = None,
     ) -> MemoryList:
         """
         A page of the space's memories, newest first. `after` is the `next` of the page before;
         `limit` is 1 to 100, and the API's default is 50; `agent` keeps only that agent's.
+
+        `include="forgotten"` also lists the memories a forget took that can still be undone, in
+        the same order, with `status` `forgotten`. Each gives its forget's `forget_id`, to undo,
+        and `undo_until`. Both are None for a memory no forget took, and for one a forget the
+        user did not make took, such as the business's retention period. An `after` goes with
+        the `include` it was given for. Only the `personal` space serves it: `team` refuses it
+        with `invalid-request`.
         """
         query: dict[str, str] = {}
         if after is not None:
@@ -577,6 +585,8 @@ class Memories:
             query["limit"] = str(limit)
         if agent is not None:
             query["agent"] = agent
+        if include is not None:
+            query["include"] = include
         call = self._client._in_space("GET", "/memories", space, user, query=query)
         return self._client._request(call, MemoryList)
 
@@ -586,6 +596,30 @@ class Memories:
         could not write in 24 hours raises with `not-saved`, and should be written again.
         """
         return self._client._get_memory(memory_id, space, user)
+
+    def versions(
+        self,
+        memory_id: str,
+        *,
+        after: str | None = None,
+        limit: int | None = None,
+        space: str | None = None,
+        user: str | None = None,
+    ) -> MemoryList:
+        """
+        A page of the versions of the fact a memory states, newest first: the current one and
+        each earlier one it replaced. `memory_id` may name an earlier version. `after` is the
+        `next` of the page before; `limit` is 1 to 100, and the API's default is 50. Raises as
+        `get` does for a memory not written yet or not saved.
+        """
+        query: dict[str, str] = {}
+        if after is not None:
+            query["after"] = after
+        if limit is not None:
+            query["limit"] = str(limit)
+        path = f"/memories/{_segment(memory_id, 'memory_id')}/versions"
+        call = self._client._in_space("GET", path, space, user, query=query)
+        return self._client._request(call, MemoryList)
 
     def wait_until_written(
         self,

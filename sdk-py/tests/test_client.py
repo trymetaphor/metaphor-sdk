@@ -358,6 +358,90 @@ class TestTheWriteInbox:
             "/v1/spaces/personal/memories?after=c1&limit=10&agent=claude-code"
         )
 
+    def test_lists_forgotten_memories_with_the_forget_to_undo_when_asked(self, server, client):
+        taken = {"forget_id": FORGET_ID, "undo_until": "2027-03-02T09:30:00Z"}
+        neither = {"forget_id": None, "undo_until": None}
+        server.answer(
+            Answer(
+                body={
+                    "data": [
+                        {**MEMORY, "status": "forgotten", **taken},
+                        # A forget the user did not make, such as the retention period's.
+                        {**MEMORY, "status": "forgotten", **neither},
+                        {**MEMORY, **neither},
+                    ],
+                    "next": "c2",
+                }
+            )
+        )
+        page = client().memories.list(include="forgotten", after="c1")
+        assert [(item.status, item.forget_id, item.undo_until) for item in page.data] == [
+            ("forgotten", FORGET_ID, datetime(2027, 3, 2, 9, 30, tzinfo=UTC)),
+            ("forgotten", None, None),
+            ("stored", None, None),
+        ]
+        assert page.next == "c2"
+        assert server.seen[0].path == (
+            "/v1/spaces/personal/memories?after=c1&include=forgotten"
+        )
+
+    def test_raises_the_apis_refusal_when_the_team_list_is_asked_for_forgotten_memories(
+        self, server, client
+    ):
+        server.answer(
+            Answer(status=400, body=refusal("invalid-request", "include: not served here"))
+        )
+        error = raised(lambda: client().memories.list(include="forgotten", space="team"))
+        assert isinstance(error, MetaphorApiError)
+        assert (error.status, error.code) == (400, "invalid-request")
+        assert [seen.path for seen in server.seen] == [
+            "/v1/spaces/team/memories?include=forgotten"
+        ]
+
+    def test_lists_a_memorys_versions_a_page_at_a_time(self, server, client):
+        server.answer(Answer(body={"data": [MEMORY], "next": "c2"}))
+        page = client().memories.versions(MEMORY_ID, limit=10, after="c1")
+        assert page.data == [Memory.model_validate(MEMORY)]
+        assert page.next == "c2"
+        assert server.seen[0].method == "GET"
+        assert server.seen[0].path == (
+            f"/v1/spaces/personal/memories/{MEMORY_ID}/versions?after=c1&limit=10"
+        )
+        assert server.seen[0].headers["metaphor-user"] == "customer-4821"
+
+    def test_raises_for_a_memorys_versions_as_a_read_does_while_it_waits_to_be_written(
+        self, server, client
+    ):
+        server.answer(Answer(status=404, body=refusal("not-ready", "The memory is waiting")))
+        error = raised(
+            lambda: client().memories.versions(MEMORY_ID, space="team", user="customer-7")
+        )
+        assert isinstance(error, MetaphorApiError)
+        assert (error.status, error.code) == (404, "not-ready")
+        assert server.seen[0].path == f"/v1/spaces/team/memories/{MEMORY_ID}/versions"
+        assert server.seen[0].headers["metaphor-user"] == "customer-7"
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda made, space: made.memories.list(include="forgotten", space=space),
+            lambda made, space: made.memories.versions(MEMORY_ID, space=space),
+        ],
+        ids=["list", "versions"],
+    )
+    def test_raises_the_same_for_a_space_the_caller_cannot_see_as_for_one_that_does_not_exist(
+        self, server, client, call
+    ):
+        absent = Answer(status=404, body=refusal("not-found", "No such space"))
+        server.answer(absent, absent)
+        hidden = raised(lambda: call(client(), "project-hidden"))
+        missing = raised(lambda: call(client(), "project-missing"))
+        assert isinstance(hidden, MetaphorApiError)
+        assert (hidden.status, hidden.code) == (404, "not-found")
+        assert (str(hidden), vars(hidden)) == (str(missing), vars(missing))
+        # Neither refusal is sent again, so the number of sends tells nothing either.
+        assert len(server.seen) == 2
+
 
 class TestWaitingAndSendingAgain:
     def test_waits_out_a_starting_space_as_often_as_it_allows(self, server, client, waits):
@@ -610,6 +694,7 @@ class TestAddresses:
         calls = [
             lambda: made.memories.get(bad_id),
             lambda: made.memories.wait_until_written(bad_id),
+            lambda: made.memories.versions(bad_id),
             lambda: made.forgets.get(bad_id),
             lambda: made.forgets.undo(bad_id),
             lambda: made.keys.revoke(bad_id),

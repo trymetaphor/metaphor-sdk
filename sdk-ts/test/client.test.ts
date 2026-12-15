@@ -2,10 +2,11 @@
 // sends a call again, and that the API key never leaves the Authorization header.
 
 import { inspect } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vitest";
 import { makeClient, type Waits } from "../src/client.ts";
 import {
   createClient,
+  type Memory,
   MetaphorApiError,
   MetaphorConnectionError,
   MetaphorResponseError,
@@ -371,6 +372,54 @@ describe("the write inbox", () => {
     expect(server.seen[0]?.path).toBe(
       "/v1/spaces/personal/memories?after=c1&limit=10&agent=claude-code",
     );
+  });
+
+  it("lists forgotten memories with the forget to undo, when asked to include them", async () => {
+    const forgotten = {
+      ...MEMORY,
+      status: "forgotten",
+      forget_id: FORGET_ID,
+      undo_until: "2027-03-02T09:30:00Z",
+    };
+    // A forget the user did not make, such as the retention period's, names neither.
+    const retired = { ...MEMORY, status: "forgotten", forget_id: null, undo_until: null };
+    const kept = { ...MEMORY, forget_id: null, undo_until: null };
+    server.answer({ body: { data: [forgotten, retired, kept], next: "c2" } });
+    const page = await client().memories.list({ include: "forgotten", after: "c1" });
+    expect(page).toEqual({ data: [forgotten, retired, kept], next: "c2" });
+    expectTypeOf<Memory["forget_id"]>().toEqualTypeOf<string | null | undefined>();
+    expectTypeOf<Memory["undo_until"]>().toEqualTypeOf<string | null | undefined>();
+    expect(server.seen[0]?.path).toBe("/v1/spaces/personal/memories?after=c1&include=forgotten");
+  });
+
+  it("rejects with the API's refusal when the team list is asked for forgotten memories", async () => {
+    server.answer({ status: 400, body: refusal("invalid-request", "include: not served here") });
+    const error = await refusedWith(
+      client().memories.list({ include: "forgotten" }, { space: "team" }),
+    );
+    expect(error).toMatchObject({ status: 400, code: "invalid-request" });
+    expect(server.seen.map(({ path }) => path)).toEqual([
+      "/v1/spaces/team/memories?include=forgotten",
+    ]);
+  });
+
+  it("rejects the same for a space the caller can't see as for one that doesn't exist", async () => {
+    const calls = [
+      (space: string) => client().memories.list({ include: "forgotten" }, { space }),
+      (space: string) => client().memories.versions(MEMORY_ID, {}, { space }),
+    ];
+    for (const call of calls) {
+      const absent = { status: 404, body: refusal("not-found", "No such space") };
+      server.answer(absent, absent);
+      const hidden = await refusedWith(call("project-hidden"));
+      const missing = await refusedWith(call("project-missing"));
+      expect(hidden).toBeInstanceOf(MetaphorApiError);
+      expect(hidden).toMatchObject({ status: 404, code: "not-found" });
+      expect(JSON.stringify(hidden)).toBe(JSON.stringify(missing));
+      expect(String(hidden)).toBe(String(missing));
+    }
+    // Neither refusal is sent again, so the number of sends tells nothing either.
+    expect(server.seen).toHaveLength(4);
   });
 
   it("lists a memory's versions a page at a time", async () => {

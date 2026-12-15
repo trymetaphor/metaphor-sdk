@@ -117,6 +117,16 @@ export interface ListMemoriesQuery {
   limit?: number;
   /** Only this agent's memories, such as `claude-code`. */
   agent?: string;
+  /**
+   * `forgotten` also lists the memories a forget took that can still be undone, in the same
+   * order, with `status` `forgotten`. Each gives its forget's `forget_id`, to undo, and
+   * `undo_until`. Both are null for a memory no forget took, and for one a forget the user did
+   * not make took, such as the business's retention period. An `after` goes with the `include`
+   * it was given for.
+   *
+   * Only the `personal` space serves it. `team` refuses it with `invalid-request`.
+   */
+  include?: "forgotten";
 }
 
 export interface MemoryVersionsQuery {
@@ -535,6 +545,7 @@ export function makeClient(options: ClientOptions, waits: Waits): Client {
         if (query.after !== undefined) params.set("after", query.after);
         if (query.limit !== undefined) params.set("limit", String(query.limit));
         if (query.agent !== undefined) params.set("agent", query.agent);
+        if (query.include !== undefined) params.set("include", query.include);
         return request(
           {
             method: "GET",

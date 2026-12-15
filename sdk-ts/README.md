@@ -47,6 +47,8 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 
 Every space call goes to the client's `space` (`personal` by default) as its `user`. Pass `{ space, user }` as the last argument to change either for one call, and `{ signal }` to stop it.
 
+`memories.list({ include: "forgotten" })` also lists the memories a forget took that can still be undone, each with `forget_id`, for `forgets.undo`, and `undo_until`. Both are null where the user did not make the forget, such as one the business's retention period made. Only the `personal` space serves it: `team` refuses it with `invalid-request`.
+
 ## Writes are kept first, then written
 
 `remember` answers once the API holds the memory, before it is written. Until it is, `memories.get` rejects with code `not-ready`. `memories.waitUntilWritten` asks until it is written, for up to 60 seconds by default. Nothing it does runs past that time, retries and waits included. A memory that could not be written in 24 hours, or for 7 days while the business's own provider key failed, rejects with `not-saved`: write it again.
