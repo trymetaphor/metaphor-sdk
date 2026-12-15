@@ -374,7 +374,7 @@ class Forget(BaseModel):
     ]
     state: str
     """
-    Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and what it took is deleted from the space, but an older copy of the space could still open it. `erased`: every key that could open a copy of it is destroyed too.
+    Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and what it took is deleted from the space, but an older copy of the space could still open it. `erased`: every key that could open a copy of it is destroyed too. A read or an undo of a forget answers 404 from the moment its window ends, as for a forget that never existed, so only a forget sent again under its `Idempotency-Key` answers `closed` or `erased`.
     """
     undo_until: Annotated[
         AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])

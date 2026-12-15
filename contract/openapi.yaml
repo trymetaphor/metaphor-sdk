@@ -637,7 +637,10 @@ components:
             can be undone until `undo_until`. `undone`: brought back. `closed`:
             the undo window has closed and what it took is deleted from the
             space, but an older copy of the space could still open it. `erased`:
-            every key that could open a copy of it is destroyed too."
+            every key that could open a copy of it is destroyed too. A read or
+            an undo of a forget answers 404 from the moment its window ends, as
+            for a forget that never existed, so only a forget sent again under
+            its `Idempotency-Key` answers `closed` or `erased`."
         undo_until:
           type:
             - string
@@ -1804,7 +1807,9 @@ paths:
     get:
       summary: Read a forget
       description: Needs `memories:forget`. Only the user who asked for a forget can
-        read it.
+        read it. From the moment its undo window ends, at `undo_until`, it
+        answers 404, exactly as for a forget that never existed, so a forget
+        read here is `open` or `undone`.
       security: *a1
       parameters:
         - schema:
@@ -1858,7 +1863,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: No such forget, or no such shared space.
+          description: No such forget, one whose undo window has ended, or no such shared
+            space.
           content:
             application/json:
               schema:
@@ -1899,10 +1905,11 @@ paths:
         forget can undo it. Brings back what this forget took while its undo
         window is open, and nothing another forget took. A message held aside
         because it said a number a forget asked not to learn again is not
-        brought back by this undo: the answer covers this forget alone. After
-        that it changes nothing and answers where the forget stands, except a
+        brought back by this undo: the answer covers this forget alone. Sent
+        again once undone, it changes nothing and answers the forget, except a
         `memories:forget-others` forget in `team`, which is no longer found once
-        undone."
+        undone. From the moment the window ends, at `undo_until`, it changes
+        nothing and answers 404, exactly as for a forget that never existed."
       security: *a1
       parameters:
         - schema:
@@ -1956,7 +1963,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "404":
-          description: No such forget, or no such shared space.
+          description: No such forget, one whose undo window has ended, or no such shared
+            space.
           content:
             application/json:
               schema:

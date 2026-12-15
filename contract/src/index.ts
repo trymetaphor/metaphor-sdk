@@ -848,7 +848,7 @@ export const Forget = z
     id: ForgetId,
     state: z.string().openapi({
       description:
-        "Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and what it took is deleted from the space, but an older copy of the space could still open it. `erased`: every key that could open a copy of it is destroyed too.",
+        "Where what this forget took stands. `open`: gone from recall, and can be undone until `undo_until`. `undone`: brought back. `closed`: the undo window has closed and what it took is deleted from the space, but an older copy of the space could still open it. `erased`: every key that could open a copy of it is destroyed too. A read or an undo of a forget answers 404 from the moment its window ends, as for a forget that never existed, so only a forget sent again under its `Idempotency-Key` answers `closed` or `erased`.",
     }),
     undo_until: Time.nullable(),
     erased_at: Time.nullable().openapi({
@@ -1386,7 +1386,8 @@ export const getForgetRoute = createRoute({
   method: "get",
   path: "/v1/spaces/{space_id}/forgets/{forget_id}",
   summary: "Read a forget",
-  description: "Needs `memories:forget`. Only the user who asked for a forget can read it.",
+  description:
+    "Needs `memories:forget`. Only the user who asked for a forget can read it. From the moment its undo window ends, at `undo_until`, it answers 404, exactly as for a forget that never existed, so a forget read here is `open` or `undone`.",
   security,
   request: { headers: actingUser, params: forgetParams },
   responses: {
@@ -1395,7 +1396,7 @@ export const getForgetRoute = createRoute({
       content: { "application/json": { schema: Forget } },
     },
     ...acting,
-    404: refused("No such forget, or no such shared space."),
+    404: refused("No such forget, one whose undo window has ended, or no such shared space."),
     409: erasedOrRefused,
     503: refused("The request could not be checked. Try again later."),
   },
@@ -1406,7 +1407,7 @@ export const undoForgetRoute = createRoute({
   path: "/v1/spaces/{space_id}/forgets/{forget_id}/undo",
   summary: "Undo a forget",
   description:
-    "Needs the scope the forget needed. Only the user who asked for a forget can undo it. Brings back what this forget took while its undo window is open, and nothing another forget took. A message held aside because it said a number a forget asked not to learn again is not brought back by this undo: the answer covers this forget alone. After that it changes nothing and answers where the forget stands, except a `memories:forget-others` forget in `team`, which is no longer found once undone.",
+    "Needs the scope the forget needed. Only the user who asked for a forget can undo it. Brings back what this forget took while its undo window is open, and nothing another forget took. A message held aside because it said a number a forget asked not to learn again is not brought back by this undo: the answer covers this forget alone. Sent again once undone, it changes nothing and answers the forget, except a `memories:forget-others` forget in `team`, which is no longer found once undone. From the moment the window ends, at `undo_until`, it changes nothing and answers 404, exactly as for a forget that never existed.",
   security,
   request: { headers: actingUser, params: forgetParams },
   responses: {
@@ -1415,7 +1416,7 @@ export const undoForgetRoute = createRoute({
       content: { "application/json": { schema: Forget } },
     },
     ...acting,
-    404: refused("No such forget, or no such shared space."),
+    404: refused("No such forget, one whose undo window has ended, or no such shared space."),
     409: erasedOrRefused,
     503: refused("The request could not be checked. Try again later."),
   },
