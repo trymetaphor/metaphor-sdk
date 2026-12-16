@@ -53,11 +53,12 @@ export class MetaphorApiError extends MetaphorError {
 }
 
 /**
- * No answer came: the network failed, the connection dropped, or the API did not answer within
- * `timeoutMs`. A write may still have been kept. The client sends a write again with its source
- * ID, and a forget with its idempotency key, so sending it again yourself the same way is safe.
+ * No answer came from the API: the network failed, the connection dropped, the API did not answer
+ * within `timeoutMs`, or the address answered with a redirect, which is never followed. A write
+ * may still have been kept. The client sends a write again with its source ID, and a forget with
+ * its idempotency key, so sending it again yourself the same way is safe.
  *
- * `cause` says what the fetch reported: each error's name, message and code, with the key taken
+ * `cause` says what a failed fetch reported: each error's name, message and code, with the key taken
  * out. It is never the fetch's own error, which may hold the request and its headers.
  */
 export class MetaphorConnectionError extends MetaphorError {

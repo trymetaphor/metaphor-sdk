@@ -38,6 +38,9 @@ const FORGET = {
   erased_at: null,
 };
 
+const REDIRECTED =
+  "The Metaphor API's address answered with a redirect, which the client does not follow. Check baseUrl.";
+
 const STARTING = refusal(
   "unavailable",
   "This space is starting. Nothing was done: try again in 30 seconds",
@@ -679,16 +682,88 @@ describe("addresses", () => {
 });
 
 describe("the API key", () => {
-  it("is never followed through a redirect", async () => {
+  it.each([301, 302, 303, 307, 308])("is never followed through a %i redirect", async (status) => {
     const elsewhere = await startFakeServer();
     try {
-      server.answer({ status: 307, headers: { location: `${elsewhere.url}/v1/keys` } });
-      const error = await refusedWith(client({ maxRetries: 0 }).keys.list());
-      expect(error).toBeInstanceOf(Error);
-      expect(elsewhere.seen).toHaveLength(0);
+      for (const origin of [elsewhere.url, server.url]) {
+        server.seen.length = 0;
+        server.answer({ status, headers: { location: `${origin}/moved` } });
+        const error = await refusedWith(client({ maxRetries: 0 }).recall("Anything?"));
+        expect(error).toBeInstanceOf(MetaphorConnectionError);
+        expect(error).toMatchObject({ message: REDIRECTED, timedOut: false });
+        expect(inspect(error, { depth: null, showHidden: true })).not.toContain("/moved");
+        expect(elsewhere.seen).toEqual([]);
+        expect(server.seen.map((sent) => sent.path)).toEqual(["/v1/spaces/personal/recall"]);
+      }
     } finally {
       await elsewhere.close();
     }
+  });
+
+  it("is refused a redirect that names no address, or that a browser hides", async () => {
+    server.answer({ status: 307 });
+    const nowhere = await refusedWith(client({ maxRetries: 0 }).keys.list());
+    expect(nowhere).toBeInstanceOf(MetaphorConnectionError);
+    expect(nowhere).toMatchObject({ message: REDIRECTED });
+
+    // What a browser answers to `redirect: "manual"`, which no constructor makes.
+    const asked: unknown[] = [];
+    const browser: typeof fetch = async (_input, init) => {
+      asked.push(init?.redirect);
+      return Object.defineProperties(new Response(null), {
+        type: { value: "opaqueredirect" },
+        status: { value: 0 },
+        ok: { value: false },
+      });
+    };
+    const hidden = await refusedWith(client({ fetch: browser, maxRetries: 0 }).keys.list());
+    expect(hidden).toBeInstanceOf(MetaphorConnectionError);
+    expect(hidden).toMatchObject({ message: REDIRECTED });
+    expect(asked).toEqual(["manual"]);
+  });
+
+  it("goes only to the API when a redirected call is sent again", async () => {
+    const elsewhere = await startFakeServer();
+    try {
+      const redirect = { status: 307, headers: { location: `${elsewhere.url}/v1/keys` } };
+      server.answer(redirect, redirect, redirect);
+      const error = await refusedWith(client({ maxRetries: 2 }).recall("Anything?"));
+      expect(error).toMatchObject({ message: REDIRECTED });
+      expect(server.seen).toHaveLength(3);
+      expect(waited).toHaveLength(2);
+      expect(elsewhere.seen).toEqual([]);
+    } finally {
+      await elsewhere.close();
+    }
+  });
+
+  it("lets go of a refused redirect's body", async () => {
+    let cancelled = 0;
+    const redirecting: typeof fetch = async () =>
+      new Response(new ReadableStream({ cancel: () => void cancelled++ }), { status: 302 });
+    const error = await refusedWith(client({ fetch: redirecting, maxRetries: 0 }).keys.list());
+    expect(error).toMatchObject({ message: REDIRECTED });
+    expect(cancelled).toBe(1);
+  });
+
+  it.each([
+    ["never settles", () => new Promise<void>(() => {})],
+    ["fails", () => Promise.reject(new Error("Not let go"))],
+  ])("is refused a redirect whose body's cancel %s", async (_, cancel) => {
+    const redirecting: typeof fetch = async () =>
+      new Response(new ReadableStream({ cancel }), { status: 302 });
+    const error = await refusedWith(client({ fetch: redirecting, maxRetries: 0 }).keys.list());
+    expect(error).toMatchObject({ message: REDIRECTED, timedOut: false });
+  });
+
+  it("is refused a redirect that comes after the time limit, and says it was a redirect", async () => {
+    const late: typeof fetch = async (_input, init) => {
+      await new Promise((resolve) => init?.signal?.addEventListener("abort", resolve));
+      return new Response(null, { status: 302 });
+    };
+    const made = client({ fetch: late, maxRetries: 0, timeoutMs: 5 });
+    const error = await refusedWith(made.keys.list());
+    expect(error).toMatchObject({ message: REDIRECTED, timedOut: false });
   });
 
   it("is taken out of an API message that repeats it", async () => {

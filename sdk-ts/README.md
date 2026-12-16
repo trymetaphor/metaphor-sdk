@@ -1,6 +1,6 @@
 # @metaphorlabs/sdk
 
-TypeScript SDK for the Metaphor API: remember, recall and forget, typed by `@metaphorlabs/contract`. It needs Node.js 20 or later, or another runtime with `fetch`, `AbortSignal.any` and `crypto.randomUUID`.
+TypeScript SDK for the Metaphor API: remember, recall and forget, typed by `@metaphorlabs/contract`. It needs Node.js 20 or later, or another runtime, such as Cloudflare Workers, with `fetch`, `AbortSignal.any` and `crypto.randomUUID`.
 
 ## Install
 
@@ -58,7 +58,7 @@ Every space call goes to the client's `space` (`personal` by default) as its `us
 Every call rejects with one of these, all subclasses of `MetaphorError`:
 
 - `MetaphorApiError`: the API refused the call. Read `status` and `code`, which is one of the contract's `ErrorCode`s or one added since, so treat a code you don't know by its status. `retryAfter` is the wait the API asked for, in seconds. `freesAt` (`open-forgets`), `limit` (`forgets-per-hour`) and `forget` (`forget-undone`) carry what those refusals add.
-- `MetaphorConnectionError`: no answer came, or none within `timeoutMs`. A write may have been kept, and sending it again the same way is safe.
+- `MetaphorConnectionError`: no answer came, none came within `timeoutMs`, or the address answered with a redirect, which the client never follows. A write may have been kept, and sending it again the same way is safe.
 - `MetaphorResponseError`: the answer was not the shape the contract gives.
 
 A bad option, such as a key with a space in it, throws a `TypeError` when the client is made. No error holds your API key.

@@ -300,6 +300,23 @@ async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /** The platform's waits. */
 export const realWaits: Waits = { sleep, random: Math.random, now: Date.now };
 
+/** What a redirect is refused with. It leaves out the address, which is not the API's own. */
+const REDIRECT_REFUSED =
+  "The Metaphor API's address answered with a redirect, which the client does not follow. Check baseUrl.";
+
+/** The statuses the Fetch standard calls a redirect. A 304 is not one. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Whether an answer to `redirect: "manual"` is a redirect. Node.js, Deno, Bun and Workers give
+ * the redirect itself. A browser hides it behind an `opaqueredirect` answer with status 0.
+ */
+function isRedirect(response: Response): boolean {
+  // Widened, because the Workers types leave out the kinds of answer a Worker never gets.
+  const type: string = response.type;
+  return type === "opaqueredirect" || REDIRECTS.has(response.status);
+}
+
 /** `text` with every copy of `secret` taken out, cut to `max` characters. */
 function scrubbed(text: string, secret: string, max: number): string {
   return text.split(secret).join("[redacted]").slice(0, max);
@@ -373,6 +390,7 @@ export function makeClient(options: ClientOptions, waits: Waits): Client {
       let status: number;
       let text: string;
       let retryAfterHeader: string | null;
+      let redirected = false;
       try {
         const response = await send(url, {
           method: call.method,
@@ -380,21 +398,31 @@ export function makeClient(options: ClientOptions, waits: Waits): Client {
           body,
           signal,
           // The API never redirects. A redirect is someone else's answer, and must not get the key.
-          redirect: "error",
+          // Not "error", which refuses one too: a Worker's fetch throws on that value.
+          redirect: "manual",
         });
+        if (isRedirect(response)) {
+          redirected = true;
+          // A body left unread holds its connection, and a Worker has few. Nothing waits for the
+          // cancel, which may never settle, and the call is refused whether or not it works.
+          response.body?.cancel().catch(() => undefined);
+          throw new Error("The answer was a redirect");
+        }
         status = response.status;
         retryAfterHeader = response.headers.get("retry-after");
         text = await response.text();
       } catch (error) {
         if (call.signal?.aborted) throw call.signal.reason;
         const timedOut = timeout.aborted;
-        const failure = new MetaphorConnectionError(
-          timedOut
-            ? `The Metaphor API did not answer within ${sendMs} ms.`
-            : "Could not reach the Metaphor API.",
-          timedOut,
-          causeOf(error, apiKey),
-        );
+        const failure = redirected
+          ? new MetaphorConnectionError(REDIRECT_REFUSED, false, undefined)
+          : new MetaphorConnectionError(
+              timedOut
+                ? `The Metaphor API did not answer within ${sendMs} ms.`
+                : "Could not reach the Metaphor API.",
+              timedOut,
+              causeOf(error, apiKey),
+            );
         const backoff = backoffMs(attempt, waits.random);
         if (!call.idempotent || attempt >= maxRetries || pastDeadline(backoff)) throw failure;
         await waits.sleep(backoff, call.signal);
