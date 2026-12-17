@@ -440,6 +440,32 @@ describe("the sender", () => {
     expect(spooled(dataDir)).toHaveLength(1);
   });
 
+  it("sends once a turn the server keeps waiting for the plan's month", async () => {
+    config({ on: true });
+    await signedIn();
+    spoolTurns(2);
+    // As the api answers a write held at the business's limit: accepted, with `held` beside.
+    const held = [
+      { reason: "monthly-limit", until: "2027-01-01T00:00:00.000Z" },
+      { reason: "daily-stop", until: null },
+    ];
+    server.captureScript.push((request) => {
+      const keys = [key(0), key(1)];
+      expect(request.url).toBe("/capture");
+      return Response.json({
+        turns: keys.map((k, n) => ({ key: k, status: "accepted", id: `id${n}`, held: held[n] })),
+      });
+    });
+
+    expect(await run()).toBe("sent");
+    expect(captureRequests()).toBe(1);
+    expect(spooled(dataDir)).toHaveLength(0);
+    expect(readState(dataDir).failures).toBe(0);
+    clock += 3_600_000;
+    expect(await run()).toBe("sent");
+    expect(captureRequests()).toBe(1);
+  });
+
   it("counts a conflict and drops the turn", async () => {
     config({ on: true });
     await signedIn();

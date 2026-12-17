@@ -261,7 +261,36 @@ const parsed = <T>(schema: z.ZodType<T>, body: unknown): T | undefined => {
   return read.success ? read.data : undefined;
 };
 
-const WrittenBody: z.ZodType<Pick<WrittenAnswer, "id">> = z.object({ id: z.string() });
+const WrittenBody: z.ZodType<Pick<WrittenAnswer, "id" | "held">> = z.object({
+  id: z.string(),
+  // A hold this version can't read is left out: the memory is kept all the same.
+  held: z
+    .object({ reason: z.string(), until: z.iso.datetime().nullable() })
+    .optional()
+    .catch(undefined),
+});
+
+/** A day as a held write names it, in UTC, as the plan's month is kept. */
+const DAY = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * What `remember` says of a memory the API took. With no hold it reads as it always has, though
+ * the write that first meets the business's limit waits too: the API can't know it then.
+ */
+function keptText({ id, held }: Pick<WrittenAnswer, "id" | "held">): string {
+  if (held === undefined) return `Remembered, as ${id}.`;
+  const wait =
+    held.reason !== "monthly-limit"
+      ? "It waits to be saved."
+      : `The business has written what its plan allows this month, so it waits until your plan's month starts again${held.until === null ? "" : `, on ${DAY.format(new Date(held.until))} (UTC)`}, or sooner.`;
+  return `Kept, as ${id}, but not saved yet. ${wait} It can't be recalled until it is saved. Tell the user, and don't send it again.`;
+}
+
 /** A recall's line, and for a client bound to a project, the space it came from. */
 type RecalledLine = Recall["items"][number] & { from?: (typeof TEAM_SPACES)[number] | undefined };
 const RecallBody: z.ZodType<{ items: RecalledLine[] }> = z.object({
@@ -296,9 +325,7 @@ export function resultOf(tool: ToolName, status: number, body: unknown): ToolRes
   switch (tool) {
     case "remember": {
       const written = parsed(WrittenBody, body);
-      return written === undefined
-        ? failed
-        : { text: `Remembered, as ${written.id}.`, isError: false };
+      return written === undefined ? failed : { text: keptText(written), isError: false };
     }
     case "recall": {
       const recalled = parsed(RecallBody, body);

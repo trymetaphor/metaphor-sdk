@@ -119,6 +119,18 @@ def shown(error: BaseException) -> str:
 
 
 class TestRemember:
+    def test_gives_a_write_the_server_keeps_waiting_as_accepted_with_its_wait_sent_once(
+        self, server, client
+    ):
+        held = {"reason": "monthly-limit", "until": "2027-01-01T00:00:00Z"}
+        server.answer(Answer(status=202, body={"id": MEMORY_ID, "status": "accepted", "held": held}))
+        written = client().remember("x")
+        assert written.status == "accepted"
+        assert written.held is not None
+        assert written.held.reason == "monthly-limit"
+        assert written.held.until is not None and written.held.until.year == 2027
+        assert len(server.seen) == 1
+
     def test_writes_text_to_the_personal_space_as_the_acting_user(self, server, client):
         server.answer(Answer(status=202, body={"id": MEMORY_ID, "status": "accepted"}))
         written = client().remember("Prefers small pull requests")
@@ -644,7 +656,7 @@ class TestReadingAnswers:
     def test_keeps_a_field_the_contract_does_not_name_yet_out_of_the_way(self, server, client):
         server.answer(Answer(status=202, body={"id": MEMORY_ID, "status": "accepted", "extra": 1}))
         written = client().remember("x")
-        assert written.model_dump() == {"id": MEMORY_ID, "status": "accepted"}
+        assert written.model_dump() == {"id": MEMORY_ID, "status": "accepted", "held": None}
 
 
 class TestKeys:

@@ -23,6 +23,40 @@ describe("resultOf", () => {
     });
   });
 
+  it("tells the model a held memory is kept, not saved, until when, and not to send it again", () => {
+    const held = { reason: "monthly-limit", until: "2027-01-01T00:00:00.000Z" };
+    const text =
+      `Kept, as ${ID}, but not saved yet. The business has written what its plan allows this ` +
+      "month, so it waits until your plan's month starts again, on 1 January 2027 (UTC), or " +
+      "sooner. It can't be recalled until it is saved. Tell the user, and don't send it again.";
+    expect(resultOf("remember", 202, { id: ID, status: "accepted", held })).toEqual({
+      text,
+      isError: false,
+    });
+    // No usage, plan or limit is in the words: any member's agent is told the same.
+    expect(text).not.toMatch(/\d+ ?tokens|\d{3},\d{3}|Free|Personal|Team|Builder/);
+  });
+
+  it("names no day where none is known, and reads an unknown reason as a wait", () => {
+    const at = (held: unknown) => resultOf("remember", 202, { id: ID, status: "accepted", held });
+    expect(at({ reason: "monthly-limit", until: null }).text).toContain(
+      "waits until your plan's month starts again, or sooner",
+    );
+    expect(at({ reason: "daily-stop", until: "2027-01-01T00:00:00.000Z" }).text).toBe(
+      `Kept, as ${ID}, but not saved yet. It waits to be saved. It can't be recalled until it ` +
+        "is saved. Tell the user, and don't send it again.",
+    );
+  });
+
+  it("reads a held field it can't read as no hold, and the memory as written", () => {
+    for (const held of [null, "soon", { reason: 1 }, { reason: "monthly-limit", until: "soon" }]) {
+      expect(resultOf("remember", 202, { id: ID, status: "accepted", held })).toEqual({
+        text: `Remembered, as ${ID}.`,
+        isError: false,
+      });
+    }
+  });
+
   it("reads what was recalled, one line an item, with the memories it came from", () => {
     const body = {
       items: [

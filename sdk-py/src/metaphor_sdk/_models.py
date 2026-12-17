@@ -79,7 +79,7 @@ class ErrorCode(
     - `rate-limited` (429): too many requests, or a space's 200 forgets this hour. Wait the seconds `Retry-After` gives.
     - `open-forgets` (429): the space holds 5,000 forgets open. `frees_at` says when the earliest one's undo window ends, at most 30 days away. Undoing a forget frees a place at once.
     - `inbox-full` (429): the space holds 1,000 memories, or 8 MiB, accepted and not yet written. Nothing was kept. Wait the seconds `Retry-After` gives.
-    - `allowance-reached` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds 1,000 memories, or 8 MiB of them. Wait the seconds `Retry-After` gives, or raise the plan.
+    - `allowance-reached` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds 1,000 memories, or 8 MiB of them. Wait the seconds `Retry-After` gives.
     - `internal` (500): something went wrong. Try again.
     - `unavailable` (503): the request could not be checked or served. Try again. When `Retry-After` is sent, nothing was done: send the request again after that many seconds.
 
@@ -200,17 +200,18 @@ class ApiKeyList(BaseModel):
     data: list[ApiKey]
 
 
-class WrittenMemory(BaseModel):
-    id: Annotated[
-        str,
-        Field(examples=['4f1c9a7e2b8d06c3a5e9f17b20d4c8e6'], pattern='^[0-9a-f]{32}$'),
-    ]
+class HeldWrite(BaseModel):
     """
-    A memory's ID, made from its source with a key of its space's own. The same source gets a different ID in every space, and an ID names a memory only within its space. A write answers with it.
+    There when the memory is kept but waits: it is not saved and can't be recalled yet. Don't send it again. Left out when no wait is known, which doesn't say the memory is saved: a write accepted as the business reaches its limit can still wait.
     """
-    status: str
+
+    reason: Annotated[str, Field(examples=['monthly-limit'])]
     """
-    `accepted` today.
+    `monthly-limit` today: the business has written what its plan allows this month. More reasons may come.
+    """
+    until: Annotated[AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])]
+    """
+    When the reason ends by itself, such as when the plan's month starts again, or null when that isn't known. It can end sooner. The memory is saved after it, once those kept before it are.
     """
 
 
@@ -563,6 +564,21 @@ class NewApiKey(ApiKey):
     """
     The key itself. It is shown once.
     """
+
+
+class WrittenMemory(BaseModel):
+    id: Annotated[
+        str,
+        Field(examples=['4f1c9a7e2b8d06c3a5e9f17b20d4c8e6'], pattern='^[0-9a-f]{32}$'),
+    ]
+    """
+    A memory's ID, made from its source with a key of its space's own. The same source gets a different ID in every space, and an ID names a memory only within its space. A write answers with it.
+    """
+    status: str
+    """
+    `accepted` today.
+    """
+    held: HeldWrite | None = None
 
 
 class WriteMemory(BaseModel):

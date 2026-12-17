@@ -134,7 +134,7 @@ export const ErrorCode = z.enum(ERROR_CODES).openapi("ErrorCode", {
     `- \`rate-limited\` (429): too many requests, or a space's ${FORGETS_PER_HOUR} forgets this hour. Wait the seconds \`Retry-After\` gives.`,
     `- \`open-forgets\` (429): the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when the earliest one's undo window ends, at most 30 days away. Undoing a forget frees a place at once.`,
     `- \`inbox-full\` (429): the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. Nothing was kept. Wait the seconds \`Retry-After\` gives.`,
-    `- \`allowance-reached\` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB of them. Wait the seconds \`Retry-After\` gives, or raise the plan.`,
+    `- \`allowance-reached\` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB of them. Wait the seconds \`Retry-After\` gives.`,
     "- `internal` (500): something went wrong. Try again.",
     "- `unavailable` (503): the request could not be checked or served. Try again. When `Retry-After` is sent, nothing was done: send the request again after that many seconds.",
     "",
@@ -649,11 +649,31 @@ export const WriteMemory = z
   .openapi("WriteMemory");
 export type WriteMemory = z.input<typeof WriteMemory>;
 
+/** Why a memory that was accepted waits, and until when. */
+export const HeldWrite = z
+  .object({
+    reason: z.string().openapi({
+      description:
+        "`monthly-limit` today: the business has written what its plan allows this month. More reasons may come.",
+      example: "monthly-limit",
+    }),
+    until: Time.nullable().openapi({
+      description:
+        "When the reason ends by itself, such as when the plan's month starts again, or null when that isn't known. It can end sooner. The memory is saved after it, once those kept before it are.",
+    }),
+  })
+  .openapi("HeldWrite");
+export type HeldWrite = z.infer<typeof HeldWrite>;
+
 /** The answer to a write. It is the same whether the memory is new, replaced or unchanged. */
 export const WrittenMemory = z
   .object({
     id: MemoryId,
     status: z.string().openapi({ description: "`accepted` today." }),
+    held: HeldWrite.optional().openapi({
+      description:
+        "There when the memory is kept but waits: it is not saved and can't be recalled yet. Don't send it again. Left out when no wait is known, which doesn't say the memory is saved: a write accepted as the business reaches its limit can still wait.",
+    }),
   })
   .openapi("WrittenMemory");
 export type WrittenMemory = z.infer<typeof WrittenMemory>;
@@ -1054,7 +1074,7 @@ export const writeMemoryRoute = createRoute({
   method: "post",
   path: "/v1/spaces/{space_id}/memories",
   summary: "Write a memory",
-  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A business that has written what its plan allows this month has its writes wait until the plan is raised or the month ends, and a write on its own provider key is refused with 429 \`allowance-reached\`. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. With \`replace\`, new content for a used source gets a new memory ID: the answer names it, and the older versions' IDs read as forgotten. Such a write answers once the new version is written and the older ones are forgotten. A member's key held to a project that has a shared space writes in \`${SHARED_SPACE_LABEL}\` for its own member, who is the author. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
+  description: `Needs \`memories:write\`. Answers once the memory is kept, before it is ready for recall. The space writes it in order behind the memories accepted before it, usually within seconds. Until then, reading it answers 404 \`not-ready\`, and recall does not return it. A memory the space cannot write in ${WRITE_TRIES_HOURS} hours is dropped, and reading it answers 404 \`not-saved\`. A business that brings its own provider key and whose key fails has its writes wait, tried once an hour, for ${KEY_FAILED_DAYS} days before they are dropped. A business that has written what its plan allows this month has its writes wait until its plan's month starts again, and a write on its own provider key is refused with 429 \`allowance-reached\`. A space holds at most ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written; past that a write answers 429 \`inbox-full\` and keeps nothing. With \`replace\`, new content for a used source gets a new memory ID: the answer names it, and the older versions' IDs read as forgotten. Such a write answers once the new version is written and the older ones are forgotten. A member's key held to a project that has a shared space writes in \`${SHARED_SPACE_LABEL}\` for its own member, who is the author. The acting user is its author. An audience naming a group that does not exist and one naming a group the user is not in are refused the same. The body may be up to ${BODY_LIMITS.writeMemory.toLocaleString("en")} bytes.`,
   security,
   request: {
     headers: actingUser,

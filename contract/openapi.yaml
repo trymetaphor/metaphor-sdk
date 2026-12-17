@@ -102,7 +102,7 @@ components:
         provider key is refused at once. Any other write waits, kept, until the
         plan or its spending cap is raised or the month ends, and is refused
         only once the space holds 1,000 memories, or 8 MiB of them. Wait the
-        seconds `Retry-After` gives, or raise the plan.
+        seconds `Retry-After` gives.
 
         - `internal` (500): something went wrong. Try again.
 
@@ -308,9 +308,35 @@ components:
         status:
           type: string
           description: "`accepted` today."
+        held:
+          $ref: "#/components/schemas/HeldWrite"
       required:
         - id
         - status
+    HeldWrite:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: "`monthly-limit` today: the business has written what its plan
+            allows this month. More reasons may come."
+          example: monthly-limit
+        until:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: 2027-01-31T09:30:00Z
+          description: When the reason ends by itself, such as when the plan's month
+            starts again, or null when that isn't known. It can end sooner. The
+            memory is saved after it, once those kept before it are.
+      required:
+        - reason
+        - until
+      description: "There when the memory is kept but waits: it is not saved and can't
+        be recalled yet. Don't send it again. Left out when no wait is known,
+        which doesn't say the memory is saved: a write accepted as the business
+        reaches its limit can still wait."
     SpaceId:
       type: string
       pattern: ^[a-z0-9][a-z0-9-]{0,62}$
@@ -1128,11 +1154,11 @@ paths:
         `not-saved`. A business that brings its own provider key and whose key
         fails has its writes wait, tried once an hour, for 7 days before they
         are dropped. A business that has written what its plan allows this month
-        has its writes wait until the plan is raised or the month ends, and a
-        write on its own provider key is refused with 429 `allowance-reached`. A
-        space holds at most 1,000 memories, or 8 MiB, accepted and not yet
-        written; past that a write answers 429 `inbox-full` and keeps nothing.
-        With `replace`, new content for a used source gets a new memory ID: the
+        has its writes wait until its plan's month starts again, and a write on
+        its own provider key is refused with 429 `allowance-reached`. A space
+        holds at most 1,000 memories, or 8 MiB, accepted and not yet written;
+        past that a write answers 429 `inbox-full` and keeps nothing. With
+        `replace`, new content for a used source gets a new memory ID: the
         answer names it, and the older versions' IDs read as forgotten. Such a
         write answers once the new version is written and the older ones are
         forgotten. A member's key held to a project that has a shared space

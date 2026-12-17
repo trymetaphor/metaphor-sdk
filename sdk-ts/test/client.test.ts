@@ -588,6 +588,13 @@ describe("reading answers", () => {
     expect(error).toMatchObject({ status: 200 });
   });
 
+  it("gives a write the server keeps waiting as accepted, with when it waits until, sent once", async () => {
+    const held = { reason: "monthly-limit", until: "2027-01-01T00:00:00.000Z" };
+    server.answer({ status: 202, body: { id: MEMORY_ID, status: "accepted", held } });
+    expect(await client().remember("x")).toEqual({ id: MEMORY_ID, status: "accepted", held });
+    expect(server.seen).toHaveLength(1);
+  });
+
   it("keeps a field the contract does not name yet out of the way", async () => {
     server.answer({ status: 202, body: { id: MEMORY_ID, status: "accepted", extra: 1 } });
     expect(await client().remember("x")).toEqual({ id: MEMORY_ID, status: "accepted" });
