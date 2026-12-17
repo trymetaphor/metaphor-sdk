@@ -1,7 +1,8 @@
 // The controls for Cursor: `node <plugin>/dist/command.mjs [status | on | allow | off |
 // forget-session | recall …]`, run by the person in a terminal. A Cursor command or skill is a
 // prompt the agent acts on, so the agent could run it unasked; a terminal is where only the
-// person types. It prints what the controls say and always exits 0. An unexpected error prints a
+// person types. It prints what the controls say, and exits 1 for
+// words it doesn't know or an unexpected error. An unexpected error prints a
 // fixed line, never its message, which could hold a path.
 //
 // The folder is Cursor's own (data-dir.ts), the one the hooks use, unless `--data` names another.
@@ -9,13 +10,26 @@
 import { homedir } from "node:os";
 import {
   argsOf,
+  failedText,
   GrantStore,
+  noDataText,
+  offTargets,
   runCommand,
+  runOff,
+  standing,
+  tooLong,
+  tooLongText,
+  turnCaptureOff,
   usageOf,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "@metaphorlabs/plugin-core/args";
-import { recallUsage, runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
+import { recallOn } from "@metaphorlabs/plugin-core/recall";
+import {
+  recallStanding,
+  recallUsage,
+  runRecallCommand,
+} from "@metaphorlabs/plugin-core/recall-command";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { CURSOR } from "./host.ts";
 import { dropAll } from "./pending.ts";
@@ -47,21 +61,38 @@ export async function commandOutput(
     wordsLast(argv),
     withCursorData(env, cursorDataDir(env, platform, home)),
   );
-  if (dataDir === undefined) return "Metaphor couldn't find its data folder.";
+  if (dataDir === undefined) return noDataText();
   try {
-    const [verb, ...rest] = words.filter((word) => word.length > 0);
-    if (verb?.toLowerCase() === "recall") {
-      return await runRecallCommand(rest, {
+    const typed = words.filter((word) => word.length > 0);
+    if (tooLong(typed)) return tooLongText(`${standing(dataDir)} ${recallStanding(dataDir)}`);
+    const [verb, ...rest] = typed;
+    const recall = (recallWords: readonly string[]) =>
+      runRecallCommand(recallWords, { dataDir, store: storeOf(dataDir, "recall") });
+    const capture = (captureWords: readonly string[]) =>
+      runCommand(captureWords, { dataDir, session, store: storeOf(dataDir, "capture") });
+    const targets = offTargets(typed);
+    if (targets !== undefined) {
+      return await runOff(
+        targets,
+        {
+          recall: { off: () => recall(["off"]), on: () => recallOn(dataDir) },
+          capture: async () => {
+            try {
+              return await turnCaptureOff({ dataDir, session, store: storeOf(dataDir, "capture") });
+            } finally {
+              // Off deletes what waits here, and a reply held for its turn's end waits here too,
+              // even when the sign-out failed.
+              dropAll(dataDir);
+            }
+          },
+        },
         dataDir,
-        store: storeOf(dataDir, "recall"),
-      });
+      );
     }
+    if (verb?.toLowerCase() === "recall") return await recall(rest);
     if (verb?.toLowerCase() === "help") return `${usageOf(CURSOR.command)}\n\n${recallUsage()}`;
-    const text = await runCommand(words, { dataDir, session, store: storeOf(dataDir, "capture") });
-    // Off deletes what waits here, and a reply held for its turn's end waits here too.
-    if (verb?.toLowerCase() === "off" && rest.length === 0) dropAll(dataDir);
-    return text;
+    return await capture(typed);
   } catch {
-    return `Metaphor failed. Run ${CURSOR.command} status to see where capture stands.`;
+    return failedText(dataDir, recallStanding(dataDir));
   }
 }

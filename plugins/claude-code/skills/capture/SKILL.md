@@ -5,6 +5,6 @@ disable-model-invocation: true
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/dist/command-main.mjs" *)
 ---
 
-!`node "${CLAUDE_PLUGIN_ROOT}/dist/command-main.mjs" --data "${CLAUDE_PLUGIN_DATA}" --session "${CLAUDE_SESSION_ID}" -- '$0' '$1'`
+!`node "${CLAUDE_PLUGIN_ROOT}/dist/command-main.mjs" --data "${CLAUDE_PLUGIN_DATA}" --session "${CLAUDE_SESSION_ID}" --typed`
 
 Show the person the text above as it is, and nothing more. Don't run any command yourself, and never turn capture or recall on.

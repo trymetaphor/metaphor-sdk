@@ -2,16 +2,18 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts 37f9dce3eed27aef3220782323e29977b320512d
+//   ../claude-code/src/recall-command.ts 8f3b8ccd25c04e3f8ac3510cd796eb41e47545bc
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
-//   src/command.ts f2d9fa9f22c4e986eedfb9d8e8831e7a74fe04e0
-//   src/controls.ts 485f68afd8f6a59217f9a333bd3420967a91f7da
+//   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
+//   src/controls.ts f5bf8cdd6d7e6c2356a4e4b8852a26e3a355fa46
 
-import { D as host, O as useHost, S as CaptureError, T as readControls, a as runCommand, d as GrantStore, f as GrantUnreadableError, h as RECALL_REQUESTED_SCOPE, i as heldText, m as PRODUCTION_ORIGIN, n as CURSOR, o as unreadableText, p as recallSignedIn, r as argsOf, s as usageOf, u as takeLock, v as revoke, y as signIn } from "./host.mjs";
-import { i as RECALL_LOCK, l as recallOn, r as RECALL_DEADLINE_MS, u as setRecall } from "./recall.mjs";
-import { n as clearRecallContent, t as dropLate } from "./recall-late.mjs";
+import { A as signIn, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, I as readControls, N as CaptureError, R as host, S as GrantStore, T as PRODUCTION_ORIGIN, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as exitCodeOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as argsOf, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock, z as useHost } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
+import { i as RECALL_LOCK, l as recallOn, n as RECALL_CACHE_DIR, r as RECALL_DEADLINE_MS, u as setRecall } from "./recall.mjs";
+import { n as clearRecallContent, t as dropLate } from "./recall-late.mjs";
 import { homedir } from "node:os";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 
 // ../claude-code/src/args.ts
 function wordsLast(argv) {
@@ -69,9 +71,11 @@ const signInFailed = () => ({
 function originOf(context) {
 	return new URL(new URL(context.origin ?? "https://mcp.metaphorlabs.io").origin);
 }
+/** Whether recall is on, in one line. */
+const recallStanding = (dataDir) => `Recall before each prompt is ${recallOn(dataDir) ? "on" : "off"}.`;
 function status(context) {
 	const { dataDir } = context;
-	const lines = [`Recall before each prompt is ${recallOn(dataDir) ? "on" : "off"}.`];
+	const lines = [recallStanding(dataDir)];
 	lines.push(recallSignedIn(dataDir) ? `Signed in to ${originOf(context).host} for recall.` : "This machine is not signed in for recall.");
 	const held = heldText(dataDir, void 0, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
@@ -149,7 +153,20 @@ async function off(context) {
 	const { dataDir, store } = context;
 	const now = context.now ?? Date.now;
 	const sleep = context.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-	setRecall(dataDir, false);
+	let notOff;
+	try {
+		setRecall(dataDir, false);
+	} catch (error) {
+		notOff = { error };
+		try {
+			rmSync(join(dataDir, RECALL_CACHE_DIR), {
+				recursive: true,
+				force: true
+			});
+		} catch {
+			clearRecallContent(dataDir);
+		}
+	}
 	const started = now();
 	let lock = takeLock(dataDir, now(), RECALL_LOCK);
 	while (lock === void 0 && now() - started < 2e4) {
@@ -166,6 +183,7 @@ async function off(context) {
 			confirmed = false;
 		}
 		await store.remove();
+		if (notOff !== void 0) throw notOff.error;
 		const lines = ["Recall is off, and this machine is signed out of recall."];
 		if (!confirmed) lines.push("Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.");
 		return lines.join("\n");
@@ -176,14 +194,15 @@ async function off(context) {
 /** What `recall …` prints for `words`, the words after `recall`. */
 async function runRecallCommand(words, context) {
 	const [verb = "status", ...rest] = words;
-	if (rest.length > 0) return recallUsage();
+	if (holdsOff(words)) return off(context);
+	const notKnown = notKnownText(recallStanding(context.dataDir), recallUsage());
+	if (rest.length > 0) return notKnown;
 	switch (verb.toLowerCase()) {
 		case "status": return status(context);
 		case "on": return notice(context);
 		case "allow": return allow(context);
-		case "off": return off(context);
 	}
-	return recallUsage();
+	return notKnown;
 }
 
 // src/controls.ts
@@ -195,30 +214,50 @@ async function commandOutput(argv, env, options = {}) {
 	const storeOf = options.storeOf ?? keychainStore;
 	useHost(CURSOR);
 	const { dataDir, session, words } = argsOf(wordsLast(argv), withCursorData(env, cursorDataDir(env, platform, home)));
-	if (dataDir === void 0) return "Metaphor couldn't find its data folder.";
+	if (dataDir === void 0) return noDataText();
 	try {
-		const [verb, ...rest] = words.filter((word) => word.length > 0);
-		if (verb?.toLowerCase() === "recall") return await runRecallCommand(rest, {
+		const typed = words.filter((word) => word.length > 0);
+		if (tooLong(typed)) return tooLongText(`${standing(dataDir)} ${recallStanding(dataDir)}`);
+		const [verb, ...rest] = typed;
+		const recall = (recallWords) => runRecallCommand(recallWords, {
 			dataDir,
 			store: storeOf(dataDir, "recall")
 		});
-		if (verb?.toLowerCase() === "help") return `${usageOf(CURSOR.command)}\n\n${recallUsage()}`;
-		const text = await runCommand(words, {
+		const capture = (captureWords) => runCommand(captureWords, {
 			dataDir,
 			session,
 			store: storeOf(dataDir, "capture")
 		});
-		if (verb?.toLowerCase() === "off" && rest.length === 0) dropAll(dataDir);
-		return text;
+		const targets = offTargets(typed);
+		if (targets !== void 0) return await runOff(targets, {
+			recall: {
+				off: () => recall(["off"]),
+				on: () => recallOn(dataDir)
+			},
+			capture: async () => {
+				try {
+					return await turnCaptureOff({
+						dataDir,
+						session,
+						store: storeOf(dataDir, "capture")
+					});
+				} finally {
+					dropAll(dataDir);
+				}
+			}
+		}, dataDir);
+		if (verb?.toLowerCase() === "recall") return await recall(rest);
+		if (verb?.toLowerCase() === "help") return `${usageOf(CURSOR.command)}\n\n${recallUsage()}`;
+		return await capture(typed);
 	} catch {
-		return `Metaphor failed. Run ${CURSOR.command} status to see where capture stands.`;
+		return failedText(dataDir, recallStanding(dataDir));
 	}
 }
 
 // src/command.ts
 commandOutput(process.argv.slice(2), process.env).then((text) => {
 	process.stdout.write(`${text}\n`);
-	process.exitCode = 0;
+	process.exitCode = exitCodeOf(text);
 });
 
 export {  };

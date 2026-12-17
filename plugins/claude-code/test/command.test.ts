@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,17 +16,29 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { argsOf, type CommandContext, runCommand, USAGE } from "../src/command.ts";
+import {
+  argsOf,
+  type CommandContext,
+  exitCodeOf,
+  noDataText,
+  offTargets,
+  runCommand,
+  runOff,
+  tooLong,
+  USAGE,
+} from "../src/command.ts";
 import { DROP_BUDGET_MS, FORGET_PATH, MAX_DROP_KEYS, MAX_FORGET_KEYS } from "../src/forget.ts";
 import { CAPTURE_NAMESPACE, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
 import { countKeys, LEDGER_DIR, record } from "../src/ledger.ts";
 import { hookInputOf, type SessionId, sessionIdOf } from "../src/payload.ts";
 import { readControls, signedIn } from "../src/policy.ts";
+import { RECALL_CACHE_DIR, RECALL_CONFIG_FILE } from "../src/recall.ts";
 import { runRecallCommand } from "../src/recall-command.ts";
 import { run } from "../src/run.ts";
-import { runSender, SERVER_OFF_FILE, takeLock } from "../src/sender.ts";
-import { spooled } from "../src/spool.ts";
-import { GRANT_FILE, GrantNotKeptError, GrantStore } from "../src/token-store.ts";
+import { LOCK_STALE_MS, runSender, SERVER_OFF_FILE, takeLock } from "../src/sender.ts";
+import { SPOOL_DIR, spooled } from "../src/spool.ts";
+import { GRANT_FILE, GrantNotKeptError, GrantStore, recallSignedIn } from "../src/token-store.ts";
+import { keepTyped, MAX_TYPED_CHARS, TYPED_DIR, TYPED_FRESH_MS, takeTyped } from "../src/typed.ts";
 import { browser, capture403, type FakeServer, fakeServer } from "./fake-server.ts";
 import { ATTENDED, gitRepo, promptPayload, stopPayload } from "./fixtures.ts";
 
@@ -141,6 +154,34 @@ describe("allow", () => {
     expect(server.authorizeUrls).toHaveLength(2);
     await command(["allow"]);
     expect(server.authorizeUrls).toHaveLength(2);
+  });
+
+  it("never sends turns left from before an off that failed part way", async () => {
+    await allowed();
+    turn(ONE, 1);
+    // An off that turned the controls off but left the spool, as one that failed part way did.
+    writeFileSync(join(dataDir, "capture.json"), '{"on":false}');
+    expect(spooled(dataDir)).toHaveLength(2);
+    await allowed();
+    expect(spooled(dataDir)).toHaveLength(0);
+    await send();
+    expect(server.kept.size).toBe(0);
+  });
+
+  it("stays off, and signs nothing in, when turns from before an off can't be deleted", async () => {
+    await allowed();
+    turn(ONE, 1);
+    writeFileSync(join(dataDir, "capture.json"), '{"on":false}');
+    rmSync(join(dataDir, GRANT_FILE));
+    const issued = server.issued.length;
+    chmodSync(dataDir, 0o500);
+    try {
+      await expect(command(["allow"])).rejects.toThrow();
+    } finally {
+      chmodSync(dataDir, 0o700);
+    }
+    expect(server.issued).toHaveLength(issued);
+    expect(readControls(dataDir).on).toBe(false);
   });
 
   it("stays off when the sign-in fails", async () => {
@@ -308,6 +349,207 @@ describe("off", () => {
     expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
     expect(readControls(dataDir).on).toBe(false);
+  });
+
+  it("revokes and deletes the grant even when the controls file can't be written", async () => {
+    await allowed();
+    turn(ONE, 1);
+    const locked = join(root, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "capture.json"), '{"on":true}');
+    chmodSync(locked, 0o500);
+    const controls = join(dataDir, "capture.json");
+    rmSync(controls, { force: true });
+    symlinkSync(join(locked, "capture.json"), controls);
+    try {
+      await expect(command(["off"])).rejects.toThrow();
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+    expect(server.revoked).toHaveLength(1);
+    expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(spooled(dataDir)).toHaveLength(0);
+  });
+
+  it("sends nothing a hook spools during the revoke, when the controls file can't be written", async () => {
+    await allowed();
+    turn(ONE, 1);
+    const locked = join(root, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "capture.json"), '{"on":true}');
+    chmodSync(locked, 0o500);
+    const controls = join(dataDir, "capture.json");
+    rmSync(controls, { force: true });
+    symlinkSync(join(locked, "capture.json"), controls);
+    // While the off revokes: a hook spools a turn, and a sender runs. The controls still say on
+    // and the grant is still kept.
+    let during: string | undefined;
+    const revoking: typeof fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/revoke") && during === undefined) {
+        turn(ONE, 2);
+        during = await send();
+      }
+      return fetch(input, init);
+    };
+    try {
+      await expect(command(["off"], { fetch: revoking })).rejects.toThrow();
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+    expect(during).toBe("off");
+    expect(server.kept.size).toBe(0);
+    expect(server.requests).not.toContain("POST /capture");
+    expect(spooled(dataDir)).toHaveLength(0);
+    expect(signedIn(dataDir)).toBe(false);
+  });
+
+  describe("with a controls file it can't write, and a send already running", () => {
+    const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+    /** capture.json as a link into a read-only folder, so it keeps saying on. */
+    function unwritable(): string {
+      const locked = join(root, "locked");
+      mkdirSync(locked);
+      writeFileSync(join(locked, "capture.json"), '{"on":true}');
+      chmodSync(locked, 0o500);
+      const controls = join(dataDir, "capture.json");
+      rmSync(controls, { force: true });
+      symlinkSync(join(locked, "capture.json"), controls);
+      return locked;
+    }
+    /** A send that holds the lock, stopped inside its first POST /capture until `open`. */
+    function heldSend() {
+      let open = () => {};
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      let reached = () => {};
+      const inFlight = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let entered = false;
+      const gated: typeof fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname === "/capture" && !entered) {
+          entered = true;
+          reached();
+          await gate;
+        }
+        return fetch(input, init);
+      };
+      const outcome = runSender({
+        origin: server.origin,
+        dataDir,
+        store,
+        fetch: gated,
+        now: () => clock,
+        sleep: async () => {},
+        random: () => 0.5,
+        log: () => {},
+      });
+      return { open: () => open(), inFlight, outcome };
+    }
+    const sentTurn = (n: number) => keysOf(ONE, n).some((key) => server.kept.has(key));
+
+    it("never sends a turn spooled while the off waits for the lock", async () => {
+      await allowed();
+      turn(ONE, 1);
+      const locked = unwritable();
+      const held = heldSend();
+      await held.inFlight;
+      let waits = 0;
+      const sleep = async (ms: number) => {
+        clock += ms;
+        waits += 1;
+        if (waits === 1) {
+          turn(ONE, 2);
+          held.open();
+        }
+        await tick();
+        await tick();
+        await tick();
+      };
+      try {
+        await expect(command(["off"], { sleep })).rejects.toThrow();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+      await held.outcome;
+      expect(sentTurn(2)).toBe(false);
+    });
+
+    it("never sends a turn spooled during the revoke, when the send outlasts the wait", async () => {
+      await allowed();
+      turn(ONE, 1);
+      const locked = unwritable();
+      const held = heldSend();
+      await held.inFlight;
+      let during = false;
+      const revoking: typeof fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.endsWith("/revoke") && !during) {
+          during = true;
+          turn(ONE, 2);
+          held.open();
+          await tick();
+          await tick();
+          await tick();
+          await tick();
+        }
+        return fetch(input, init);
+      };
+      try {
+        await expect(command(["off"], { fetch: revoking })).rejects.toThrow();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+      await held.outcome;
+      expect(sentTurn(2)).toBe(false);
+    });
+
+    it("never sends from a send that takes the off's lock over as stale", async () => {
+      await allowed();
+      turn(ONE, 1);
+      const locked = unwritable();
+      let outcome: string | undefined;
+      const revoking: typeof fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.endsWith("/revoke") && outcome === undefined) {
+          turn(ONE, 2);
+          // A machine that slept through the revoke: the off's lock now looks stale.
+          clock += LOCK_STALE_MS + 60_000;
+          outcome = await send();
+        }
+        return fetch(input, init);
+      };
+      try {
+        await expect(command(["off"], { fetch: revoking })).rejects.toThrow();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+      expect(outcome).toBe("off");
+      expect(server.requests).not.toContain("POST /capture");
+    });
+
+    it("stays off until allow, which turns it on again", async () => {
+      await allowed();
+      const locked = unwritable();
+      try {
+        await expect(command(["off"])).rejects.toThrow();
+      } finally {
+        chmodSync(locked, 0o700);
+      }
+      expect(readControls(dataDir).on).toBe(false);
+      rmSync(join(dataDir, "capture.json"));
+      writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+      expect(readControls(dataDir).on).toBe(false);
+      await allowed();
+      expect(readControls(dataDir).on).toBe(true);
+      turn(ONE, 3);
+      expect(await send()).toBe("sent");
+      expect(sentTurn(3)).toBe(true);
+    });
   });
 
   it("takes back the turns sent but not yet saved before it signs out, and forgets nothing", async () => {
@@ -511,6 +753,169 @@ describe("off", () => {
     held?.release();
   });
 
+  it("deletes a spool made read-only, so nothing waits after it", async () => {
+    await allowed();
+    turn(ONE, 1);
+    chmodSync(join(dataDir, SPOOL_DIR), 0o500);
+    const text = await command(["off"]);
+    expect(text).toContain("Automatic capture is off.");
+    expect(existsSync(join(dataDir, SPOOL_DIR))).toBe(false);
+    // Allowed again, nothing from before the off is sent.
+    await allowed();
+    await send();
+    expect(server.kept.size).toBe(0);
+  });
+
+  it("that fails to write the controls leaves no turn a later allow sends, even one spooled meanwhile", async () => {
+    await allowed();
+    const locked = join(root, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "capture.json"), '{"on":true}');
+    rmSync(join(dataDir, "capture.json"));
+    symlinkSync(join(locked, "capture.json"), join(dataDir, "capture.json"));
+    chmodSync(locked, 0o500);
+    let spooledMeanwhile = false;
+    // A prompt lands while the off is under way, after it first deleted the spool.
+    const meanwhile: typeof fetch = async (input, init) => {
+      if (!spooledMeanwhile) {
+        spooledMeanwhile = true;
+        turn(TWO, 7);
+      }
+      return fetch(input, init);
+    };
+    try {
+      await expect(command(["off"], { fetch: meanwhile })).rejects.toThrow();
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+    expect(spooledMeanwhile).toBe(true);
+    expect(signedIn(dataDir)).toBe(false);
+    // Signed out at last, the off deleted what was spooled meanwhile.
+    expect(spooled(dataDir)).toEqual([]);
+    // The controls still say on: allow signs in again, and must send nothing from before.
+    await allowed();
+    await send();
+    expect(server.kept.size).toBe(0);
+  });
+
+  it("that left the controls on and turns in the spool, signed out, sends none of them after allow", async () => {
+    await allowed();
+    turn(TWO, 7);
+    const spool = join(dataDir, SPOOL_DIR);
+    const aside = join(root, "aside");
+    cpSync(spool, aside, { recursive: true });
+    expect(await command(["off"])).toContain("Automatic capture is off.");
+    // What an off that failed part way can leave: the controls on, signed out, turns waiting.
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    cpSync(aside, spool, { recursive: true });
+    expect(spooled(dataDir)).toHaveLength(2);
+    await allowed();
+    await send();
+    expect(server.kept.size).toBe(0);
+  });
+
+  it("two at once both end off and signed out, with nothing waiting", async () => {
+    await allowed();
+    turn(ONE, 1);
+    turn(TWO, 1);
+    const refresh = server.issued[0]?.refreshToken;
+    const texts = await Promise.all([command(["off"]), command(["off"])]);
+    for (const text of texts) expect(text).toContain("Automatic capture is off.");
+    expect(readControls(dataDir).on).toBe(false);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(await store.read(clock)).toBeUndefined();
+    expect(spooled(dataDir)).toHaveLength(0);
+    expect(new Set(server.revoked)).toEqual(new Set([refresh]));
+    expect(server.kept.size).toBe(0);
+    expect(await send()).toBe("off");
+  });
+
+  it("racing a send whose request is under way leaves nothing to send, and says what may be saved", async () => {
+    await allowed();
+    turn(ONE, 1);
+    let posted: () => void = () => {};
+    const underWay = new Promise<void>((resolve) => {
+      posted = resolve;
+    });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The send's POST /capture waits at the gate until the off is done.
+    const held: typeof fetch = async (input, init) => {
+      if (init?.method === "POST" && new URL(String(input)).pathname === "/capture") {
+        posted();
+        await gate;
+      }
+      return fetch(input, init);
+    };
+    const sending = runSender({
+      origin: server.origin,
+      dataDir,
+      store,
+      fetch: held,
+      now: () => clock,
+      sleep: async () => {},
+      random: () => 0.5,
+      log: () => {},
+    });
+    await underWay;
+    const text = await command(["off"]);
+    release();
+    await sending;
+    expect(text).toContain("Automatic capture is off.");
+    // The turn in flight was taken back, or the person was told it may still be saved.
+    if (server.kept.size > 0) expect(text).toContain("may still be saved");
+    expect(readControls(dataDir).on).toBe(false);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(spooled(dataDir)).toHaveLength(0);
+    const before = server.requests.length;
+    expect(await send()).toBe("off");
+    expect(server.requests.length).toBe(before);
+  });
+
+  it("with an access token that ran out renews it to take back, then revokes and signs out", async () => {
+    await allowed();
+    turn(ONE, 1);
+    await send();
+    turn(ONE, 2);
+    // Two hours on, the access token has ended.
+    clock += 2 * 60 * 60 * 1000;
+    const text = await command(["off"]);
+    expect(text).toContain("Automatic capture is off.");
+    expect(server.revoked.length).toBeGreaterThan(0);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(await store.read(clock)).toBeUndefined();
+    expect(spooled(dataDir)).toHaveLength(0);
+  });
+
+  it("with an access token that ran out and a refresh refused still signs out, and says so", async () => {
+    await allowed();
+    turn(ONE, 1);
+    clock += 2 * 60 * 60 * 1000;
+    server.refuseRefresh = true;
+    const text = await command(["off"]);
+    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("may still be saved");
+    expect(signedIn(dataDir)).toBe(false);
+    expect(await store.read(clock)).toBeUndefined();
+    expect(spooled(dataDir)).toHaveLength(0);
+  });
+
+  it("still ends off and signed out when the server answers every request with a 5xx", async () => {
+    await allowed();
+    turn(ONE, 1);
+    const failing: typeof fetch = async () => new Response("", { status: 503 });
+    const text = await command(["off"], { fetch: failing });
+    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("may still be saved");
+    expect(text).toContain("Metaphor couldn't confirm it ended the sign-in.");
+    expect(readControls(dataDir).on).toBe(false);
+    expect(signedIn(dataDir)).toBe(false);
+    expect(await store.read(clock)).toBeUndefined();
+    expect(spooled(dataDir)).toHaveLength(0);
+  });
+
   it("deletes the server's off", async () => {
     await allowed();
     turn(ONE, 1);
@@ -697,19 +1102,323 @@ describe("status", () => {
   });
 });
 
+describe("the words kept for /metaphor:capture", () => {
+  it("are never read when they can't be deleted, so never twice", () => {
+    keepTyped(dataDir, session(ONE), "off", clock);
+    chmodSync(join(dataDir, TYPED_DIR), 0o500);
+    try {
+      expect(takeTyped(dataDir, session(ONE), clock + 1000).kind).toBe("missing");
+      expect(takeTyped(dataDir, session(ONE), clock + 2000).kind).toBe("missing");
+    } finally {
+      chmodSync(join(dataDir, TYPED_DIR), 0o700);
+    }
+  });
+
+  it("are deleted when their session ends", () => {
+    keepTyped(dataDir, session(ONE), "off because of a client's lawsuit", Date.now());
+    run(JSON.stringify({ hook_event_name: "SessionEnd", session_id: ONE, reason: "other" }), {
+      CLAUDE_PLUGIN_DATA: dataDir,
+      ...ATTENDED,
+    });
+    expect(readdirSync(join(dataDir, TYPED_DIR))).toEqual([]);
+  });
+
+  it("are deleted by the next hook once stale, in any session", () => {
+    keepTyped(dataDir, session(ONE), "allow", Date.now() - TYPED_FRESH_MS - 1_000);
+    const path = join(dataDir, TYPED_DIR, `${ONE}.json`);
+    const then = (Date.now() - TYPED_FRESH_MS - 1_000) / 1000;
+    utimesSync(path, then, then);
+    turn(TWO, 1);
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe("recall off", () => {
+  it("revokes and deletes recall's sign-in even when recall.json can't be written, then fails", async () => {
+    await allowed();
+    const grant = await store.read(clock);
+    if (grant === undefined) throw new Error("no grant");
+    const recallStore = new GrantStore(dataDir, { system: undefined, slot: "recall" });
+    await recallStore.write(grant);
+    expect(recallSignedIn(dataDir)).toBe(true);
+    const cache = join(dataDir, RECALL_CACHE_DIR);
+    mkdirSync(cache);
+    writeFileSync(join(cache, "kept"), "a memory line");
+    // A folder where recall.json should be: the setting can't be written.
+    mkdirSync(join(dataDir, RECALL_CONFIG_FILE));
+    await expect(
+      runRecallCommand(["off"], {
+        dataDir,
+        store: recallStore,
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms;
+        },
+      }),
+    ).rejects.toThrow();
+    expect(server.revoked).toEqual([grant.refreshToken]);
+    expect(recallSignedIn(dataDir)).toBe(false);
+    expect(await recallStore.read(clock)).toBeUndefined();
+    expect(existsSync(cache)).toBe(false);
+  });
+});
+
 describe("the words it reads", () => {
   it("answers anything else with how to use it", async () => {
     for (const words of [["start"], ["on", "now"], ["forget-session", ONE, TWO], ["--help"]]) {
-      expect(await command(words)).toBe(USAGE);
+      const text = await command(words);
+      expect(text).toBe(
+        `Metaphor doesn't know that command, so nothing changed. Automatic capture is off.\n\n${USAGE}`,
+      );
+      expect(exitCodeOf(text)).toBe(1);
     }
     expect(readdirSync(dataDir)).toEqual([]);
+  });
+
+  const capture = { capture: true, recall: false };
+  const recall = { capture: false, recall: true };
+  const both = { capture: true, recall: true };
+  it.each([
+    // The commands themselves.
+    [["off"], capture],
+    [["OFF."], capture],
+    [["ｏｆｆ"], capture],
+    [["off-"], capture],
+    [["_off"], capture],
+    [["recall", "off"], recall],
+    // Other words for an off, in their plain forms.
+    [["stop"], capture],
+    [["stop", "capturing"], capture],
+    [["disable", "capture"], capture],
+    [["capture", "disabled"], capture],
+    [["pause"], capture],
+    [["opt", "out"], capture],
+    [["opted", "out"], capture],
+    [["opt-out"], capture],
+    [["turn-off"], capture],
+    // Each form of opt out, and an off joined to other words by hyphens.
+    [["opt", "me", "out"], capture],
+    [["please", "opt", "me", "out", "of", "capture"], capture],
+    [["I'm", "opting-out"], capture],
+    [["opts-out"], capture],
+    [["capture", "turned-off", "please"], capture],
+    [["capture-off"], capture],
+    [["disable-capture"], capture],
+    // Invisible and combining marks, and a Turkish capital İ, never hide an off.
+    [["of\u200bf"], capture],
+    [["st\u00adop"], capture],
+    [["di\u200dsable"], capture],
+    [["pa\u2060use"], capture],
+    [["of\u0301f"], capture],
+    [["o\u0301ff"], capture],
+    [["DİSABLE"], capture],
+    // A sentence with no recall in it is capture's.
+    [["turn it off"], capture],
+    [["turn", "it", "off,", "I", "don't", "want", "this", "recorded"], capture],
+    [["capture", "off"], capture],
+    [["is", "capture", "off?"], capture],
+    // Recall's own off, in any form, and nothing else: recall alone.
+    [["turn", "recall", "off"], recall],
+    [["off", "recall"], recall],
+    [["turn", "off", "recalling"], recall],
+    [["stop", "recalling"], recall],
+    [["recalls", "off", "please"], recall],
+    [["is", "recall", "off?"], recall],
+    [["recall-off"], recall],
+    [["turn-off-recall"], recall],
+    [["stop-recall"], recall],
+    // Recall named with anything that could mean capture: both, never recall alone.
+    [["turn", "off", "capturing", "but", "keep", "recall", "on"], both],
+    [["turn", "capturing", "off,", "recall", "on"], both],
+    [["off", "so", "you", "never", "recall", "this"], both],
+    [["turn", "off", "capture", "but", "keep", "recall", "on"], both],
+    [["recall", "and", "capture", "off"], both],
+    [["recall", "off,", "capture", "off"], both],
+    [["turn", "recall", "off", "and", "stop", "recording"], both],
+    // Recall named inside a hyphenated word, and capture called automatic.
+    [["turn", "off", "auto-capture", "and", "auto-recall"], both],
+    [["turn", "off", "auto-recall"], both],
+    [["stop", "memory-recall"], both],
+    [["turn", "automatic", "&", "recall", "off"], both],
+    [["auto", "+", "recall", "off"], both],
+    [["pause", "automatic,", "recall"], both],
+    // An opt out beside recall is unclear about its target, so it turns off more: both.
+    [["stop", "recall,", "opt", "out"], both],
+    [["recall", "off", "opt-out"], both],
+    [["turn", "recall", "off.", "opted", "out."], both],
+    [["recall", "optout"], both],
+    [["opt", "out", "of", "recall"], both],
+    // Everything named at once.
+    [["turn", "everything", "off"], both],
+    [["stop", "all"], both],
+    [["turn", "metaphor", "off"], both],
+  ])("reads %j as an off of %j", (words, targets) => {
+    expect(offTargets(words)).toMatchObject(targets);
+  });
+
+  it("turns capture off for every off where the host has no recall", () => {
+    for (const words of [
+      ["recall", "off"],
+      ["turn", "off", "recalling"],
+      ["stop", "all"],
+    ]) {
+      expect(offTargets(words, false)).toMatchObject({ capture: true, recall: false });
+    }
+    expect(offTargets(["recall", "off"], false)?.recallNamed).toBe(true);
+    expect(offTargets(["stop", "all"], false)?.recallNamed).toBe(false);
+  });
+
+  it.each([
+    [["off-topic"]],
+    [["off-line", "notes"]],
+    [["opt", "in"]],
+    [["opt", "a", "b", "c", "d", "out"]],
+  ])("reads no off in %j", (words) => {
+    expect(offTargets(words)).toBeUndefined();
+  });
+
+  it("counts the length in characters, not UTF-16 units", () => {
+    expect(tooLong(["😀".repeat(MAX_TYPED_CHARS)])).toBe(false);
+    expect(tooLong(["😀".repeat(MAX_TYPED_CHARS + 1)])).toBe(true);
+    expect(tooLong(["a".repeat(500), "b".repeat(499)])).toBe(false);
+    expect(tooLong(["a".repeat(500), "b".repeat(500)])).toBe(true);
+  });
+
+  it("knows the command itself from a sentence", () => {
+    expect(offTargets(["off"])?.plain).toBe(true);
+    expect(offTargets(["OFF"])?.plain).toBe(true);
+    expect(offTargets(["recall", "off"])?.plain).toBe(true);
+    expect(offTargets(["recall", "off"], false)?.plain).toBe(false);
+    expect(offTargets(["off", "now"])?.plain).toBe(false);
+    expect(offTargets(["is", "capture", "off?"])?.plain).toBe(false);
+  });
+
+  it.each([
+    [[]],
+    [["status"]],
+    [["offline"]],
+    [["off-topic"]],
+    [["kickoff"]],
+    [["recall"]],
+    [["out"]],
+    [["opt", "in"]],
+    [["start"]],
+    [["enable"]],
+    [["stopwatch"]],
+  ])("reads no off in %j", (words) => {
+    expect(offTargets(words)).toBeUndefined();
+  });
+
+  it("reads a long run of hyphens in linear time", () => {
+    const word = `a${"-".repeat(200_000)}b`;
+    const started = performance.now();
+    expect(offTargets([word, "off"])).toMatchObject(capture);
+    // The quadratic trim this replaced took seconds on 100,000 hyphens.
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("refuses words longer than it reads, changing nothing", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    const text = await command(["off", "x".repeat(1_000)]);
+    expect(text).toContain("Metaphor reads at most 1000 characters, so nothing changed.");
+    expect(text).toContain("Automatic capture is on.");
+    expect(exitCodeOf(text)).toBe(1);
+    expect(readControls(dataDir).on).toBe(true);
+    // At the limit it reads them.
+    expect(await command(["off", "x".repeat(996)])).toContain("Automatic capture is off.");
+  });
+
+  it("runs each off even when the other fails, then fails", async () => {
+    const ran: string[] = [];
+    const failing = async (): Promise<string> => {
+      ran.push("recall");
+      throw new Error("recall failed");
+    };
+    const working = async () => {
+      ran.push("capture");
+      return "capture off";
+    };
+    const targets = { capture: true, recall: true, recallNamed: true, plain: false };
+    const on = () => true;
+    await expect(
+      runOff(targets, { capture: working, recall: { off: failing, on } }, dataDir),
+    ).rejects.toThrow("recall failed");
+    await expect(
+      runOff(targets, { capture: failing, recall: { off: working, on } }, dataDir),
+    ).rejects.toThrow("recall failed");
+    expect(ran).toEqual(["recall", "capture", "capture", "recall"]);
+  });
+
+  it("says what it turned off, what is still on, and how to turn it back on", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    let recallIsOn = true;
+    const offs = {
+      capture: async () => "c",
+      recall: { off: async () => "r", on: () => recallIsOn },
+    };
+    const read = (capture: boolean, recall: boolean, plain = false) => ({
+      capture,
+      recall,
+      recallNamed: recall,
+      plain,
+    });
+    expect(await runOff(read(true, false, true), offs, dataDir)).toBe(
+      [
+        "c",
+        "Recall before each prompt is still on: /metaphor:capture recall off turns it off.",
+        "To turn capture back on, run /metaphor:capture allow.",
+      ].join("\n"),
+    );
+    expect(await runOff(read(true, false), offs, dataDir)).toBe(
+      [
+        "Metaphor read an off in what you typed, so it turned off capture.",
+        "c",
+        "Recall before each prompt is still on: /metaphor:capture recall off turns it off.",
+        "To turn capture back on, run /metaphor:capture allow.",
+      ].join("\n"),
+    );
+    expect(await runOff(read(false, true), offs, dataDir)).toBe(
+      [
+        "Metaphor read an off in what you typed, so it turned off recall.",
+        "r",
+        "Automatic capture is still on: /metaphor:capture off turns it off.",
+        "To turn recall back on, run /metaphor:capture recall allow.",
+      ].join("\n"),
+    );
+    expect(await runOff(read(true, true), offs, dataDir)).toBe(
+      [
+        "Metaphor read an off in what you typed, so it turned off capture and recall.",
+        "r",
+        "c",
+        "To turn capture back on, run /metaphor:capture allow.",
+        "To turn recall back on, run /metaphor:capture recall allow.",
+      ].join("\n"),
+    );
+    recallIsOn = false;
+    expect(await runOff(read(true, false, true), offs, dataDir)).toBe(
+      "c\nRecall before each prompt is off.\nTo turn capture back on, run /metaphor:capture allow.",
+    );
+    // A host without recall turns capture off, even for recall's own off, and says it has none.
+    expect(await runOff(read(false, true, true), { capture: offs.capture }, dataDir)).toBe(
+      "c\nClaude Code has no recall to turn off.\nTo turn capture back on, run /metaphor:capture allow.",
+    );
+  });
+
+  it("fails when there is no data folder", () => {
+    expect(exitCodeOf(noDataText())).toBe(1);
   });
 
   it("takes the data folder and session from its flags, and only an absolute folder", () => {
     expect(argsOf(["--data", "/d", "--session", ONE, "--", "off", ""], {})).toEqual({
       dataDir: "/d",
       session: ONE,
+      typed: false,
       words: ["off", ""],
+    });
+    // With --typed the words come from the hook, never from the command line.
+    expect(argsOf(["--data", "/d", "--typed", "--", "allow"], {})).toMatchObject({
+      typed: true,
+      words: [],
     });
     expect(argsOf(["--data", "rel", "--", "status"], {}).dataDir).toBeUndefined();
     expect(argsOf(["--data", "", "--"], { CLAUDE_PLUGIN_DATA: "/env" }).dataDir).toBe("/env");

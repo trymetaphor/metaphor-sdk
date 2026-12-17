@@ -10,7 +10,23 @@
 
 export { dataDirOf, handle } from "./capture.ts";
 export { type Cleaned, clean } from "./clean.ts";
-export { argsOf, type CommandContext, runCommand, usageOf } from "./command.ts";
+export {
+  argsOf,
+  type CommandContext,
+  exitCodeOf,
+  failedText,
+  noDataText,
+  type Offs,
+  type OffTargets,
+  offTargets,
+  runCommand,
+  runOff,
+  standing,
+  tooLong,
+  tooLongText,
+  turnCaptureOff,
+  usageOf,
+} from "./command.ts";
 export { CLAUDE_CODE, type Host, host, useHost } from "./host.ts";
 export { CaptureError, type Fetch, request, safeUrl } from "./http.ts";
 export { turnKey } from "./keys.ts";

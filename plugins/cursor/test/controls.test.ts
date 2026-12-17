@@ -3,7 +3,16 @@
 // whose sign-in is kept apart.
 // Recall's sign-in runs against the core's stand-in for the MCP host, on 127.0.0.1.
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -81,15 +90,130 @@ describe("the controls", () => {
     expect(readdirSync(dataDir)).toContain("capture.json");
   });
 
-  it("drop every reply held for its turn when capture is turned off", async () => {
+  it.each([[["off"]], [["off", "now"]], [["OFF."]]])(
+    "turn capture off and drop every held reply, for %j",
+    async (words) => {
+      writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+      holdReply(
+        dataDir,
+        "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e" as never,
+        { turn: "a" as never, text: "x" },
+        Date.now(),
+      );
+      expect(existsSync(join(dataDir, PENDING_DIR))).toBe(true);
+      expect(await controls(...words)).toContain("Automatic capture is off.");
+      expect(JSON.parse(readFileSync(join(dataDir, "capture.json"), "utf8")).on).toBe(false);
+      expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
+    },
+  );
+
+  it.each([[["help", "off"]], [["help", "me", "turn", "it", "off"]], [["turn it off"]]])(
+    "turn capture off, never answer with the usage, for %j",
+    async (words) => {
+      const file = join(dataDir, "capture.json");
+      writeFileSync(file, '{"on":true}');
+      const said = await controls(...words);
+      expect(said).toContain("Automatic capture is off.");
+      expect(said).not.toContain("Usage:");
+      expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+    },
+  );
+
+  it("turn capture off alone, and say recall is still on and how to turn it off", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls("turn", "it", "off");
+    expect(said).toContain(
+      `Recall before each prompt is still on: ${CURSOR.command} recall off turns it off.`,
+    );
+    expect(said).toContain(`To turn capture back on, run ${CURSOR.command} allow.`);
+    expect(recallOn(dataDir)).toBe(true);
+  });
+
+  it("say each line of a plain off once, and nothing of a host without recall", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls("off");
+    expect(said.split(`To turn capture back on, run ${CURSOR.command} allow.`)).toHaveLength(2);
+    expect(said.split("Recall before each prompt is still on")).toHaveLength(2);
+    expect(said).not.toContain("has no recall");
+  });
+
+  it.each([
+    [["turn", "recall", "off"]],
+    [["off", "recall"]],
+    [["is", "recall", "off?"]],
+    [["turn", "off", "recalling"]],
+    [["stop", "recalling"]],
+    [["recall-off"]],
+  ])("turn only recall off when recall is named, for %j", async (words) => {
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls(...words);
+    expect(said).toContain("Recall is off");
+    expect(recallOn(dataDir)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(true);
+  });
+
+  it.each([
+    [["recall", "and", "capture", "off"]],
+    [["recall", "off,", "capture", "off"]],
+    // Recall named with any word that could mean capture: both off, never recall alone.
+    [["turn", "off", "capturing", "but", "keep", "recall", "on"]],
+    [["turn", "capturing", "off,", "recall", "on"]],
+    [["off", "so", "you", "never", "recall", "this"]],
+    [["turn", "off", "auto-capture", "and", "auto-recall"]],
+    [["automatic", "&", "recall", "off"]],
+    [
+      [
+        "turn",
+        "it",
+        "off,",
+        "I",
+        "don't",
+        "want",
+        "my",
+        "agents",
+        "to",
+        "recall",
+        "any",
+        "of",
+        "this",
+      ],
+    ],
+    [["stop", "everything"]],
+  ])("turn both off when both are named, or could be, for %j", async (words) => {
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls(...words);
+    expect(said).toContain("Recall is off");
+    expect(said).toContain("Automatic capture is off.");
+    expect(recallOn(dataDir)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+  });
+
+  it("drop every held reply even when signing out fails", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
     holdReply(
       dataDir,
       "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e" as never,
       { turn: "a" as never, text: "x" },
       Date.now(),
     );
-    expect(existsSync(join(dataDir, PENDING_DIR))).toBe(true);
-    await controls("off");
+    const said = await commandOutput(["off"], env, {
+      home: root,
+      platform: "linux",
+      storeOf: (dir, slot) => {
+        const store = fileStore(dir, slot);
+        store.remove = async () => {
+          throw new Error("no keychain program");
+        };
+        return store;
+      },
+    });
+    expect(said).toContain("Metaphor failed before it finished. Automatic capture is off.");
     expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
   });
 
@@ -102,7 +226,7 @@ describe("the controls", () => {
       },
     });
     expect(broken).toBe(
-      `Metaphor failed. Run ${CURSOR.command} status to see where capture stands.`,
+      `Metaphor failed before it finished. Automatic capture is off. Recall before each prompt is off. Run ${CURSOR.command} status to see more.`,
     );
   });
 });
@@ -241,7 +365,13 @@ describe("recall's controls", () => {
   });
 
   it("answers extra words with the usage", async () => {
-    expect(await recall(["off", "now"])).toContain("Usage:");
+    expect(await recall(["on", "now"])).toContain("Usage:");
     expect(await recall(["maybe"])).toContain("Usage:");
+  });
+
+  it.each([[["off", "now"]], [["OFF."]], [["off now"]]])("turns off for %j", async (words) => {
+    setRecall(dataDir, true);
+    expect(await recall(words)).toContain("Recall is off");
+    expect(recallOn(dataDir)).toBe(false);
   });
 });

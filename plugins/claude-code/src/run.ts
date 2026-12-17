@@ -13,7 +13,7 @@ import { isAbsolute } from "node:path";
 import { dataDirOf, handle } from "./capture.ts";
 import type { Fetch, GrantStore, HookInput } from "./core.ts";
 import { host, useHost } from "./host.ts";
-import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
+import { hookInputOf, otherAgentRan, recallHookInputOf, sessionIdOf } from "./payload.ts";
 import { readControls, readRemotes, remotesNeeded, remotesRootOf } from "./policy.ts";
 import { marked, type StartRefresh, type Trace } from "./recall.ts";
 import {
@@ -26,6 +26,7 @@ import {
 } from "./recall-hook.ts";
 import { count } from "./spool.ts";
 import { parsed, readStdin } from "./stdin.ts";
+import { dropTyped, pruneStale } from "./typed.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -49,6 +50,28 @@ function capture(input: HookInput, env: Env, home: string, now: number): void {
   }
 }
 
+/**
+ * Keeps the words kept for /metaphor:capture (typed.ts) from outlasting their use, for `raw`, any
+ * hook's input. A prompt deletes its session's words: Claude Code runs this hook before the
+ * command's own (UserPromptExpansion), so words kept for an earlier run whose program never ran
+ * can't be read as this run's. Any prompt does it, even one the person didn't type: at worst a
+ * command then says it couldn't read its words, and changes nothing. A session's end deletes its
+ * words, and every hook deletes any session's stale ones. Never throws.
+ */
+function tidyTyped(raw: unknown, env: Env): void {
+  const dataDir = dataDirOf(env);
+  if (dataDir === undefined) return;
+  // `raw` is parsed JSON, so reading its fields can't throw.
+  if (typeof raw === "object" && raw !== null) {
+    const event = Reflect.get(raw, "hook_event_name");
+    const session = sessionIdOf(Reflect.get(raw, "session_id"));
+    if (session !== undefined && (event === "UserPromptSubmit" || event === "SessionEnd")) {
+      dropTyped(dataDir, session);
+    }
+  }
+  pruneStale(dataDir, Date.now());
+}
+
 /** Runs capture's part of the hook on `stdin`. Never throws. */
 export function run(stdin: string | undefined, env: Env): void {
   const input = parsed(stdin);
@@ -57,6 +80,7 @@ export function run(stdin: string | undefined, env: Env): void {
     ? { kind: "other-agent" as const }
     : hookInputOf(input.raw);
   if (hook !== undefined) capture(hook, env, homedir(), Date.now());
+  tidyTyped(input.raw, env);
 }
 
 /** What a test may set in place of this machine's. */
@@ -120,6 +144,8 @@ export async function runHook(
     const input = parsed(stdin);
     marked(options.trace, "parsed");
     if (input === undefined) return undefined;
+    // First, before recall can take its time.
+    tidyTyped(input.raw, env);
     // Another agent running this plugin's hooks gets nothing from recall, and capture counts it.
     if (otherAgentRan(input.raw, env)) {
       capture({ kind: "other-agent" }, env, home, now);

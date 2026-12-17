@@ -9,6 +9,7 @@ import { CaptureError, type Fetch } from "./http.ts";
 import { deleteLedgers } from "./ledger.ts";
 import { REQUESTED_SCOPE, revoke, type SignInOptions, signIn } from "./oauth.ts";
 import { SERVER_OFF_FILE, STATE_FILE } from "./sender.ts";
+import { deleteSpool } from "./spool.ts";
 import {
   type Backend,
   type Grant,
@@ -76,7 +77,14 @@ export async function disconnectCapture(
     sleep?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<{ confirmed: boolean; waiting: DropResult }> {
-  turnOff(dataDir);
+  // A controls file that can't be written still leaves the grant revoked and what waits deleted;
+  // the error is thrown after, so the person is told capture may still read as on.
+  let notOff: { error: unknown } | undefined;
+  try {
+    turnOff(dataDir);
+  } catch (error) {
+    notOff = { error };
+  }
   const store = options.store ?? new GrantStore(dataDir);
   let confirmed = false;
   let waiting: DropResult = { taken: 0, incomplete: true };
@@ -110,6 +118,9 @@ export async function disconnectCapture(
     rmSync(join(dataDir, STATE_FILE), { force: true });
     rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
     deleteLedgers(dataDir);
+    // Again, signed out now: a hook may have spooled a turn while the grant was being revoked.
+    deleteSpool(dataDir);
   }
+  if (notOff !== undefined) throw notOff.error;
   return { confirmed, waiting };
 }

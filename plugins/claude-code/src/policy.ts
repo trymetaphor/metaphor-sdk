@@ -119,7 +119,17 @@ export function controlsOf(text: string): Controls {
   return { on: on === true, exclusions: { pausedUntil, pausedSession, deny, allow } };
 }
 
-/** The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. */
+/**
+ * Present once capture is turned off, until `allow` turns it on. Written before the controls
+ * file, so an off holds when that file can't be written: hooks spool nothing, and a send
+ * already running stops at its next turn, though the file may still say on.
+ */
+export const OFF_FILE = "capture-off";
+
+/**
+ * The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. Off, with
+ * the file's pause and lists, while OFF_FILE is present.
+ */
 export function readControls(dataDir: string): Controls {
   const path = join(dataDir, CONFIG_FILE);
   let text: string;
@@ -129,7 +139,10 @@ export function readControls(dataDir: string): Controls {
     const missing = error instanceof Error && Reflect.get(error, "code") === "ENOENT";
     return missing && !isLink(path) ? ABSENT : UNREADABLE;
   }
-  return controlsOf(text);
+  const controls = controlsOf(text);
+  return controls.on && existsSync(join(dataDir, OFF_FILE))
+    ? { on: false, exclusions: controls.exclusions }
+    : controls;
 }
 
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */

@@ -34,6 +34,7 @@ export default defineConfig({
     "src/hook.ts",
     "src/send-main.ts",
     "src/command-main.ts",
+    "src/typed-main.ts",
     "src/refresh-main.ts",
     "src/background-main.ts",
   ],

@@ -34,6 +34,18 @@
         ]
       }
     ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "metaphor:capture",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/typed-main.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

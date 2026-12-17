@@ -17,7 +17,7 @@ import { clean } from "./clean.ts";
 import { turnKey } from "./keys.ts";
 import { record } from "./ledger.ts";
 import type { HookInput } from "./payload.ts";
-import { CONFIG_FILE, decide, readControls, type Skip, signedIn } from "./policy.ts";
+import { CONFIG_FILE, decide, OFF_FILE, readControls, type Skip, signedIn } from "./policy.ts";
 import { startSend } from "./send.ts";
 import { type Count, count, deleteSpool, spool, writeAtomic } from "./spool.ts";
 
@@ -128,6 +128,21 @@ export function setCapture(dataDir: string, on: boolean): boolean {
  * session ledger.
  */
 export function turnOff(dataDir: string): void {
-  setCapture(dataDir, false);
-  deleteSpool(dataDir);
+  let failed: { error: unknown } | undefined;
+  try {
+    // First, and apart from the controls file: the off holds even when that can't be written.
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    writeAtomic(join(dataDir, OFF_FILE), "");
+  } catch (error) {
+    failed = { error };
+  }
+  try {
+    setCapture(dataDir, false);
+  } catch (error) {
+    failed ??= { error };
+  } finally {
+    // What waits to be sent goes even when the controls file can't be written.
+    deleteSpool(dataDir);
+  }
+  if (failed !== undefined) throw failed.error;
 }

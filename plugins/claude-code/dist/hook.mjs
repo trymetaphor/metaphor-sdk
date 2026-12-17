@@ -2,12 +2,13 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
-//   src/run.ts 8db8e02a4eb2eedb7563ccb623d8ee36b152fff9
+//   src/run.ts 998cacaf2006ab4629fde389e1c4e6c39a0719ab
 
-import { F as remotesRootOf, K as count, L as host, M as readControls, N as readRemotes, P as remotesNeeded, R as useHost, S as handle, X as otherAgentRan, Y as hookInputOf, Z as recallHookInputOf, x as dataDirOf } from "./sender.mjs";
+import { F as remotesNeeded, I as remotesRootOf, N as readControls, P as readRemotes, R as host, S as handle, x as dataDirOf, z as useHost } from "./sender.mjs";
+import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
 import { M as marked } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
-import { n as readStdin, t as parsed } from "./stdin.mjs";
+import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
@@ -30,6 +31,24 @@ function capture(input, env, home, now) {
 	} catch {
 		countError(env);
 	}
+}
+/**
+* Keeps the words kept for /metaphor:capture (typed.ts) from outlasting their use, for `raw`, any
+* hook's input. A prompt deletes its session's words: Claude Code runs this hook before the
+* command's own (UserPromptExpansion), so words kept for an earlier run whose program never ran
+* can't be read as this run's. Any prompt does it, even one the person didn't type: at worst a
+* command then says it couldn't read its words, and changes nothing. A session's end deletes its
+* words, and every hook deletes any session's stale ones. Never throws.
+*/
+function tidyTyped(raw, env) {
+	const dataDir = dataDirOf(env);
+	if (dataDir === void 0) return;
+	if (typeof raw === "object" && raw !== null) {
+		const event = Reflect.get(raw, "hook_event_name");
+		const session = sessionIdOf(Reflect.get(raw, "session_id"));
+		if (session !== void 0 && (event === "UserPromptSubmit" || event === "SessionEnd")) dropTyped(dataDir, session);
+	}
+	pruneStale(dataDir, Date.now());
 }
 /** How long SessionStart may spend reading a repo's remotes: well inside its 2-second timeout. */
 const SESSION_REMOTES_MS = 1e3;
@@ -70,6 +89,7 @@ async function runHook(stdin, env, options = {}) {
 		const input = parsed(stdin);
 		marked(options.trace, "parsed");
 		if (input === void 0) return void 0;
+		tidyTyped(input.raw, env);
 		if (otherAgentRan(input.raw, env)) {
 			capture({ kind: "other-agent" }, env, home, now);
 			return;

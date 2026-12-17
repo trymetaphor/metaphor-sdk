@@ -5,10 +5,11 @@
 //   src/background.ts 0a0e6337e3c253534448561456d14fdd3baed1f5
 
 import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
-import { X as otherAgentRan, Y as hookInputOf, Z as recallHookInputOf, f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
+import { f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
 import { F as pruneCaches, I as questionOf, L as recallAllowed, R as recallOn, _ as readBrief, h as projectIdOf, o as runLate, t as awaitVerdict } from "./recall-late.mjs";
+import { g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
-import { n as readStdin, t as parsed } from "./stdin.mjs";
+import { o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
 
 // src/background.ts

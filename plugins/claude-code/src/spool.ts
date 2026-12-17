@@ -493,9 +493,36 @@ export function clearSentCounts(dataDir: string): void {
   }
 }
 
-/** Deletes the spool and every count. Run when capture is turned off or the server says off. */
+/**
+ * Makes `dir` and the folders in it writable by this user, never through a link, so they can be
+ * deleted. False when `dir` is not a real folder or one of them can't be changed.
+ */
+function openUp(dir: string): boolean {
+  try {
+    if (!lstatSync(dir).isDirectory()) return false;
+    chmodSync(dir, DIR_MODE);
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !openUp(join(dir, entry.name))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Deletes the spool and every count. Run when capture is turned off or the server says off. A
+ * spool this user made read-only is opened back up and deleted; one that still can't be deleted
+ * throws, and capture deletes it before it is turned on again (command.ts's allow).
+ */
 export function deleteSpool(dataDir: string): void {
-  rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+  const dir = join(dataDir, SPOOL_DIR);
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (error) {
+    if (!openUp(dir)) throw error;
+    rmSync(dir, { recursive: true, force: true });
+  }
   rmSync(join(dataDir, COUNTS_FILE), { force: true });
   let names: string[];
   try {

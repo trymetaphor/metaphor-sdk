@@ -1,7 +1,8 @@
 // The controls for OpenCode: `node <plugin>/dist/command.mjs [status | on | allow | off |
 // forget-session | recall …]`, run by the person in a terminal. An OpenCode command or skill is a
 // prompt the agent acts on, so the agent could run it unasked; a terminal is where only the person
-// types. It prints what the controls say and always exits 0. An unexpected error prints a fixed
+// types. It prints what the controls say, and exits 1 for
+// words it doesn't know or an unexpected error. An unexpected error prints a fixed
 // line, never its message, which could hold a path.
 //
 // The folder is the one the plugin uses inside OpenCode (pluginDataDir), unless `--data` names
@@ -10,15 +11,28 @@
 import { homedir } from "node:os";
 import {
   argsOf,
+  failedText,
   GrantStore,
+  noDataText,
+  offTargets,
   runCommand,
+  runOff,
   type Slot,
+  standing,
+  tooLong,
+  tooLongText,
+  turnCaptureOff,
   usageOf,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "@metaphorlabs/plugin-core/args";
 import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
-import { recallUsage, runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
+import { recallOn } from "@metaphorlabs/plugin-core/recall";
+import {
+  recallStanding,
+  recallUsage,
+  runRecallCommand,
+} from "@metaphorlabs/plugin-core/recall-command";
 import { OPENCODE } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -56,15 +70,30 @@ export async function commandOutput(
     wordsLast(argv),
     withData(env, pluginDataDir("opencode", env, platform, home)),
   );
-  if (dataDir === undefined) return "Metaphor couldn't find its data folder.";
+  if (dataDir === undefined) return noDataText();
   try {
-    const [verb, ...rest] = words.filter((word) => word.length > 0);
-    if (verb?.toLowerCase() === "recall") {
-      return await runRecallCommand(rest, { dataDir, store: storeOf(dataDir, "recall") });
+    const typed = words.filter((word) => word.length > 0);
+    if (tooLong(typed)) return tooLongText(`${standing(dataDir)} ${recallStanding(dataDir)}`);
+    const [verb, ...rest] = typed;
+    const recall = (recallWords: readonly string[]) =>
+      runRecallCommand(recallWords, { dataDir, store: storeOf(dataDir, "recall") });
+    const capture = (captureWords: readonly string[]) =>
+      runCommand(captureWords, { dataDir, session, store: storeOf(dataDir, "capture") });
+    const targets = offTargets(typed);
+    if (targets !== undefined) {
+      return await runOff(
+        targets,
+        {
+          recall: { off: () => recall(["off"]), on: () => recallOn(dataDir) },
+          capture: () => turnCaptureOff({ dataDir, session, store: storeOf(dataDir, "capture") }),
+        },
+        dataDir,
+      );
     }
+    if (verb?.toLowerCase() === "recall") return await recall(rest);
     if (verb?.toLowerCase() === "help") return `${usageOf(OPENCODE.command)}\n\n${recallUsage()}`;
-    return await runCommand(words, { dataDir, session, store: storeOf(dataDir, "capture") });
+    return await capture(typed);
   } catch {
-    return `Metaphor failed. Run ${OPENCODE.command} status to see where capture stands.`;
+    return failedText(dataDir, recallStanding(dataDir));
   }
 }

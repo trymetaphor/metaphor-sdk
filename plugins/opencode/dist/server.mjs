@@ -3,14 +3,13 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
 //   ../claude-code/src/session-context.ts 40a953d9bd5df6deeb85f49be7c340a111169bee
-//   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/core.ts 7423afbf1814b9a12fab70f184740a2d9bc0789c
 //   src/plugin.ts 864447abd7235ec879ec39c8bc2383631578709c
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { A as refresh, C as takeLock, E as recallSignedIn, F as readControls, G as sessionIdOf, H as SPOOL_DIR, I as readRemotes, K as turnKey, L as remotesNeeded, N as handle, R as remotesRootOf, S as runSender, U as count, V as useHost, W as promptIdOf, a as MAX_INJECTED_CHARS, c as RECALL_LOCK, d as recallFor, f as recallOn, h as pluginDataDir, i as clearRecallContent, j as revoke, k as RECALL_SCOPE, l as REFRESH_MARGIN_MS, m as wasRefused, n as OPENCODE, o as RECALLED_TAG, r as dropLate, s as RECALL_DEADLINE_MS, t as ATTENDED_ENV, u as clearRefused, w as GrantStore, x as claimSpend, z as signedIn } from "./host.mjs";
+import { $ as useHost, F as takeLock, G as handle, H as refresh, I as GrantStore, J as readRemotes, N as claimSpend, P as runSender, R as recallSignedIn, U as revoke, V as RECALL_SCOPE, X as remotesRootOf, Y as remotesNeeded, Z as signedIn, a as MAX_INJECTED_CHARS, c as RECALL_DEADLINE_MS, d as clearRefused, et as SPOOL_DIR, f as recallFor, g as pluginDataDir, h as wasRefused, i as clearRecallContent, it as turnKey, l as RECALL_LOCK, n as OPENCODE, nt as promptIdOf, o as RECALLED_TAG, p as recallOn, q as readControls, r as dropLate, rt as sessionIdOf, t as ATTENDED_ENV, tt as count, u as REFRESH_MARGIN_MS } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";

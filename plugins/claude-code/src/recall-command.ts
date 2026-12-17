@@ -3,7 +3,9 @@
 // sign-in is its own: it asks only for the `memory` scope, under its own name, kept in the core's
 // recall slot, so turning capture off never signs recall out, and the reverse.
 
-import { heldText, unreadableText } from "./command.ts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { heldText, holdsOff, notKnownText, unreadableText } from "./command.ts";
 import {
   CaptureError,
   type Fetch,
@@ -19,7 +21,14 @@ import {
   takeLock,
 } from "./core.ts";
 import { readControls } from "./policy.ts";
-import { RECALL_BUDGET, RECALL_DEADLINE_MS, RECALL_LOCK, recallOn, setRecall } from "./recall.ts";
+import {
+  RECALL_BUDGET,
+  RECALL_CACHE_DIR,
+  RECALL_DEADLINE_MS,
+  RECALL_LOCK,
+  recallOn,
+  setRecall,
+} from "./recall.ts";
 import { clearRecallContent } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
 
@@ -78,9 +87,13 @@ function originOf(context: RecallCommandContext): URL {
   return new URL(new URL(context.origin ?? PRODUCTION_ORIGIN).origin);
 }
 
+/** Whether recall is on, in one line. */
+export const recallStanding = (dataDir: string): string =>
+  `Recall before each prompt is ${recallOn(dataDir) ? "on" : "off"}.`;
+
 function status(context: RecallCommandContext): string {
   const { dataDir } = context;
-  const lines = [`Recall before each prompt is ${recallOn(dataDir) ? "on" : "off"}.`];
+  const lines = [recallStanding(dataDir)];
   lines.push(
     recallSignedIn(dataDir)
       ? `Signed in to ${originOf(context).host} for recall.`
@@ -182,8 +195,22 @@ async function off(context: RecallCommandContext): Promise<string> {
   const now = context.now ?? Date.now;
   const sleep =
     context.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  // Off first, so no prompt recalls while the sign-in is ended.
-  setRecall(dataDir, false);
+  // Off first, so no prompt recalls while the sign-in is ended. A file that can't be written still
+  // leaves the sign-in revoked and deleted, and the cache gone; the error is thrown after, so the
+  // person is told recall may still read as on.
+  let notOff: { error: unknown } | undefined;
+  try {
+    setRecall(dataDir, false);
+  } catch (error) {
+    notOff = { error };
+    // What setRecall deletes with the off. A cache that can't go either is cleared of what it
+    // holds; the off already fails, and says so.
+    try {
+      rmSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true, force: true });
+    } catch {
+      clearRecallContent(dataDir);
+    }
+  }
   // A refresher that holds the lock may be about to keep a new grant: wait for it, so the grant
   // revoked here is the last one.
   const started = now();
@@ -206,6 +233,7 @@ async function off(context: RecallCommandContext): Promise<string> {
       confirmed = false;
     }
     await store.remove();
+    if (notOff !== undefined) throw notOff.error;
     const lines = ["Recall is off, and this machine is signed out of recall."];
     if (!confirmed) {
       lines.push(
@@ -224,7 +252,9 @@ export async function runRecallCommand(
   context: RecallCommandContext,
 ): Promise<string> {
   const [verb = "status", ...rest] = words;
-  if (rest.length > 0) return recallUsage();
+  if (holdsOff(words)) return off(context);
+  const notKnown = notKnownText(recallStanding(context.dataDir), recallUsage());
+  if (rest.length > 0) return notKnown;
   switch (verb.toLowerCase()) {
     case "status":
       return status(context);
@@ -232,8 +262,6 @@ export async function runRecallCommand(
       return notice(context);
     case "allow":
       return allow(context);
-    case "off":
-      return off(context);
   }
-  return recallUsage();
+  return notKnown;
 }

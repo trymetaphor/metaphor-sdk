@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLAUDE_CODE,
+  exitCodeOf,
   GrantStore,
   runCommand,
   usageOf,
@@ -28,7 +29,8 @@ describe("Codex's capture controls", () => {
       session: undefined,
       store: new GrantStore(dataDir),
     });
-    expect(text).toBe(usageOf(CODEX.command));
+    expect(text).toContain(usageOf(CODEX.command));
+    expect(exitCodeOf(text)).toBe(1);
     expect(text).not.toContain("/metaphor:capture");
   });
 
@@ -43,6 +45,92 @@ describe("Codex's capture controls", () => {
         store: new GrantStore(dataDir),
       });
       expect(text).not.toMatch(/Claude/);
+    },
+  );
+
+  it.each([[["off"]], [["off", "now"]], [["OFF."]]])("turn capture off for %j", async (words) => {
+    useHost(CODEX);
+    dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    // Never the keychain: a working off deletes the sign-in it finds.
+    const store = new GrantStore(dataDir, { system: undefined });
+    const text = await runCommand(words, { dataDir, session: undefined, store });
+    expect(text).toContain("Automatic capture is off.");
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+  });
+
+  it.each([
+    [["recall", "off"]],
+    [["turn", "recall", "off"]],
+    [["recall", "off,", "capture", "off"]],
+    [["off", "so", "you", "never", "recall", "this"]],
+    [
+      [
+        "turn",
+        "it",
+        "off,",
+        "I",
+        "don't",
+        "want",
+        "my",
+        "agents",
+        "to",
+        "recall",
+        "any",
+        "of",
+        "this",
+      ],
+    ],
+  ])(
+    "turn capture off for an off that names recall, which Codex doesn't have, for %j",
+    async (words) => {
+      useHost(CODEX);
+      dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
+      const file = join(dataDir, "capture.json");
+      writeFileSync(file, '{"on":true}');
+      const store = new GrantStore(dataDir, { system: undefined });
+      const text = await runCommand(words, { dataDir, session: undefined, store });
+      expect(text).toContain("Automatic capture is off.");
+      expect(text).toContain("Codex has no recall to turn off.");
+      expect(text).toContain("so it turned off capture.");
+      expect(exitCodeOf(text)).toBe(0);
+      expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+    },
+  );
+
+  it.each([
+    [["stop"]],
+    [["disable"]],
+    [["opt", "out"]],
+    [["opt", "me", "out"]],
+    [["opting-out"]],
+    [["capture-off"]],
+    [["turned-off"]],
+    [["is", "capture", "off?"]],
+  ])("turn capture off for %j, and say how to turn it back on", async (words) => {
+    useHost(CODEX);
+    dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    const store = new GrantStore(dataDir, { system: undefined });
+    const text = await runCommand(words, { dataDir, session: undefined, store });
+    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain(`To turn capture back on, run ${CODEX.command} allow.`);
+    expect(text).not.toContain("recall");
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+  });
+
+  it.each([[["start"]], [["enable"]], [["turn", "on"]], [["$1", "on"]]])(
+    "turn nothing on for %j",
+    async (words) => {
+      useHost(CODEX);
+      dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
+      const store = new GrantStore(dataDir, { system: undefined });
+      const text = await runCommand(words, { dataDir, session: undefined, store });
+      expect(text).toContain("so nothing changed. Automatic capture is off.");
+      expect(exitCodeOf(text)).toBe(1);
+      expect(existsSync(join(dataDir, "capture.json"))).toBe(false);
     },
   );
 

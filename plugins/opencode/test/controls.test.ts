@@ -1,12 +1,21 @@
 // The controls a person runs in a terminal (src/controls.ts): capture's and recall's, under
 // OpenCode's name and in the folder the plugin uses inside OpenCode.
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_CODE, GrantStore, host, useHost } from "@metaphorlabs/claude-code-plugin/core";
 import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
-import { recallOn } from "@metaphorlabs/plugin-core/recall";
+import { recallOn, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandOutput } from "../src/controls.ts";
 import { OPENCODE } from "../src/host.ts";
@@ -53,6 +62,95 @@ describe("the controls", () => {
     expect(readdirSync(dataDir)).toContain("capture.json");
   });
 
+  it.each([[["off"]], [["off", "now"]], [["OFF."]]])("turn capture off for %j", async (words) => {
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    expect(await controls(...words)).toContain("Automatic capture is off.");
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+  });
+
+  it("say each line of a plain off once, and nothing of a host without recall", async () => {
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls("off");
+    expect(said.split("To turn capture back on, run")).toHaveLength(2);
+    expect(said.split("Recall before each prompt is still on")).toHaveLength(2);
+    expect(said).not.toContain("has no recall");
+  });
+
+  it("turn recall off whatever follows", async () => {
+    setRecall(dataDir, true);
+    expect(await controls("recall", "off", "now")).toContain("Recall is off");
+    expect(recallOn(dataDir)).toBe(false);
+  });
+
+  it.each([[["help", "off"]], [["help", "me", "turn", "it", "off"]], [["turn it off"]]])(
+    "turn capture off, never answer with the usage, for %j",
+    async (words) => {
+      const file = join(dataDir, "capture.json");
+      writeFileSync(file, '{"on":true}');
+      const said = await controls(...words);
+      expect(said).toContain("Automatic capture is off.");
+      expect(said).not.toContain("Usage:");
+      expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+    },
+  );
+
+  it.each([
+    [["turn", "recall", "off"]],
+    [["off", "recall"]],
+    [["is", "recall", "off?"]],
+    [["turn", "off", "recalling"]],
+    [["stop", "recalling"]],
+    [["recall-off"]],
+  ])("turn only recall off when recall is named, for %j", async (words) => {
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls(...words);
+    expect(said).toContain("Recall is off");
+    expect(recallOn(dataDir)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(true);
+  });
+
+  it.each([
+    [["recall", "and", "capture", "off"]],
+    [["recall", "off,", "capture", "off"]],
+    // Recall named with any word that could mean capture: both off, never recall alone.
+    [["turn", "off", "capturing", "but", "keep", "recall", "on"]],
+    [["turn", "capturing", "off,", "recall", "on"]],
+    [["off", "so", "you", "never", "recall", "this"]],
+    [["turn", "off", "auto-capture", "and", "auto-recall"]],
+    [["automatic", "&", "recall", "off"]],
+    [
+      [
+        "turn",
+        "it",
+        "off,",
+        "I",
+        "don't",
+        "want",
+        "my",
+        "agents",
+        "to",
+        "recall",
+        "any",
+        "of",
+        "this",
+      ],
+    ],
+    [["stop", "everything"]],
+  ])("turn both off when both are named, or could be, for %j", async (words) => {
+    const file = join(dataDir, "capture.json");
+    writeFileSync(file, '{"on":true}');
+    setRecall(dataDir, true);
+    const said = await controls(...words);
+    expect(said).toContain("Recall is off");
+    expect(said).toContain("Automatic capture is off.");
+    expect(recallOn(dataDir)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
+  });
+
   it("leave recall off until the person allows it", async () => {
     const said = await controls("recall", "on");
     expect(said).toContain("about 400 tokens");
@@ -62,7 +160,7 @@ describe("the controls", () => {
 
   it("say so where there is no safe data folder", async () => {
     const said = await commandOutput(["status"], {}, { home: "relative", platform: "linux" });
-    expect(said).toBe("Metaphor couldn't find its data folder.");
+    expect(said).toBe("Metaphor couldn't find its data folder, so nothing changed.");
   });
 
   it("print a fixed line, never an error's own words", async () => {
@@ -74,7 +172,7 @@ describe("the controls", () => {
       },
     });
     expect(broken).toBe(
-      `Metaphor failed. Run ${OPENCODE.command} status to see where capture stands.`,
+      `Metaphor failed before it finished. Automatic capture is off. Recall before each prompt is off. Run ${OPENCODE.command} status to see more.`,
     );
   });
 });

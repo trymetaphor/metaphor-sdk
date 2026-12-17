@@ -259,10 +259,11 @@ describe("turning capture off", () => {
     prompt("hello");
     hook(subagentStopPayload());
     turnOff(dataDir);
-    // The session ledger stays, so the person can still forget; only their off deletes it.
-    expect(files()).toEqual(["capture.json", "sessions"]);
+    // The session ledger stays, so the person can still forget; only their off deletes it. The
+    // off file keeps capture off until allow, even if capture.json can't be written.
+    expect(files()).toEqual(["capture-off", "capture.json", "sessions"]);
     prompt("after off");
-    expect(files()).toEqual(["capture.json", "sessions"]);
+    expect(files()).toEqual(["capture-off", "capture.json", "sessions"]);
   });
 
   it("deletes the spool when the server answers capture-off", async () => {

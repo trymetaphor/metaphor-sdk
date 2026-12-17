@@ -1,13 +1,24 @@
 // What `/metaphor:capture` does with its words: capture's controls, or recall's after `recall`.
 // command-main.ts is the program around it; this part is kept apart so tests can run it.
 
-import { runCommand } from "./command.ts";
-import type { Fetch, GrantStore, SessionId } from "./core.ts";
-import { runRecallCommand } from "./recall-command.ts";
+import {
+  argsOf,
+  failedText,
+  noDataText,
+  offTargets,
+  runCommand,
+  runOff,
+  standing,
+  tooLong,
+  tooLongText,
+  turnCaptureOff,
+  unreadText,
+} from "./command.ts";
+import { type Fetch, GrantStore, type SessionId, type Slot } from "./core.ts";
+import { recallOn } from "./recall.ts";
+import { recallStanding, runRecallCommand } from "./recall-command.ts";
 import { forgotten, PROMPT_BUDGET_MS } from "./recall-hook.ts";
-
-/** Capture's controls that sign out or forget, after which no cached memory line is kept. */
-const CLEARING: ReadonlySet<string> = new Set(["off", "forget-session"]);
+import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
   readonly dataDir: string;
@@ -27,24 +38,86 @@ export async function runControls(
   context: ControlsContext,
 ): Promise<string> {
   const { dataDir } = context;
-  const [verb = "", ...rest] = words.filter((word) => word.length > 0);
+  const typed = words.filter((word) => word.length > 0);
+  if (tooLong(typed)) return tooLongText(`${standing(dataDir)} ${recallStanding(dataDir)}`);
+  const [verb = "", ...rest] = typed;
   const named = verb.toLowerCase();
-  if (named === "recall") {
-    return await runRecallCommand(rest, {
+  const recall = (recallWords: readonly string[]) =>
+    runRecallCommand(recallWords, {
       dataDir,
       store: context.recallStore,
       carriedAfterMs: PROMPT_BUDGET_MS,
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     });
+  const capture = (captureWords: readonly string[]) => {
+    // No cached memory line is kept after a sign-out or a forget. First, so one that fails part
+    // way still leaves nothing cached that it meant to remove.
+    if (captureWords[0] === "off" || named === "forget-session") {
+      forgotten(dataDir, (context.now ?? Date.now)());
+    }
+    const commandContext = {
+      dataDir,
+      session: context.session,
+      store: context.store,
+      ...(context.now === undefined ? {} : { now: context.now }),
+      ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
+    };
+    return captureWords[0] === "off"
+      ? turnCaptureOff(commandContext)
+      : runCommand(captureWords, commandContext);
+  };
+  const targets = offTargets(typed);
+  if (targets !== undefined) {
+    return await runOff(
+      targets,
+      {
+        capture: () => capture(["off"]),
+        recall: { off: () => recall(["off"]), on: () => recallOn(dataDir) },
+      },
+      dataDir,
+    );
   }
-  // First, so a forget that fails part way still leaves nothing cached that it meant to remove.
-  if (CLEARING.has(named)) forgotten(dataDir, (context.now ?? Date.now)());
-  return await runCommand([...words], {
-    dataDir,
-    session: context.session,
-    store: context.store,
-    ...(context.now === undefined ? {} : { now: context.now }),
-    ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
-  });
+  if (named === "recall") return await recall(rest);
+  return await capture(typed);
+}
+
+const keychainStore = (dataDir: string, slot: Slot): GrantStore =>
+  slot === "recall" ? new GrantStore(dataDir, { slot: "recall" }) : new GrantStore(dataDir);
+
+/**
+ * What `/metaphor:capture` prints for `argv`, the arguments of SKILL.md's command line. With
+ * `--typed`, the person's words are the ones the hook kept for this session (typed.ts); a person
+ * in a terminal gives them after `--`. An unexpected error prints a fixed line, never its
+ * message, which could hold a path.
+ */
+export async function commandOutput(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  /** Builds the store for `dataDir`'s capture or recall sign-in. The keychain's by default. */
+  storeOf: (dataDir: string, slot: Slot) => GrantStore = keychainStore,
+  now: () => number = Date.now,
+): Promise<string> {
+  const { dataDir, session, typed, words } = argsOf(argv, env);
+  if (dataDir === undefined) return noDataText();
+  try {
+    let request = words;
+    if (typed) {
+      const kept =
+        session === undefined ? { kind: "missing" as const } : takeTyped(dataDir, session, now());
+      const stands = `${standing(dataDir)} ${recallStanding(dataDir)}`;
+      if (kept.kind === "missing") return unreadText(stands);
+      if (kept.kind === "too-long") return tooLongText(stands);
+      request = kept.words;
+    }
+    return await runControls(request, {
+      dataDir,
+      session,
+      store: storeOf(dataDir, "capture"),
+      recallStore: storeOf(dataDir, "recall"),
+      now,
+    });
+  } catch {
+    return failedText(dataDir, recallStanding(dataDir));
+  }
 }

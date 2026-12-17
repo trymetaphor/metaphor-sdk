@@ -4,12 +4,12 @@
 //   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
-//   ../claude-code/src/account.ts f388f7c80f4b4e688d8c1dc8a17dcff4a4202d4a
+//   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 2183cdf27cf24e2fb3c8a056e6651869fe80f4c3
+//   ../claude-code/src/capture.ts 6c0501d301093207d9208b03d99819231435ce32
 //   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
-//   ../claude-code/src/command.ts 9995d31f204c8aa10ccea12bfc9b04b7202e68e2
-//   ../claude-code/src/core.ts a9195340af2ca226690b97c7ec8bbd6bccc4939f
+//   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
+//   ../claude-code/src/core.ts 3183de3c4837f5994327eae15f50b7b584cb397f
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
@@ -19,15 +19,17 @@
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
-//   ../claude-code/src/policy.ts 89adb8b0cdfe8e1168928d161afb0174a574b0ab
+//   ../claude-code/src/policy.ts e15d7c4791bc921a5144a61c47bc33c62421a04d
 //   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
 //   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
-//   ../claude-code/src/spool.ts a9c220a8979acccba5f1820b0737dd0bff0a98ea
+//   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
+//   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
 //   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
+//   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
 
 import { homedir } from "node:os";
@@ -938,12 +940,39 @@ function answeredCounts(dataDir, countsSent) {
 function clearSentCounts(dataDir) {
 	for (const name of readdirSync(dataDir)) if (name.endsWith(".sending")) unlinkSync(join(dataDir, name));
 }
-/** Deletes the spool and every count. Run when capture is turned off or the server says off. */
+/**
+* Makes `dir` and the folders in it writable by this user, never through a link, so they can be
+* deleted. False when `dir` is not a real folder or one of them can't be changed.
+*/
+function openUp(dir) {
+	try {
+		if (!lstatSync(dir).isDirectory()) return false;
+		chmodSync(dir, DIR_MODE$1);
+		for (const entry of readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory() && !openUp(join(dir, entry.name))) return false;
+		return true;
+	} catch {
+		return false;
+	}
+}
+/**
+* Deletes the spool and every count. Run when capture is turned off or the server says off. A
+* spool this user made read-only is opened back up and deleted; one that still can't be deleted
+* throws, and capture deletes it before it is turned on again (command.ts's allow).
+*/
 function deleteSpool(dataDir) {
-	rmSync(join(dataDir, SPOOL_DIR), {
-		recursive: true,
-		force: true
-	});
+	const dir = join(dataDir, SPOOL_DIR);
+	try {
+		rmSync(dir, {
+			recursive: true,
+			force: true
+		});
+	} catch (error) {
+		if (!openUp(dir)) throw error;
+		rmSync(dir, {
+			recursive: true,
+			force: true
+		});
+	}
 	rmSync(join(dataDir, COUNTS_FILE), { force: true });
 	let names;
 	try {
@@ -1219,7 +1248,16 @@ function controlsOf(text) {
 		}
 	};
 }
-/** The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. */
+/**
+* Present once capture is turned off, until `allow` turns it on. Written before the controls
+* file, so an off holds when that file can't be written: hooks spool nothing, and a send
+* already running stops at its next turn, though the file may still say on.
+*/
+const OFF_FILE = "capture-off";
+/**
+* The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. Off, with
+* the file's pause and lists, while OFF_FILE is present.
+*/
 function readControls(dataDir) {
 	const path = join(dataDir, CONFIG_FILE);
 	let text;
@@ -1228,7 +1266,11 @@ function readControls(dataDir) {
 	} catch (error) {
 		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
 	}
-	return controlsOf(text);
+	const controls = controlsOf(text);
+	return controls.on && existsSync(join(dataDir, "capture-off")) ? {
+		on: false,
+		exclusions: controls.exclusions
+	} : controls;
 }
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */
 function isLink(path) {
@@ -1961,8 +2003,24 @@ function setCapture(dataDir, on) {
 * session ledger.
 */
 function turnOff(dataDir) {
-	setCapture(dataDir, false);
-	deleteSpool(dataDir);
+	let failed;
+	try {
+		mkdirSync(dataDir, {
+			recursive: true,
+			mode: 448
+		});
+		writeAtomic(join(dataDir, OFF_FILE), "");
+	} catch (error) {
+		failed = { error };
+	}
+	try {
+		setCapture(dataDir, false);
+	} catch (error) {
+		failed ??= { error };
+	} finally {
+		deleteSpool(dataDir);
+	}
+	if (failed !== void 0) throw failed.error;
 }
 
 // ../claude-code/src/loopback.ts
@@ -3613,7 +3671,12 @@ async function connectCapture(dataDir, options = {}) {
 * taken back, and whether some turns may still be saved.
 */
 async function disconnectCapture(dataDir, options = {}) {
-	turnOff(dataDir);
+	let notOff;
+	try {
+		turnOff(dataDir);
+	} catch (error) {
+		notOff = { error };
+	}
 	const store = options.store ?? new GrantStore(dataDir);
 	let confirmed = false;
 	let waiting = {
@@ -3645,12 +3708,18 @@ async function disconnectCapture(dataDir, options = {}) {
 		rmSync(join(dataDir, STATE_FILE), { force: true });
 		rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
 		deleteLedgers(dataDir);
+		deleteSpool(dataDir);
 	}
+	if (notOff !== void 0) throw notOff.error;
 	return {
 		confirmed,
 		waiting
 	};
 }
+
+// ../claude-code/src/typed.ts
+/** The most characters the controls read. A request to them is a short sentence. */
+const MAX_TYPED_CHARS = 1e3;
 
 // ../claude-code/src/command.ts
 /**
@@ -3698,7 +3767,7 @@ function serverOff(dataDir) {
 function status(context, origin) {
 	const { dataDir } = context;
 	const { on } = readControls(dataDir);
-	const lines = [`Automatic capture is ${on ? "on" : "off"}.`];
+	const lines = [standing(dataDir)];
 	const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
@@ -3745,6 +3814,7 @@ function notice(context, origin) {
 */
 function turnOn(dataDir) {
 	if (!readControls(dataDir).on && !setCapture(dataDir, true)) return false;
+	rmSync(join(dataDir, OFF_FILE), { force: true });
 	rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
 	return true;
 }
@@ -3765,6 +3835,7 @@ async function allow(context, origin) {
 	const wasOff = serverOff(dataDir);
 	const kept = await readGrant(store, now());
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
+	if (!readControls(dataDir).on || kept === void 0 || kept.origin !== origin.origin) deleteSpool(dataDir);
 	const lines = [];
 	if (kept === void 0 || kept.origin !== origin.origin) {
 		try {
@@ -3789,6 +3860,13 @@ async function allow(context, origin) {
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	lines.push(`${host().command} off turns it off.`);
 	return lines.join("\n");
+}
+/**
+* Turns capture off and says what that did, with nothing about recall or how to turn it back on:
+* a host with recall calls it from its own runOff, which says those.
+*/
+async function turnCaptureOff(context) {
+	return off(context);
 }
 async function off(context) {
 	const hadGrant = signedIn(context.dataDir);
@@ -3850,10 +3928,234 @@ async function forget(context, origin, named) {
 		...context.sleep ? { sleep: context.sleep } : {}
 	}));
 }
-/** What the command prints for `args`, the words the person typed after it. */
+/** Whether `words` are too long for the controls to read, counted in characters (code points). */
+function tooLong(words) {
+	let length = -1;
+	for (const word of words) {
+		length += 1;
+		for (const _ of word) {
+			length += 1;
+			if (length > 1e3) return true;
+		}
+	}
+	return false;
+}
+/** `word` without hyphens at either end, in time linear in its length. */
+function trimHyphens(word) {
+	let start = 0;
+	let end = word.length;
+	while (start < end && word[start] === "-") start += 1;
+	while (end > start && word[end - 1] === "-") end -= 1;
+	return word.slice(start, end);
+}
+/**
+* The words in `words`, in lower case, cut at spaces and punctuation: `"turn it off."` holds
+* `turn`, `it` and `off`, and `don't` holds `don` and `t`. A hyphen inside a word keeps it
+* whole, so `off-topic` is one word.
+*/
+function wordsIn(words) {
+	return words.flatMap((word) => word.normalize("NFKC").toLowerCase().normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").split(/[^\p{L}\p{N}-]+/u)).map(trimHyphens).filter((word) => word.length > 0);
+}
+/**
+* The words that ask to stop, in their plain forms. `start`, `enable` and the like are never
+* read as on: `on` and `allow` are exact commands.
+*/
+const OFF_WORDS = /* @__PURE__ */ new Set([
+	"off",
+	"turnoff",
+	"turn-off",
+	"switch-off",
+	"shut-off",
+	"stop",
+	"stops",
+	"stopped",
+	"stopping",
+	"disable",
+	"disables",
+	"disabled",
+	"disabling",
+	"pause",
+	"pauses",
+	"paused",
+	"pausing",
+	"optout",
+	"opt-out",
+	"opted-out"
+]);
+/** `opt out` in each form: `opts out`, `opted out`, `opt me out`, `opting-out`. */
+const OPT = /* @__PURE__ */ new Set([
+	"opt",
+	"opts",
+	"opted",
+	"opting"
+]);
+/** How many words may come between `opt` and `out`, as in `opt this session out`. */
+const OPT_GAP = 3;
+/** The parts of a word joined by hyphens: `capture-off` holds `capture` and `off`. */
+const partsOf = (word) => word.split("-").filter((part) => part.length > 0);
+/**
+* Whether `word` is an off. A hyphenated word is one when a part of it is: `capture-off`,
+* `turn-off-recall`, `disable-capture`, `opting-out`. An `off` that starts the word, as in
+* `off-topic` or `off-line`, is not.
+*/
+function isOffWord(word) {
+	if (OFF_WORDS.has(word)) return true;
+	const parts = partsOf(word);
+	if (parts.length < 2) return false;
+	return parts.some((part, at) => OFF_WORDS.has(part) && (part !== "off" || at > 0) || part === "out" && at > 0 && OPT.has(parts[at - 1] ?? ""));
+}
+/** Whether `all`, words as wordsIn gives them, ask to stop. */
+function asksOff(all) {
+	return all.some((word, at) => isOffWord(word) || OPT.has(word) && all.slice(at + 1, at + 2 + OPT_GAP).includes("out"));
+}
+/** `recall` in each form: `recalls`, `recalled`, `recalling`. */
+const isRecall = (word) => /^recall(?:s|ed|ing)?$/.test(word);
+/** Whether `word`, or a part of it, names recall: `recalling`, `auto-recall`, `recall-off`. */
+const namesRecall = (word) => partsOf(word).some(isRecall);
+/** Words that name every control at once. */
+const EVERYTHING = /* @__PURE__ */ new Set([
+	"all",
+	"everything",
+	"both",
+	"anything",
+	"metaphor",
+	"memory"
+]);
+/**
+* Words that say nothing about what to turn off. A request made only of these, an off and
+* recall is recall's own off; any other word could mean capture too. `opt out` is not among
+* them: a person opts out of capture as much as of recall, so beside recall it turns off both.
+*/
+const FILLER = /* @__PURE__ */ new Set([
+	"turn",
+	"turns",
+	"turned",
+	"turning",
+	"switch",
+	"switched",
+	"switching",
+	"shut",
+	"set",
+	"is",
+	"please",
+	"pls",
+	"now",
+	"just",
+	"only",
+	"the",
+	"my"
+]);
+/** The offs that may be recall's own: every off but the opt-outs. */
+const RECALL_OFF_WORDS = new Set([...OFF_WORDS].filter((word) => !word.startsWith("opt")));
+/** Whether `words` ask to stop: `off`, `OFF.`, `"off now"`, `stop`, `opt out`, not `offline`. */
+function holdsOff(words) {
+	return asksOff(wordsIn(words));
+}
+/** `pause` in each form, read as an off until a timed pause is built. */
+const PAUSE = /* @__PURE__ */ new Set([
+	"pause",
+	"pauses",
+	"paused",
+	"pausing"
+]);
+/**
+* What `words` ask to turn off, or undefined when they ask for no off. An off anywhere stops
+* something, even in a question: being off by mistake shows and takes one command to undo,
+* while being on by mistake sends the person's words against their wish. So when the words
+* could mean more, more goes off. Recall goes off when they name it or everything. Capture
+* goes off unless the words are recall's own off and nothing else, as in `turn recall off`.
+* `hasRecall` false is a host with no recall, where every off is capture's.
+*/
+function offTargets(words, hasRecall = true) {
+	const all = wordsIn(words);
+	if (!asksOff(all)) return void 0;
+	const recallNamed = all.some(namesRecall);
+	const everything = all.some((word) => partsOf(word).some((part) => EVERYTHING.has(part)));
+	const recallOnly = recallNamed && !everything && all.every((word) => partsOf(word).every((part) => isRecall(part) || RECALL_OFF_WORDS.has(part) || FILLER.has(part)));
+	const typed = words.filter((word) => word.length > 0).join(" ").toLowerCase();
+	return {
+		recall: hasRecall && (recallNamed || everything),
+		capture: !hasRecall || !recallOnly,
+		recallNamed,
+		plain: typed === "off" || hasRecall && typed === "recall off",
+		pause: all.some((word) => PAUSE.has(word))
+	};
+}
+/**
+* Runs each off `targets` names, recall's first, and says what each did, what is still on and how
+* to turn each back on, and, when more than the command was typed, what was read. Each runs
+* even when the other throws; the first error is thrown after both, for the caller to answer.
+* Something always goes off: capture's, when recall's can't run here.
+*/
+async function runOff(targets, offs, dataDir) {
+	const recall = targets.recall ? offs.recall : void 0;
+	const capture = targets.capture || recall === void 0;
+	const said = [];
+	const errors = [];
+	for (const run of [recall?.off, capture ? offs.capture : void 0]) {
+		if (run === void 0) continue;
+		try {
+			said.push(await run());
+		} catch (error) {
+			errors.push(error);
+		}
+	}
+	if (errors.length > 0) throw errors[0];
+	const command = host().command;
+	const turned = [capture ? "capture" : void 0, recall ? "recall" : void 0].filter((name) => name !== void 0);
+	const lines = [];
+	if (!targets.plain) lines.push(`Metaphor read an off in what you typed, so it turned off ${turned.join(" and ")}.`);
+	if (targets.pause === true) lines.push(capture ? "Capture is off, not paused: there is no timed pause yet, so what was waiting here is deleted." : "Recall is off, not paused: there is no timed pause yet.");
+	lines.push(...said);
+	if (!capture) lines.push(readControls(dataDir).on ? `Automatic capture is still on: ${command} off turns it off.` : "Automatic capture is off.");
+	if (offs.recall !== void 0 && recall === void 0) lines.push(offs.recall.on() ? `Recall before each prompt is still on: ${command} recall off turns it off.` : "Recall before each prompt is off.");
+	if (offs.recall === void 0 && targets.recallNamed) lines.push(`${host().product} has no recall to turn off.`);
+	if (capture) lines.push(`To turn capture back on, run ${command} allow.`);
+	if (recall) lines.push(`To turn recall back on, run ${command} recall allow.`);
+	return lines.join("\n");
+}
+const NOT_KNOWN = "Metaphor doesn't know that command, so nothing changed.";
+const FAILED = "Metaphor failed before it finished.";
+const NO_DATA = "Metaphor couldn't find its data folder, so nothing changed.";
+const TOO_LONG = `Metaphor reads at most ${MAX_TYPED_CHARS} characters, so nothing changed.`;
+const UNREAD = "Metaphor couldn't read what you typed, so nothing changed.";
+/** The answer to words too long to read: that nothing changed, and where it `stands`. */
+const tooLongText = (stands) => `${TOO_LONG} ${stands} Type the command again, shorter.`;
+/** The answer when there is no data folder to work in. */
+const noDataText = () => NO_DATA;
+/** The answer to words no command has: that nothing changed, where it `stands`, and the usage. */
+const notKnownText = (stands, usage) => `${NOT_KNOWN} ${stands}\n\n${usage}`;
+/** Whether capture is on, in one line. */
+const standing = (dataDir) => `Automatic capture is ${readControls(dataDir).on ? "on" : "off"}.`;
+/**
+* The answer to an unexpected error: where capture stands now, and recall as `recall` says it
+* where the host has it. Never the error's own words, which could hold a path.
+*/
+const failedText = (dataDir, recall) => [
+	FAILED,
+	standing(dataDir),
+	recall,
+	`Run ${host().command} status to see more.`
+].filter((part) => part !== void 0).join(" ");
+/** The exit code for what a command printed: 1 for words it doesn't know or an unexpected error. */
+const exitCodeOf = (text) => [
+	NOT_KNOWN,
+	FAILED,
+	NO_DATA,
+	TOO_LONG,
+	UNREAD
+].some((start) => text.startsWith(start)) ? 1 : 0;
+/**
+* What the command prints for `args`, the words the person typed after it. An off is capture's
+* here: a host with recall reads recall's words before it calls this.
+*/
 async function runCommand(args, context) {
 	const origin = originOf(context.origin ?? "https://mcp.metaphorlabs.io");
-	const [verb = "status", ...rest] = args.filter((word) => word.length > 0);
+	const words = args.filter((word) => word.length > 0);
+	if (tooLong(words)) return tooLongText(standing(context.dataDir));
+	const [verb = "status", ...rest] = words;
+	const targets = offTargets(words, false);
+	if (targets !== void 0) return runOff(targets, { capture: () => off(context) }, context.dataDir);
 	switch (verb.toLowerCase()) {
 		case "status":
 			if (rest.length > 0) break;
@@ -3864,19 +4166,20 @@ async function runCommand(args, context) {
 		case "allow":
 			if (rest.length > 0) break;
 			return allow(context, origin);
-		case "off":
-			if (rest.length > 0) break;
-			return off(context);
 		case "forget-session":
 			if (rest.length > 1) break;
 			return forget(context, origin, rest[0]);
 	}
-	return usageOf(host().command);
+	return notKnownText(standing(context.dataDir), usageOf(host().command));
 }
-/** Reads `--data`, `--session` and the person's words after `--` from the command line. */
+/**
+* Reads `--data`, `--session` and `--typed` from the command line, and the person's words after
+* `--`. `--typed` says the words are the ones a hook kept (typed.ts), and none follow.
+*/
 function argsOf(argv, env) {
 	let data;
 	let session;
+	let typed = false;
 	let i = 0;
 	for (; i < argv.length; i += 1) {
 		const arg = argv[i];
@@ -3886,11 +4189,13 @@ function argsOf(argv, env) {
 		}
 		if (arg === "--data") data = argv[++i];
 		else if (arg === "--session") session = argv[++i];
+		else if (arg === "--typed") typed = true;
 	}
 	return {
 		dataDir: (data === void 0 ? void 0 : dataDirOf({ CLAUDE_PLUGIN_DATA: data })) ?? dataDirOf(env),
 		session: sessionIdOf(session),
-		words: argv.slice(i)
+		typed,
+		words: typed ? [] : argv.slice(i)
 	};
 }
 
@@ -4393,5 +4698,5 @@ const OPENCODE = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { refresh as A, host as B, takeLock as C, PRODUCTION_ORIGIN as D, recallSignedIn as E, readControls as F, sessionIdOf as G, SPOOL_DIR as H, readRemotes as I, turnKey as K, remotesNeeded as L, signIn as M, handle as N, RECALL_REQUESTED_SCOPE as O, CaptureError as P, remotesRootOf as R, runSender as S, GrantUnreadableError as T, count as U, useHost as V, promptIdOf as W, heldText as _, MAX_INJECTED_CHARS as a, usageOf as b, RECALL_LOCK as c, recallFor as d, recallOn as f, argsOf as g, pluginDataDir as h, clearRecallContent as i, revoke as j, RECALL_SCOPE as k, REFRESH_MARGIN_MS as l, wasRefused as m, OPENCODE as n, RECALLED_TAG as o, setRecall as p, dropLate as r, RECALL_DEADLINE_MS as s, ATTENDED_ENV as t, clearRefused as u, runCommand as v, GrantStore as w, claimSpend as x, unreadableText as y, signedIn as z };
+export { useHost as $, turnCaptureOff as A, RECALL_REQUESTED_SCOPE as B, notKnownText as C, standing as D, runOff as E, takeLock as F, handle as G, refresh as H, GrantStore as I, readRemotes as J, CaptureError as K, GrantUnreadableError as L, usageOf as M, claimSpend as N, tooLong as O, runSender as P, host as Q, recallSignedIn as R, noDataText as S, runCommand as T, revoke as U, RECALL_SCOPE as V, signIn as W, remotesRootOf as X, remotesNeeded as Y, signedIn as Z, argsOf as _, MAX_INJECTED_CHARS as a, heldText as b, RECALL_DEADLINE_MS as c, clearRefused as d, SPOOL_DIR as et, recallFor as f, pluginDataDir as g, wasRefused as h, clearRecallContent as i, turnKey as it, unreadableText as j, tooLongText as k, RECALL_LOCK as l, setRecall as m, OPENCODE as n, promptIdOf as nt, RECALLED_TAG as o, recallOn as p, readControls as q, dropLate as r, sessionIdOf as rt, RECALL_CACHE_DIR as s, ATTENDED_ENV as t, count as tt, REFRESH_MARGIN_MS as u, exitCodeOf as v, offTargets as w, holdsOff as x, failedText as y, PRODUCTION_ORIGIN as z };
 //# sourceMappingURL=host.mjs.map

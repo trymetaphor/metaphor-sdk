@@ -41,6 +41,8 @@ node <plugin>/dist/command.mjs <command>
 | `recall allow`        | Signs in for recall, if needed, and turns it on.                       |
 | `recall off`          | Turns recall off and signs recall out on this machine.                 |
 
+`off` turns something off whatever words come with it, so `off now`, `turn it off` and `is capture off?` work too, and so do `stop`, `disable`, `pause` and `opt out`. It turns capture off. It turns only recall off when the words are recall's off and nothing more, as in `turn recall off` or `stop recalling`. When they name recall with anything else, as in `off so you never recall this`, both go off: being off by mistake shows and takes one command to undo. The answer says what is off, what is still on, and how to turn each back on. `on` and `allow` are exact: `start` or `enable` turns nothing on. A command it doesn't know changes nothing, says so and exits with an error.
+
 Recall and capture each sign in on their own. Recall's grant reads your memory and nothing else; capture's saves turns and nothing else. Turning one off leaves the other, and the MCP tools, signed in.
 
 ## Recall before each prompt
