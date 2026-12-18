@@ -23,7 +23,7 @@
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts ea58f9be485615168292e2ffd68aa0e40d1d7ca4
+//   ../claude-code/src/version.ts b77e5c540bd9963a0be162d0ed5b109732a18157
 //   src/host.ts 8cc188e6ed39b5a4a512ce87e2fc12f14d8fcb05
 
 import { homedir } from "node:os";
@@ -1514,7 +1514,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.0";
+const PLUGIN_VERSION = "0.1.1";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
