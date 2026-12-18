@@ -423,7 +423,8 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
               (error.status === 429 || error.status === 503) &&
               tries < FULL_TRIES
             ) {
-              // The space has too much waiting, or the version this replaces is not written yet.
+              // The space has too much waiting, the business is past its write rate, or the
+              // version this replaces is not written yet.
               // Prove what this run sent, then wait as it says.
               if (pending.length > 0) {
                 while (pending.length > 0) await proveOldest();

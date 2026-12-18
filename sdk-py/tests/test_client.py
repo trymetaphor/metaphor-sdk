@@ -192,6 +192,31 @@ class TestRemember:
         first, second = (seen.body for seen in server.seen)
         assert second == first
 
+    def test_waits_out_a_free_business_write_rate_and_sends_the_same_write_again(
+        self, server, client, waits
+    ):
+        def past_rate(seconds: str) -> Answer:
+            return Answer(
+                status=429,
+                body=refusal(
+                    "rate-limited", "Faster than the per-minute rate", limit="writes-per-minute"
+                ),
+                headers={"retry-after": seconds},
+            )
+
+        server.answer(
+            past_rate("40"),
+            past_rate("12"),
+            Answer(status=202, body={"id": MEMORY_ID, "status": "accepted"}),
+        )
+        written = client().remember(
+            {"content": "Moved to Lisbon", "source": {"name": "notes", "id": "lisbon"}}
+        )
+        assert written.id == MEMORY_ID
+        assert waits.waited == [40, 12]
+        first, *again = (seen.body for seen in server.seen)
+        assert all(body == first for body in again)
+
     def test_leaves_the_acting_user_out_when_none_is_set(self, server, client):
         server.answer(Answer(status=202, body={"id": MEMORY_ID, "status": "accepted"}))
         client(user=None).remember("Likes tea")

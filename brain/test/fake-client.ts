@@ -25,9 +25,13 @@ export const memoryIdOf = (sourceId: string, version = 1) =>
     .digest("hex")
     .slice(0, 32);
 
-const refusal = (status: number, code: string, details: { limit?: string } = {}) =>
+const refusal = (
+  status: number,
+  code: string,
+  details: { limit?: string; retryAfter?: number } = {},
+) =>
   new MetaphorApiError(status, code, `Refused: ${code}.`, {
-    retryAfter: null,
+    retryAfter: details.retryAfter ?? null,
     freesAt: null,
     limit: details.limit ?? null,
     forget: null,
@@ -57,6 +61,16 @@ export class FakeClient implements BrainClient {
   failNext: MetaphorApiError | null = null;
   waiting = 0;
   mostWaiting = 0;
+  /**
+   * New memories the business keeps in a sliding minute, as the API's Free write rate does, or
+   * null for none. Past it a remember keeps nothing and is refused `rate-limited` with `limit`
+   * `writes-per-minute` and a Retry-After until the oldest place frees.
+   */
+  perMinute: number | null = null;
+  /** The fake's clock, in milliseconds: moved on by the importer's sleeps in the tests. */
+  now = 0;
+  /** When each memory the rate let in was kept. */
+  readonly keptAt: number[] = [];
 
   readonly source: string;
 
@@ -94,6 +108,15 @@ export class FakeClient implements BrainClient {
     if (before && !(input.replace && this.replaces)) throw refusal(409, "conflict");
     // The API refuses a new version while the latest is still waiting to be written.
     if (before && !before.written) throw refusal(503, "unavailable");
+    if (this.perMinute !== null) {
+      const inMinute = this.keptAt.filter((at) => at > this.now - 60_000);
+      if (inMinute.length >= this.perMinute) {
+        const frees = (inMinute[inMinute.length - this.perMinute] ?? this.now) + 60_000;
+        const retryAfter = Math.max(1, Math.ceil((frees - this.now) / 1000));
+        throw refusal(429, "rate-limited", { limit: "writes-per-minute", retryAfter });
+      }
+      this.keptAt.push(this.now);
+    }
     const version = (before?.version ?? 0) + 1;
     const id = memoryIdOf(source.id, version);
     this.kept.set(source.id, {

@@ -133,6 +133,28 @@ describe("remember", () => {
     expect(second).toEqual(first);
   });
 
+  it("waits out a Free business's write rate and sends the same write again", async () => {
+    const pastRate = (seconds: string) => ({
+      status: 429,
+      body: refusal("rate-limited", "Faster than the per-minute rate", {
+        limit: "writes-per-minute",
+      }),
+      headers: { "retry-after": seconds },
+    });
+    server.answer(pastRate("40"), pastRate("12"), {
+      status: 202,
+      body: { id: MEMORY_ID, status: "accepted" },
+    });
+    const written = await client().remember({
+      content: "Moved to Lisbon",
+      source: { name: "notes", id: "lisbon" },
+    });
+    expect(written.id).toBe(MEMORY_ID);
+    expect(waited).toEqual([40_000, 12_000]);
+    const [first, ...again] = server.seen.map((seen) => seen.body);
+    for (const body of again) expect(body).toEqual(first);
+  });
+
   it("leaves the acting user out when none is set, for a key held to one user", async () => {
     server.answer({ status: 202, body: { id: MEMORY_ID, status: "accepted" } });
     await makeClient({ apiKey: KEY, baseUrl: server.url }, waits).remember("Likes tea");

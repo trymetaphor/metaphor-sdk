@@ -53,6 +53,13 @@ export const OPEN_FORGETS_LIMIT = 5_000;
 export const FORGETS_PER_HOUR = 200;
 
 /**
+ * The most memories a business on Free keeps in a sliding minute, all its keys together, where
+ * the service sets no other. A write past it answers 429 `rate-limited` with `limit`
+ * `writes-per-minute` and keeps nothing; the same write sent after `Retry-After` goes in.
+ */
+export const FREE_WRITES_PER_MINUTE = 30;
+
+/**
  * How much one space holds accepted and not yet written: at most `messages` memories, taking
  * at most `bytes` of content between them. A write past either answers 429 `inbox-full`.
  */
@@ -131,7 +138,7 @@ export const ErrorCode = z.enum(ERROR_CODES).openapi("ErrorCode", {
     "- `space-full` (409): the space holds as much as it may, so the memory was not kept. Forgetting memories frees room only when their 30-day undo window closes.",
     "- `too-large` (413): the request body is too large.",
     "- `unsupported-media-type` (415): the body was not sent as `application/json`.",
-    `- \`rate-limited\` (429): too many requests, or a space's ${FORGETS_PER_HOUR} forgets this hour. Wait the seconds \`Retry-After\` gives.`,
+    `- \`rate-limited\` (429): too many requests, a space's ${FORGETS_PER_HOUR} forgets this hour, or, on Free, the business's ${FREE_WRITES_PER_MINUTE} writes in a minute. \`limit\` names the last two. Wait the seconds \`Retry-After\` gives, and send the same request again.`,
     `- \`open-forgets\` (429): the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when the earliest one's undo window ends, at most 30 days away. Undoing a forget frees a place at once.`,
     `- \`inbox-full\` (429): the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. Nothing was kept. Wait the seconds \`Retry-After\` gives.`,
     `- \`allowance-reached\` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB of them. Wait the seconds \`Retry-After\` gives.`,
@@ -161,6 +168,19 @@ export const ApiError = z
   })
   .openapi("Error");
 export type ApiError = z.infer<typeof ApiError>;
+
+/**
+ * The answer to a write refused because its business, on Free, kept FREE_WRITES_PER_MINUTE
+ * memories in the last minute. Nothing was kept, and the same write sent after `Retry-After`
+ * goes in: a client waits and sends it again, and loses nothing. It is a rate, not the month's
+ * allowance, so no plan change is asked for.
+ */
+export const WritesPerMinuteError = ApiError.extend({
+  limit: z.string().openapi({
+    description: `Which limit was met. \`writes-per-minute\`: the business, on Free, kept ${FREE_WRITES_PER_MINUTE} memories in the last minute, all its keys together. \`Retry-After\` gives the seconds until a place frees, at most 60. A string, not a closed list, so a client made today still reads a limit added later. The request limits send no \`limit\`.`,
+  }),
+}).openapi("WritesPerMinuteError");
+export type WritesPerMinuteError = z.infer<typeof WritesPerMinuteError>;
 
 const refused = (description: string) => ({
   description,
@@ -665,6 +685,27 @@ export const HeldWrite = z
   .openapi("HeldWrite");
 export type HeldWrite = z.infer<typeof HeldWrite>;
 
+/**
+ * A write's idempotency key: a UUID in lowercase. A write sent again under it finds the memory
+ * the first one made, so a retry keeps it once. It becomes the memory's source ID, which carries
+ * no content, so a UUID is the only shape taken.
+ */
+export const RememberKey = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+/**
+ * A write from the console's Playground: what to remember and, optionally, its idempotency key.
+ * The server chooses the space, the source and who may see it. Sent again under the same key
+ * with the same content, it keeps nothing new; with other content it is refused with 409
+ * `conflict`.
+ */
+export const PlaygroundWrite = z.strictObject({
+  content: WriteMemory.shape.content,
+  idempotency_key: RememberKey.optional(),
+});
+export type PlaygroundWrite = z.input<typeof PlaygroundWrite>;
+
 /** The answer to a write. It is the same whether the memory is new, replaced or unchanged. */
 export const WrittenMemory = z
   .object({
@@ -1093,9 +1134,10 @@ export const writeMemoryRoute = createRoute({
     ),
     413: tooLarge(BODY_LIMITS.writeMemory),
     415: json,
-    429: refused(
-      `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. \`allowance-reached\`: the business has written what its plan allows this month, and the write was on its own provider key, or the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB waiting for the plan to be raised or the month to end. Nothing was kept. Each time, wait the seconds \`Retry-After\` gives. \`open-forgets\`: a \`replace\` would forget older versions while the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when a place frees, and no \`Retry-After\` is sent. Usually nothing was kept. If the space filled while the new version was being written, it is kept beside the older ones. Either way, the same write sent once a place frees finishes the replace.`,
-    ),
+    429: {
+      description: `\`rate-limited\`: the API key sent more than 600 requests in a minute, the user's keys together more than 2000, or the tenant's keys together more than 6000; or, with \`limit\` \`writes-per-minute\`, the business is on Free and kept ${FREE_WRITES_PER_MINUTE} memories in the last minute, all its keys together. That is a rate, not the month's allowance: the same write sent after \`Retry-After\`, at most 60 seconds, goes in. \`inbox-full\`: the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB, accepted and not yet written. \`allowance-reached\`: the business has written what its plan allows this month, and the write was on its own provider key, or the space holds ${INBOX_LIMITS.messages.toLocaleString("en")} memories, or ${INBOX_LIMITS.bytes / 1024 / 1024} MiB waiting for the plan to be raised or the month to end. Nothing was kept. Each time, wait the seconds \`Retry-After\` gives. \`open-forgets\`: a \`replace\` would forget older versions while the space holds ${OPEN_FORGETS_LIMIT.toLocaleString("en")} forgets open. \`frees_at\` says when a place frees, and no \`Retry-After\` is sent. Usually nothing was kept. If the space filled while the new version was being written, it is kept beside the older ones. Either way, the same write sent once a place frees finishes the replace.`,
+      content: { "application/json": { schema: z.union([WritesPerMinuteError, ApiError]) } },
+    },
     503: refused(
       "The request could not be checked, or the tenant is not set up to take memories yet. Try again later. With `replace`, `unavailable` and a `Retry-After` can also mean the new version is kept and not yet written, or waits behind one that is not: the older versions stay until the same write, sent again after `Retry-After`, finds it written.",
     ),
@@ -1360,7 +1402,7 @@ export type OpenForgetsError = z.infer<typeof OpenForgetsError>;
  */
 export const ForgetsPerHourError = ApiError.extend({
   limit: z.string().openapi({
-    description: `Which limit was met. \`forgets-per-hour\`: the space made ${FORGETS_PER_HOUR} forgets this clock hour (UTC). A string, not a closed list, so a client made today still reads a limit added later. The per-minute limits send no \`limit\`.`,
+    description: `Which limit was met. \`forgets-per-hour\`: the space made ${FORGETS_PER_HOUR} forgets this clock hour (UTC). A string, not a closed list, so a client made today still reads a limit added later. The request limits send no \`limit\`.`,
   }),
 }).openapi("ForgetsPerHourError");
 export type ForgetsPerHourError = z.infer<typeof ForgetsPerHourError>;

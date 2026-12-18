@@ -76,7 +76,7 @@ class ErrorCode(
     - `space-full` (409): the space holds as much as it may, so the memory was not kept. Forgetting memories frees room only when their 30-day undo window closes.
     - `too-large` (413): the request body is too large.
     - `unsupported-media-type` (415): the body was not sent as `application/json`.
-    - `rate-limited` (429): too many requests, or a space's 200 forgets this hour. Wait the seconds `Retry-After` gives.
+    - `rate-limited` (429): too many requests, a space's 200 forgets this hour, or, on Free, the business's 30 writes in a minute. `limit` names the last two. Wait the seconds `Retry-After` gives, and send the same request again.
     - `open-forgets` (429): the space holds 5,000 forgets open. `frees_at` says when the earliest one's undo window ends, at most 30 days away. Undoing a forget frees a place at once.
     - `inbox-full` (429): the space holds 1,000 memories, or 8 MiB, accepted and not yet written. Nothing was kept. Wait the seconds `Retry-After` gives.
     - `allowance-reached` (429): the business has written what its plan allows this month. Nothing was kept. A write on the business's own provider key is refused at once. Any other write waits, kept, until the plan or its spending cap is raised or the month ends, and is refused only once the space holds 1,000 memories, or 8 MiB of them. Wait the seconds `Retry-After` gives.
@@ -212,6 +212,13 @@ class HeldWrite(BaseModel):
     until: Annotated[AwareDatetime | None, Field(examples=['2027-01-31T09:30:00Z'])]
     """
     When the reason ends by itself, such as when the plan's month starts again, or null when that isn't known. It can end sooner. The memory is saved after it, once those kept before it are.
+    """
+
+
+class WritesPerMinuteError(Error):
+    limit: str
+    """
+    Which limit was met. `writes-per-minute`: the business, on Free, kept 30 memories in the last minute, all its keys together. `Retry-After` gives the seconds until a place frees, at most 60. A string, not a closed list, so a client made today still reads a limit added later. The request limits send no `limit`.
     """
 
 
@@ -400,7 +407,7 @@ class OpenForgetsError(Error):
 class ForgetsPerHourError(Error):
     limit: str
     """
-    Which limit was met. `forgets-per-hour`: the space made 200 forgets this clock hour (UTC). A string, not a closed list, so a client made today still reads a limit added later. The per-minute limits send no `limit`.
+    Which limit was met. `forgets-per-hour`: the space made 200 forgets this clock hour (UTC). A string, not a closed list, so a client made today still reads a limit added later. The request limits send no `limit`.
     """
 
 

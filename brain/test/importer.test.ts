@@ -277,6 +277,32 @@ describe("importBrain", () => {
     expect(client.live().map((kept) => kept.content)).toEqual(["File: a.md\n\nAlpha, changed."]);
   });
 
+  it("slows down under a Free business's write rate and finishes, losing no file", async () => {
+    // 100 files against 30 new memories a minute: the importer waits each Retry-After and sends
+    // the same write again, so the run takes minutes and every file goes in once.
+    client.perMinute = 30;
+    for (let n = 0; n < 100; n++) put(`notes/${n}.md`, `Note ${n}.`);
+    const slept: number[] = [];
+
+    const report = await run({
+      sleep: async (ms) => {
+        slept.push(ms);
+        client.now += ms;
+      },
+    });
+
+    expect(report).toMatchObject({ files: 100, written: 100, waiting: 0, refused: [] });
+    expect(client.live()).toHaveLength(100);
+    expect(client.keptAt).toHaveLength(100);
+    expect(slept.length).toBeGreaterThan(0);
+    for (const ms of slept) expect(ms).toBeLessThanOrEqual(60_000);
+    // Never more than 30 in any minute.
+    for (const at of client.keptAt) {
+      const minute = client.keptAt.filter((other) => other >= at && other < at + 60_000);
+      expect(minute.length).toBeLessThanOrEqual(30);
+    }
+  });
+
   it("never replaces under a source ID a queued forget would take", async () => {
     client.replaces = true;
     const long = (word: string) =>

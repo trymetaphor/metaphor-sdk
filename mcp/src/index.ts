@@ -71,7 +71,7 @@ export interface ToolDefinition<Shape extends z.ZodRawShape> {
  * A remember call's idempotency key: a UUID in lowercase, as most tools write one. It is the
  * memory's source ID, and the contract asks that a source ID carry no content, since the hash
  * of it stays in the space's log after the memory is erased. A UUID can't hold the person's
- * words where free text could. api holds a key to the same rule (apps/api, REMEMBER_KEY).
+ * words where free text could. api holds a key to the same rule (open/contract, RememberKey).
  */
 export const REMEMBER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

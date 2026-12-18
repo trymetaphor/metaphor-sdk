@@ -86,8 +86,10 @@ components:
         - `unsupported-media-type` (415): the body was not sent as
         `application/json`.
 
-        - `rate-limited` (429): too many requests, or a space's 200 forgets this
-        hour. Wait the seconds `Retry-After` gives.
+        - `rate-limited` (429): too many requests, a space's 200 forgets this
+        hour, or, on Free, the business's 30 writes in a minute. `limit` names
+        the last two. Wait the seconds `Retry-After` gives, and send the same
+        request again.
 
         - `open-forgets` (429): the space holds 5,000 forgets open. `frees_at`
         says when the earliest one's undo window ends, at most 30 days away.
@@ -337,6 +339,20 @@ components:
         be recalled yet. Don't send it again. Left out when no wait is known,
         which doesn't say the memory is saved: a write accepted as the business
         reaches its limit can still wait."
+    WritesPerMinuteError:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          properties:
+            limit:
+              type: string
+              description: "Which limit was met. `writes-per-minute`: the business, on Free,
+                kept 30 memories in the last minute, all its keys together.
+                `Retry-After` gives the seconds until a place frees, at most 60.
+                A string, not a closed list, so a client made today still reads
+                a limit added later. The request limits send no `limit`."
+          required:
+            - limit
     SpaceId:
       type: string
       pattern: ^[a-z0-9][a-z0-9-]{0,62}$
@@ -719,8 +735,8 @@ components:
               type: string
               description: "Which limit was met. `forgets-per-hour`: the space made 200
                 forgets this clock hour (UTC). A string, not a closed list, so a
-                client made today still reads a limit added later. The
-                per-minute limits send no `limit`."
+                client made today still reads a limit added later. The request
+                limits send no `limit`."
           required:
             - limit
     ForgetRequest:
@@ -1253,22 +1269,27 @@ paths:
         "429":
           description: "`rate-limited`: the API key sent more than 600 requests in a
             minute, the user's keys together more than 2000, or the tenant's
-            keys together more than 6000. `inbox-full`: the space holds 1,000
-            memories, or 8 MiB, accepted and not yet written.
-            `allowance-reached`: the business has written what its plan allows
-            this month, and the write was on its own provider key, or the space
-            holds 1,000 memories, or 8 MiB waiting for the plan to be raised or
-            the month to end. Nothing was kept. Each time, wait the seconds
-            `Retry-After` gives. `open-forgets`: a `replace` would forget older
-            versions while the space holds 5,000 forgets open. `frees_at` says
-            when a place frees, and no `Retry-After` is sent. Usually nothing
-            was kept. If the space filled while the new version was being
-            written, it is kept beside the older ones. Either way, the same
-            write sent once a place frees finishes the replace."
+            keys together more than 6000; or, with `limit` `writes-per-minute`,
+            the business is on Free and kept 30 memories in the last minute, all
+            its keys together. That is a rate, not the month's allowance: the
+            same write sent after `Retry-After`, at most 60 seconds, goes in.
+            `inbox-full`: the space holds 1,000 memories, or 8 MiB, accepted and
+            not yet written. `allowance-reached`: the business has written what
+            its plan allows this month, and the write was on its own provider
+            key, or the space holds 1,000 memories, or 8 MiB waiting for the
+            plan to be raised or the month to end. Nothing was kept. Each time,
+            wait the seconds `Retry-After` gives. `open-forgets`: a `replace`
+            would forget older versions while the space holds 5,000 forgets
+            open. `frees_at` says when a place frees, and no `Retry-After` is
+            sent. Usually nothing was kept. If the space filled while the new
+            version was being written, it is kept beside the older ones. Either
+            way, the same write sent once a place frees finishes the replace."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                anyOf:
+                  - $ref: "#/components/schemas/WritesPerMinuteError"
+                  - $ref: "#/components/schemas/Error"
         "500":
           description: Something went wrong. Try again.
           content:
