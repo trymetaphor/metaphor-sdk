@@ -1,6 +1,6 @@
 import type { RouteConfig } from "@hono/zod-openapi";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACTING_USER_HEADER,
   Audience,
@@ -10,9 +10,11 @@ import {
   CreateApiKey,
   deleteSpaceRoute,
   draftRoutes,
+  EraseRemovedAccount,
   EraseUser,
   ForgetRequest,
   KEY_NAME_PATTERN,
+  LISTED_EMAIL_MAX,
   listMemoriesRoute,
   NEXT_LIMIT_MAX,
   nextRoute,
@@ -713,5 +715,69 @@ describe("ConnectorApp", () => {
 
   it.each([null, 1, ["granola"]])("refuses a non-string: %j", (app) => {
     expect(ConnectorApp.safeParse(app).success).toBe(false);
+  });
+});
+
+describe("EraseRemovedAccount", () => {
+  // Parsing reaches no network: any request to a host other than localhost fails.
+  beforeEach(() => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+        throw new Error(`A test may not reach ${url.host}`);
+      }
+      return new Response(null, { status: 404 });
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(["ada@example.org", "Ada.Lovelace+old@Example.ORG", "a@b"])("accepts %j", (email) => {
+    expect(EraseRemovedAccount.safeParse({ email })).toEqual({ success: true, data: { email } });
+  });
+
+  it("accepts an email of the most characters the sign-in list holds, and refuses a longer one", () => {
+    const email = `${"a".repeat(LISTED_EMAIL_MAX - "@example.org".length)}@example.org`;
+    expect(EraseRemovedAccount.safeParse({ email }).success).toBe(true);
+    expect(EraseRemovedAccount.safeParse({ email: `a${email}` }).success).toBe(false);
+  });
+
+  it.each([
+    "",
+    "ada",
+    "ada@",
+    "@example.org",
+    "ada@@example.org",
+    "ada@b@example.org",
+    "ada @example.org",
+    " ada@example.org",
+    "ada@example.org\n",
+    "ada,bob@example.org",
+    "adä@example.org",
+  ])("refuses %j, which is no email the list can hold", (email) => {
+    expect(EraseRemovedAccount.safeParse({ email }).success).toBe(false);
+  });
+
+  it.each([null, 1, true, ["ada@example.org"], { email: "ada@example.org" }])(
+    "refuses an email that is not a string: %j",
+    (email) => {
+      expect(EraseRemovedAccount.safeParse({ email }).success).toBe(false);
+    },
+  );
+
+  it("refuses a body with another field, or none", () => {
+    expect(EraseRemovedAccount.safeParse({}).success).toBe(false);
+    expect(
+      EraseRemovedAccount.safeParse({ email: "ada@example.org", confirm: "ada@example.org" })
+        .success,
+    ).toBe(false);
+    expect(EraseRemovedAccount.safeParse(["ada@example.org"]).success).toBe(false);
+    expect(EraseRemovedAccount.safeParse(null).success).toBe(false);
+  });
+
+  it("stays out of the published document", () => {
+    expect(JSON.stringify(openApiDocument())).not.toContain("EraseRemovedAccount");
+    expect(JSON.stringify(openApiDocument())).not.toContain("removed-account");
   });
 });

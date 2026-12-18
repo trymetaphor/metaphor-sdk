@@ -1572,6 +1572,25 @@ export const CONNECTOR_APPS = [
 export const ConnectorApp = z.enum(CONNECTOR_APPS);
 export type ConnectorApp = z.infer<typeof ConnectorApp>;
 
+/**
+ * The most characters of an email the sign-in list holds, and its form: printable ASCII with no
+ * space or comma, and one @ with something either side. The sign-in database holds every row
+ * of its list to the same (sign_in_allow_email_form, packages/auth/migrations/0009).
+ */
+export const LISTED_EMAIL_MAX = 254;
+export const LISTED_EMAIL_PATTERN = /^[!-+.-?A-~-]+@[!-+.-?A-~-]+$/;
+
+/**
+ * What an operator sends to erase the account of a person taken off the sign-in list before
+ * they made a business (DELETE /ops/removed-account): the person's email, in the form the list
+ * holds it. Any other field is refused. Not part of the API: only Metaphor's operators can call
+ * the path, so it stays out of openapi.yaml.
+ */
+export const EraseRemovedAccount = z.strictObject({
+  email: z.string().max(LISTED_EMAIL_MAX).regex(LISTED_EMAIL_PATTERN),
+});
+export type EraseRemovedAccount = z.infer<typeof EraseRemovedAccount>;
+
 /** Every public route. The API implements each one and openapi.yaml documents them. */
 export const routes = [
   healthRoute,
