@@ -2,12 +2,12 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook-stats.ts 63b1102f7ef32e74a939ddf6f11f7208a60f7ee0
-//   src/recall-hook.ts 32a0a2f5c71f5247b4d217f0c1e18b129ca090d7
+//   src/recall-hook.ts ca1a059300b28a08affc7738b6633b2a0c3107ce
 //   src/session-context.ts 40a953d9bd5df6deeb85f49be7c340a111169bee
 //   src/small-talk.ts fe9bba3571f6163ed8110029a70cbdcd796ad5b1
 
 import { n as BRIEF_NOTE } from "./brief.mjs";
-import { A as dropCache, D as blockOf, E as addedBefore, L as recallAllowed, M as marked, N as noteAdded, P as pick, R as recallOn, S as RECALL_CACHE_DIR, _ as readBrief, a as noteTurn, b as takeCarry, c as LATE_DIR, ct as hookRunOf, h as projectIdOf, i as newLateToken, l as clearRecallContent, lt as hookStatsHeader, m as noteForget, n as claimLate, p as hooksDir, r as dropLate, s as HOOKS_DIR, u as dropCarry, v as readCacheText, x as RECALLED_TAG, y as removeCached, z as recallWith } from "./recall-late.mjs";
+import { B as recallWith, C as RECALL_CACHE_DIR, D as addedBefore, F as pick, N as marked, O as blockOf, P as noteAdded, R as recallAllowed, S as RECALLED_TAG, a as noteTurn, b as removeCached, c as HOOKS_DIR, d as dropCarry, g as projectIdOf, h as noteForget, i as newLateToken, j as dropCache, l as LATE_DIR, lt as hookRunOf, m as hooksDir, n as claimLate, r as dropLate, s as PROMPT_DEADLINE_MS, u as clearRecallContent, ut as hookStatsHeader, v as readBrief, x as takeCarry, y as readCacheText, z as recallOn } from "./recall-late.mjs";
 import { L as signedIn, N as readControls, R as host, f as recallSignedIn, k as PLUGIN_VERSION } from "./sender.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
@@ -218,8 +218,6 @@ function isSmallTalk(question) {
 }
 
 // src/recall-hook.ts
-/** When a prompt's recall stops waiting, from the hook process's start. */
-const PROMPT_DEADLINE_MS = 240;
 /**
 * What a session starts with: which of capture and recall run in it, and the cached brief. Undefined
 * when recall may not run here. Reads local files only.
@@ -283,7 +281,7 @@ async function promptRecall(prompt, context) {
 		now,
 		clock: context.clock ?? (() => performance.now()),
 		startedAt: context.startedAt ?? 0,
-		deadlineMs: context.deadlineMs ?? 240,
+		deadlineMs: context.deadlineMs ?? 1e3,
 		carried,
 		skip: isSmallTalk,
 		onLate: () => {

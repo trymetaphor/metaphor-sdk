@@ -67,7 +67,7 @@ Recall adds what your memory holds to the session without being asked: a short b
 
 Installing the plugin recalls nothing. Turn it on with `/metaphor:capture recall allow`, which signs in with access to your memory and nothing else. `recall status`, `recall on` and `recall off` work as capture's do. `recall off` signs recall out and deletes what recall keeps on your machine.
 
-- **It never holds up a prompt.** The hook waits at most 240 ms for Metaphor and answers within 300 ms of starting, Node's start included. If Metaphor is slower, offline or still starting, the prompt goes on without it. A second hook, which Claude Code doesn't wait for, asks again, and what it finds is added to your next prompt.
+- **It never holds up a prompt.** The hook waits at most 1 s for Metaphor and answers within 1.06 s of starting, Node's start included. If Metaphor is slower, offline or still starting, the prompt goes on without it. A second hook, which Claude Code doesn't wait for, asks again, and what it finds is added to your next prompt.
 - **It adds little.** At most about 400 tokens a prompt, each line once a session. Greetings and other small talk are not sent.
 - **It skips what capture skips:** subagents, sessions with no one at the keyboard, and folders that hold a `.metaphor/no-capture` file.
 
@@ -89,7 +89,7 @@ Installing the plugin recalls nothing. Turn it on with `/metaphor:capture recall
 | MCP OAuth                  | Claude Code signs you in on first use. The plugin holds no key.                                                               |
 | MCP server instructions    | The rules for when to remember and recall come from the server, once per session (about 345 tokens), not from a plugin file.  |
 | `SessionStart` hook        | With recall on, adds the cached brief as hidden context, from local files only. Timeout 2 s.                                  |
-| `UserPromptSubmit` hook    | Keeps the prompt for capture, and with recall on adds matching lines as hidden context within 300 ms. Timeout 5 s.            |
+| `UserPromptSubmit` hook    | Keeps the prompt for capture, and with recall on adds matching lines as hidden context within 1.06 s. Timeout 5 s.            |
 | `UserPromptExpansion` hook | Runs only for `/metaphor:capture`, and keeps the words typed after it for the command, so no shell reads them. Timeout 5 s.   |
 | Hooks with `async: true`   | Beside `SessionStart` and `UserPromptSubmit`, fetch the brief and finish a late recall without holding the session.           |
 | Skill for the model        | `metaphor-memory` tells Claude what recalled lines are and how to use the tools. You can't call it (`user-invocable: false`). |
@@ -106,7 +106,7 @@ What each prompt costs, measured on an Apple M4 Pro with Node 26, 30 runs each, 
 | Capture off             | 28.2 ms | 29.1 ms | 0            |
 | Capture on              | 31.5 ms | 32.7 ms | 0            |
 
-With recall on and Metaphor slower than the deadline, every prompt waits the full 240 ms. On the same machine against a local fake server answering in 650 ms, 384 prompts took 244 ms median and 245 ms p95, and none passed 300 ms. Under 14 busy CPU loops, 144 prompts took 246 ms median, 249 ms p95 and 292 ms at most. `node tooling/plugins/hook-bench.ts --fake` runs the bench; it needs no account.
+With recall on and Metaphor slower than the deadline, every prompt waits the full 1 s. The wait is that long because Metaphor's recall takes about 0.5 to 1 s today; it comes down once recall is faster. On the same machine against a local fake server answering in 1.5 s, 36 prompts took 1,006 ms median, 1,015 ms p95 and 1,016 ms at most, none over 1,060 ms, and each late answer was added to the next prompt. Answering after 40 to 650 ms, as the bench does by default, 36 prompts took 136 ms median and 718 ms p95, and every answer reached its own prompt. `node tooling/plugins/hook-bench.ts --fake` runs the bench; it needs no account.
 
 **Async hooks on older Claude Code.** Claude Code has run hooks marked `async: true` in the background since at least 2.1.23. A version that doesn't know `async` would wait on the background hook instead, so those entries carry `"timeout": 1`: the most an old version can wait is 1 s, and the hook needs no more on a new one, where the timeout isn't enforced. The plugin doesn't declare a minimum Claude Code version, because versions 2.0.15 to 2.1.75 refuse a manifest with that key.
 

@@ -19,6 +19,7 @@ import type { Fetch, GrantStore, SessionId } from "./core.ts";
 import { recordHookRun, takeHookStats, wholeOf } from "./hook-stats.ts";
 import { host } from "./host.ts";
 import type { PromptId, SessionSource } from "./payload.ts";
+import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import {
   addedBefore,
   blockOf,
@@ -51,18 +52,7 @@ import { PLUGIN_VERSION } from "./version.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The most time the prompt hook may take, from its process's start to its answer. */
-export const PROMPT_BUDGET_MS = 300;
-
-/**
- * What the hook keeps of its budget once recall stops waiting: for writing the cache and its word
- * to the background hook (recall-late.ts), and for its answer. Nothing it does then waits on the
- * network or another process.
- */
-export const RESERVE_MS = 60;
-
-/** When a prompt's recall stops waiting, from the hook process's start. */
-export const PROMPT_DEADLINE_MS = PROMPT_BUDGET_MS - RESERVE_MS;
+export { PROMPT_BUDGET_MS, PROMPT_DEADLINE_MS, RESERVE_MS } from "./prompt-wait.ts";
 
 export interface HookContext {
   readonly dataDir: string;

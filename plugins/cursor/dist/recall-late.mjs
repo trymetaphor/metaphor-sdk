@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
-//   ../claude-code/src/recall-late.ts 8cbed2472c840247074951562412b9f05841530c
+//   ../claude-code/src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
 
 import { n as RECALL_CACHE_DIR } from "./recall.mjs";
 import "./host.mjs";

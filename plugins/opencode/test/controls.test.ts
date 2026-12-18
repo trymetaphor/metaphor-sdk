@@ -78,6 +78,14 @@ describe("the controls", () => {
     expect(said).not.toContain("has no recall");
   });
 
+  it("say, before recall is allowed, how long a prompt waits for it", async () => {
+    const said = await controls("recall", "on");
+    expect(said).toContain(
+      "If Metaphor takes longer than 1.5 seconds, nothing is added and the prompt goes on.",
+    );
+    expect(recallOn(dataDir)).toBe(false);
+  });
+
   it("turn recall off whatever follows", async () => {
     setRecall(dataDir, true);
     expect(await controls("recall", "off", "now")).toContain("Recall is off");

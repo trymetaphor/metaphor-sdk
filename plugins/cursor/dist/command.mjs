@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts 8f3b8ccd25c04e3f8ac3510cd796eb41e47545bc
+//   ../claude-code/src/recall-command.ts e06363a74ee79d9a9db3a7ad0d8674e666a75165
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
 //   src/controls.ts f5bf8cdd6d7e6c2356a4e4b8852a26e3a355fa46
@@ -45,6 +45,11 @@ const RECALL_ALLOW_TIMEOUT_MS = 1e5;
 /** How long `recall off` waits for a refresher that holds recall's lock. */
 const OFF_WAIT_MS = 2e4;
 const command = () => `${host().command} recall`;
+/** `ms` in seconds as the consent text says it: "1 second", "1.5 seconds". */
+function secondsOf(ms) {
+	const seconds = ms / 1e3;
+	return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+}
 /** The usage lines recall adds to capture's. */
 function recallUsage() {
 	return [
@@ -89,7 +94,7 @@ function notice(context) {
 		const held = heldText(context.dataDir, void 0, (context.now ?? Date.now)());
 		return held === void 0 ? already : `${already}\n${held}`;
 	}
-	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1e3} seconds, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${context.carriedAfterMs / 1e3} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
+	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${secondsOf(context.carriedAfterMs)}, the prompt goes on without it, and what it finds is added to your next prompt.`;
 	return [
 		`Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",

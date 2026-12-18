@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts 61c07d0d99cd4988b10dce53276d0a723ab7c41b
-//   src/controls.ts e786f572499ac8da3279a9bb9afb04f1ad1fff76
-//   src/recall-command.ts 8f3b8ccd25c04e3f8ac3510cd796eb41e47545bc
+//   src/controls.ts a2ed03a2362a354784569bf28eb8834fb46eff47
+//   src/recall-command.ts e06363a74ee79d9a9db3a7ad0d8674e666a75165
 
-import { $ as offTargets, B as setRecall, C as RECALL_DEADLINE_MS, J as failedText, K as argsOf, Q as notKnownText, R as recallOn, S as RECALL_CACHE_DIR, X as holdsOff, Y as heldText, Z as noDataText, at as turnCaptureOff, et as runCommand, it as tooLongText, l as clearRecallContent, nt as standing, ot as unreadText, q as exitCodeOf, r as dropLate, rt as tooLong, st as unreadableText, tt as runOff, w as RECALL_LOCK } from "./recall-late.mjs";
+import { $ as notKnownText, C as RECALL_CACHE_DIR, J as exitCodeOf, Q as noDataText, T as RECALL_LOCK, V as setRecall, X as heldText, Y as failedText, Z as holdsOff, at as tooLongText, ct as unreadableText, et as offTargets, it as tooLong, nt as runOff, ot as turnCaptureOff, q as argsOf, r as dropLate, rt as standing, s as PROMPT_DEADLINE_MS, st as unreadText, tt as runCommand, u as clearRecallContent, w as RECALL_DEADLINE_MS, z as recallOn } from "./recall-late.mjs";
 import { D as CaptureError, N as readControls, R as host, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
 import { n as forgotten } from "./recall-hook.mjs";
 import { a as takeTyped } from "./typed.mjs";
@@ -22,6 +22,11 @@ const RECALL_ALLOW_TIMEOUT_MS = 1e5;
 /** How long `recall off` waits for a refresher that holds recall's lock. */
 const OFF_WAIT_MS = 2e4;
 const command = () => `${host().command} recall`;
+/** `ms` in seconds as the consent text says it: "1 second", "1.5 seconds". */
+function secondsOf(ms) {
+	const seconds = ms / 1e3;
+	return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+}
 /** The usage lines recall adds to capture's. */
 function recallUsage() {
 	return [
@@ -66,7 +71,7 @@ function notice(context) {
 		const held = heldText(context.dataDir, void 0, (context.now ?? Date.now)());
 		return held === void 0 ? already : `${already}\n${held}`;
 	}
-	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1e3} seconds, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${context.carriedAfterMs / 1e3} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
+	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${secondsOf(context.carriedAfterMs)}, the prompt goes on without it, and what it finds is added to your next prompt.`;
 	return [
 		`Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",
@@ -193,7 +198,7 @@ async function runControls(words, context) {
 	const recall = (recallWords) => runRecallCommand(recallWords, {
 		dataDir,
 		store: context.recallStore,
-		carriedAfterMs: 300,
+		carriedAfterMs: PROMPT_DEADLINE_MS,
 		...context.now === void 0 ? {} : { now: context.now },
 		...context.fetch === void 0 ? {} : { fetch: context.fetch }
 	});

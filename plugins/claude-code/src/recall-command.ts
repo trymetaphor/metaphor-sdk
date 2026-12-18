@@ -58,6 +58,12 @@ export interface RecallCommandContext {
 
 const command = (): string => `${host().command} recall`;
 
+/** `ms` in seconds as the consent text says it: "1 second", "1.5 seconds". */
+export function secondsOf(ms: number): string {
+  const seconds = ms / 1000;
+  return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+}
+
 /** The usage lines recall adds to capture's. */
 export function recallUsage(): string {
   return [
@@ -117,8 +123,8 @@ function notice(context: RecallCommandContext): string {
   }
   const late =
     context.carriedAfterMs === undefined
-      ? `If Metaphor takes longer than ${RECALL_DEADLINE_MS / 1000} seconds, nothing is added and the prompt goes on.`
-      : `If Metaphor takes longer than ${context.carriedAfterMs / 1000} seconds, the prompt goes on without it, and what it finds is added to your next prompt.`;
+      ? `If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.`
+      : `If Metaphor takes longer than ${secondsOf(context.carriedAfterMs)}, the prompt goes on without it, and what it finds is added to your next prompt.`;
   return [
     `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
     "",

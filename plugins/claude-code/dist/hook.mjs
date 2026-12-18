@@ -6,7 +6,7 @@
 
 import { F as remotesNeeded, I as remotesRootOf, N as readControls, P as readRemotes, R as host, S as handle, x as dataDirOf, z as useHost } from "./sender.mjs";
 import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
-import { M as marked } from "./recall-late.mjs";
+import { N as marked, s as PROMPT_DEADLINE_MS } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
@@ -131,7 +131,7 @@ async function runHook(stdin, env, options = {}) {
 			return;
 		}
 		const clock = options.clock ?? (() => performance.now());
-		const left = (options.deadlineMs ?? 240) - (clock() - (options.startedAt ?? 0));
+		const left = (options.deadlineMs ?? 1e3) - (clock() - (options.startedAt ?? 0));
 		const restore = await readRemotesAhead(dataDir, hook.cwd, left);
 		try {
 			capture(hook, env, home, now);

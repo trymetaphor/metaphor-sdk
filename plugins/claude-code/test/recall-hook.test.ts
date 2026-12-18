@@ -36,7 +36,7 @@ import {
   useGrantId,
 } from "../src/recall-cache.ts";
 import { PROMPT_BUDGET_MS, PROMPT_DEADLINE_MS, RESERVE_MS } from "../src/recall-hook.ts";
-import { claimLate, noteTurn, TURN_SUFFIX } from "../src/recall-late.ts";
+import { claimLate, noteTurn, TURN_SUFFIX, VERDICT_WAIT_MS } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
 import { ATTENDED, gitRepo } from "./fixtures.ts";
 import {
@@ -259,10 +259,78 @@ describe("UserPromptSubmit", () => {
   });
 });
 
+/** The UserPromptSubmit hook Claude Code waits for, as hooks.json declares it. */
+function promptHookTimeoutMs(): number {
+  const json: unknown = JSON.parse(
+    readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8"),
+  );
+  const groups: unknown = Reflect.get(Reflect.get(Object(json), "hooks"), "UserPromptSubmit");
+  if (!Array.isArray(groups)) throw new Error("hooks.json has no UserPromptSubmit hooks");
+  const waited = groups
+    .flatMap((group: unknown) => {
+      const list: unknown = Reflect.get(Object(group), "hooks");
+      return Array.isArray(list) ? list : [];
+    })
+    .filter((hook: unknown) => Reflect.get(Object(hook), "async") !== true);
+  expect(waited).toHaveLength(1);
+  const seconds: unknown = Reflect.get(Object(waited[0]), "timeout");
+  if (typeof seconds !== "number") throw new Error("the prompt hook has no timeout");
+  return seconds * 1000;
+}
+
+/**
+ * A fetch that answers `ms` after the hook's start, by the hook's own clock, unless the request
+ * is aborted first.
+ */
+function answersAt(ms: number, startedAt: number): typeof fetch {
+  const inner = fakeFetch(sent, (url, body) => answer(url, body));
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    await new Promise<void>((resolve, reject) => {
+      const signal = init?.signal;
+      const timer = setTimeout(resolve, Math.max(0, startedAt + ms - performance.now()));
+      const stop = () => {
+        clearTimeout(timer);
+        reject(signal?.reason ?? new Error("aborted"));
+      };
+      if (signal?.aborted) stop();
+      else signal?.addEventListener("abort", stop, { once: true });
+    });
+    return await inner(input, init);
+  }) as typeof fetch;
+}
+
 describe("the deadline", () => {
-  it("keeps a reserve inside the budget for the writes after the deadline", () => {
+  it("waits about a second for recall, with a reserve inside the budget for the writes after it", () => {
+    // stage-6-launch D553: about 1 s, until server recall is fast enough to lower it (D554).
+    expect(PROMPT_DEADLINE_MS).toBe(1000);
     expect(PROMPT_DEADLINE_MS + RESERVE_MS).toBe(PROMPT_BUDGET_MS);
-    expect(PROMPT_BUDGET_MS).toBeLessThanOrEqual(300);
+  });
+
+  it("answers well inside the timeout Claude Code kills the prompt hook at", () => {
+    // Room for Node's start and a loaded machine, as the late test below allows, at least twice.
+    expect(PROMPT_BUDGET_MS + 2 * 700).toBeLessThan(promptHookTimeoutMs());
+  });
+
+  it("keeps the background hook waiting past the prompt hook's answer", () => {
+    expect(VERDICT_WAIT_MS).toBeGreaterThanOrEqual(PROMPT_BUDGET_MS + 700);
+  });
+
+  it("adds a recall that answers at 700 ms to the prompt it was asked for", async () => {
+    const started = performance.now();
+    const out = await prompt(QUESTION, {}, { startedAt: started, fetch: answersAt(700, started) });
+    expect(added(out, "UserPromptSubmit")).toContain(TWO);
+    expect(named()).toBe(false);
+    expect(verdict()).toBe(`${TURN} - -`);
+  });
+
+  it("hands a recall that answers at 1,200 ms to the next prompt, within the timeout", async () => {
+    const started = performance.now();
+    const out = await prompt(QUESTION, {}, { startedAt: started, fetch: answersAt(1200, started) });
+    const took = performance.now() - started;
+    expect(out).toBeUndefined();
+    expect(named()).toBe(true);
+    expect(took).toBeLessThan(PROMPT_BUDGET_MS + 700);
+    expect(took).toBeLessThan(promptHookTimeoutMs());
   });
 
   it("adds nothing when recall is late, names a late recall, and returns in time", async () => {
@@ -397,7 +465,11 @@ describe("clearing what recall cached", () => {
   it("says, before recall is allowed, that a late recall comes with the next prompt", async () => {
     setRecall(dataDir, false);
     const text = await runControls(["recall", "on"], controls());
-    expect(text).toContain(`longer than ${PROMPT_BUDGET_MS / 1000} seconds`);
+    // D111's approved words, with the wait D553 set: the sentence quotes the wait, not the budget.
+    expect(PROMPT_DEADLINE_MS).toBe(1000);
+    expect(text).toContain(
+      "If Metaphor takes longer than 1 second, the prompt goes on without it, and what it finds is added to your next prompt.",
+    );
     expect(text).toContain("added to your next prompt");
   });
 
@@ -467,9 +539,12 @@ describe("reading a repo's remotes", () => {
     async () => {
       withGit(() => "#!/bin/sh\nexec sleep 30\n");
       const before = host();
+      // A short deadline of its own keeps the bound under git's own kill at 1,500 ms
+      // (GIT_TIMEOUT_MS), so a hook that waited for that kill instead of its deadline fails here.
+      const deadlineMs = 200;
       const started = performance.now();
-      expect(await prompt()).toBeUndefined();
-      expect(performance.now() - started).toBeLessThan(PROMPT_BUDGET_MS + 700);
+      expect(await prompt(QUESTION, {}, { startedAt: started, deadlineMs })).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(deadlineMs + RESERVE_MS + 700);
       // Remotes not read in time deny the turn: nothing was asked.
       expect(sent).toHaveLength(0);
       expect(host()).toBe(before);

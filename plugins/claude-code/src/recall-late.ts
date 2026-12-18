@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { SessionId } from "./core.ts";
 import type { PromptId } from "./payload.ts";
+import { PROMPT_BUDGET_MS, VERDICT_ROOM_MS } from "./prompt-wait.ts";
 import { type AskContext, ask, RECALL_CACHE_DIR, recallOn, stillSignedIn } from "./recall.ts";
 import {
   clearRecallContent,
@@ -39,10 +40,10 @@ export const LATE_MAX_MS = 3 * 60 * 1000;
 /** How often a late recall checks it is still the session's newest. */
 export const LATE_CHECK_MS = 200;
 /**
- * How long the background hook waits for the prompt hook's word on its turn. The prompt hook
- * answers within 300 ms of its start; the rest is room for a loaded machine.
+ * How long the background hook waits for the prompt hook's word on its turn: the prompt hook's
+ * budget, and room for a loaded machine.
  */
-export const VERDICT_WAIT_MS = 1000;
+export const VERDICT_WAIT_MS = PROMPT_BUDGET_MS + VERDICT_ROOM_MS;
 /** How often the background hook looks for that word. */
 export const VERDICT_POLL_MS = 20;
 

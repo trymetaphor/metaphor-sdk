@@ -10,7 +10,7 @@ import { GrantStore, type SessionId } from "../src/core.ts";
 import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, RECALL_CONFIG_FILE, setRecall } from "../src/recall.ts";
 import { CARRY_DIR, LATE_DIR, noteForget, takeCarry } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
+import { forgotten, PROMPT_BUDGET_MS } from "../src/recall-hook.ts";
 import {
   awaitVerdict,
   claimLate,
@@ -285,6 +285,20 @@ describe("the prompt hook's word on a turn", () => {
   it("waits for a verdict written after it started", async () => {
     setTimeout(() => noteTurn(dataDir, S, TURN, { token: TOKEN, refresh: false }), 40);
     expect(await awaitVerdict(dataDir, S, TURN, quick)).toEqual({ token: TOKEN, refresh: false });
+  });
+
+  it("by default, waits for a word the prompt hook gives as its budget runs out", async () => {
+    // No override: this is the wait the background hook runs with.
+    const dir = dataDir;
+    const word = setTimeout(
+      () => noteTurn(dir, S, TURN, { token: TOKEN, refresh: false }),
+      PROMPT_BUDGET_MS + 40,
+    );
+    try {
+      expect(await awaitVerdict(dir, S, TURN)).toEqual({ token: TOKEN, refresh: false });
+    } finally {
+      clearTimeout(word);
+    }
   });
 
   it("gives up by its cap when the prompt hook died without a word", async () => {

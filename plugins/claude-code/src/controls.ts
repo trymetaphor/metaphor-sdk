@@ -15,9 +15,10 @@ import {
   unreadText,
 } from "./command.ts";
 import { type Fetch, GrantStore, type SessionId, type Slot } from "./core.ts";
+import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import { recallOn } from "./recall.ts";
 import { recallStanding, runRecallCommand } from "./recall-command.ts";
-import { forgotten, PROMPT_BUDGET_MS } from "./recall-hook.ts";
+import { forgotten } from "./recall-hook.ts";
 import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
@@ -46,7 +47,7 @@ export async function runControls(
     runRecallCommand(recallWords, {
       dataDir,
       store: context.recallStore,
-      carriedAfterMs: PROMPT_BUDGET_MS,
+      carriedAfterMs: PROMPT_DEADLINE_MS,
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     });
