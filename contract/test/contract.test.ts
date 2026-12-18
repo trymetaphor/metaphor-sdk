@@ -781,3 +781,29 @@ describe("EraseRemovedAccount", () => {
     expect(JSON.stringify(openApiDocument())).not.toContain("removed-account");
   });
 });
+
+describe("the monthly limit, as the document tells it", () => {
+  const text = JSON.stringify(openApiDocument(routes));
+
+  // Nothing is for sale yet, so no answer offers a plan or cap change
+  // (stage-6-launch held-wording-paid-plans brings it back once paid plans are sold).
+  it("offers no plan or cap change, and says writes wait until the plan's month starts again", () => {
+    expect(text).not.toMatch(/raised|raise the plan|spending cap/i);
+    expect(text).toContain("until the plan's month starts again");
+  });
+
+  // The message names the month's start only where the end is known (src/space.ts
+  // #allowanceRefusal in apps/api), so the document promises no more.
+  it("says the own-key refusal names the month's start only where it is known", () => {
+    expect(text).toContain(
+      "the message says when the plan's month starts again, where that is known",
+    );
+    expect(text).not.toMatch(/message says when the plan's month starts again(?!, where)/);
+  });
+
+  it("says a replace past the limit keeps nothing and is told when the month starts", () => {
+    expect(text).toContain(
+      "A `replace` whose new version would wait for the plan's month keeps nothing: it answers 429 `allowance-reached`",
+    );
+  });
+});

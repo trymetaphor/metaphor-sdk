@@ -169,6 +169,28 @@ describe("metaphor-brain", () => {
     expect(out.join("\n")).toMatch(/2 files to write/);
   });
 
+  it("says which files wait past the run, and until when", async () => {
+    const held = deps();
+    const create = held.createClient;
+    held.createClient = (options) => {
+      const made = create(options);
+      client.failWhen = () =>
+        new MetaphorApiError(429, "allowance-reached", "Refused: allowance-reached.", {
+          retryAfter: null,
+          freesAt: null,
+          limit: null,
+          forget: null,
+        });
+      return made;
+    };
+    const code = await main(["import", root], held);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "1 file waits longer than an import waits. The next import sends it again:",
+    );
+    expect(out).toContain("  a.md: no time given");
+  });
+
   it("says what stopped it, without the API key, and fails", async () => {
     client.failNext = null;
     const code = await main(["import", join(root, "missing")], deps());

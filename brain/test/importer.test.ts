@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MetaphorApiError } from "@metaphorlabs/sdk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importBrain } from "../src/importer.ts";
 import { baseIdOf } from "../src/memories.ts";
 import { readState } from "../src/state.ts";
@@ -541,5 +541,123 @@ describe("importBrain", () => {
     put("a.md", "Alpha.");
     await importBrain({ root, client: sofar, target: TARGET, source: "sofar" });
     expect(sofar.live()).toHaveLength(1);
+  });
+});
+
+describe("an answer that asks for a long wait", () => {
+  const NOW = Date.UTC(2027, 0, 10, 12);
+  const DAYS_20 = 20 * 24 * 3600;
+
+  const refused = (status: number, code: string, retryAfter: number | null) =>
+    new MetaphorApiError(status, code, `Refused: ${code}.`, {
+      retryAfter,
+      freesAt: null,
+      limit: null,
+      forget: null,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    // No request leaves localhost: the fake client sends none, and a fetch elsewhere fails.
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
+      if (host !== "localhost" && host !== "127.0.0.1") throw new Error(`Blocked ${host}`);
+      throw new Error("No server in this test");
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops a held replace's file without sleeping, and sends it on the next run", async () => {
+    client.replaces = true;
+    put("a.md", "Alpha.");
+    put("b.md", "Beta.");
+    await run();
+    put("a.md", "Alpha, changed.");
+    put("b.md", "Beta, changed.");
+    const a = baseIdOf("a.md", 1);
+    client.failWhen = (id) => (id === a ? refused(429, "allowance-reached", DAYS_20) : null);
+    const callsBefore = client.calls.length;
+    const slept: number[] = [];
+
+    const report = await run({ sleep: async (ms) => void slept.push(ms) });
+
+    expect(slept).toEqual([]);
+    expect(report).toMatchObject({
+      written: 1,
+      replaced: 1,
+      held: [{ path: "a.md", until: new Date(NOW + DAYS_20 * 1000).toISOString() }],
+    });
+    const sent = client.calls.slice(callsBefore);
+    expect(sent.filter((call) => call === `remember ${a}`)).toHaveLength(1);
+    expect(client.live().map((kept) => kept.content)).toEqual([
+      "File: a.md\n\nAlpha.",
+      "File: b.md\n\nBeta, changed.",
+    ]);
+
+    client.failWhen = null;
+    const next = await run();
+    expect(next).toMatchObject({ written: 1, held: [] });
+    expect(client.live().map((kept) => kept.content)).toEqual([
+      "File: a.md\n\nAlpha, changed.",
+      "File: b.md\n\nBeta, changed.",
+    ]);
+  });
+
+  it("stops on allowance-reached even where the wait is short", async () => {
+    put("a.md", "Alpha.");
+    client.failWhen = () => refused(429, "allowance-reached", 30);
+    const slept: number[] = [];
+
+    const report = await run({ sleep: async (ms) => void slept.push(ms) });
+
+    expect(slept).toEqual([]);
+    expect(report).toMatchObject({
+      written: 0,
+      held: [{ path: "a.md", until: new Date(NOW + 30_000).toISOString() }],
+    });
+  });
+
+  it("stops on any wait over 60 seconds, and sleeps one of 60", async () => {
+    put("a.md", "Alpha.");
+    put("b.md", "Beta.");
+    const b = baseIdOf("b.md", 1);
+    const answers = [refused(503, "unavailable", 60), null];
+    client.failWhen = (id) =>
+      id === b ? refused(503, "unavailable", 61) : (answers.shift() ?? null);
+    const slept: number[] = [];
+
+    const report = await run({ sleep: async (ms) => void slept.push(ms) });
+
+    expect(slept).toEqual([60_000]);
+    expect(report).toMatchObject({
+      written: 1,
+      held: [{ path: "b.md", until: new Date(NOW + 61_000).toISOString() }],
+    });
+  });
+
+  it("names no time where none is given or it is past what a date holds", async () => {
+    put("a.md", "Alpha.");
+    put("b.md", "Beta.");
+    const a = baseIdOf("a.md", 1);
+    client.failWhen = (id) =>
+      id === a
+        ? refused(429, "allowance-reached", null)
+        : refused(429, "rate-limited", Number.MAX_SAFE_INTEGER);
+    const slept: number[] = [];
+
+    const report = await run({ sleep: async (ms) => void slept.push(ms) });
+
+    expect(slept).toEqual([]);
+    expect(report).toMatchObject({
+      written: 0,
+      held: [
+        { path: "a.md", until: null },
+        { path: "b.md", until: null },
+      ],
+    });
   });
 });

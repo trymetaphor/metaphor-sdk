@@ -101,10 +101,13 @@ components:
 
         - `allowance-reached` (429): the business has written what its plan
         allows this month. Nothing was kept. A write on the business's own
-        provider key is refused at once. Any other write waits, kept, until the
-        plan or its spending cap is raised or the month ends, and is refused
-        only once the space holds 1,000 memories, or 8 MiB of them. Wait the
-        seconds `Retry-After` gives.
+        provider key is refused at once, and the message says when the plan's
+        month starts again, where that is known. A `replace` whose new version
+        would wait for the plan's month keeps nothing: it answers 429
+        `allowance-reached`, with `Retry-After` the seconds until the plan's
+        month starts again. Any other write waits, kept, until the plan's month
+        starts again, and is refused only once the space holds 1,000 memories,
+        or 8 MiB of them. Wait the seconds `Retry-After` gives.
 
         - `internal` (500): something went wrong. Try again.
 
@@ -1170,18 +1173,20 @@ paths:
         `not-saved`. A business that brings its own provider key and whose key
         fails has its writes wait, tried once an hour, for 7 days before they
         are dropped. A business that has written what its plan allows this month
-        has its writes wait until its plan's month starts again, and a write on
-        its own provider key is refused with 429 `allowance-reached`. A space
-        holds at most 1,000 memories, or 8 MiB, accepted and not yet written;
-        past that a write answers 429 `inbox-full` and keeps nothing. With
-        `replace`, new content for a used source gets a new memory ID: the
-        answer names it, and the older versions' IDs read as forgotten. Such a
-        write answers once the new version is written and the older ones are
-        forgotten. A member's key held to a project that has a shared space
-        writes in `team` for its own member, who is the author. The acting user
-        is its author. An audience naming a group that does not exist and one
-        naming a group the user is not in are refused the same. The body may be
-        up to 524,288 bytes."
+        has its writes wait until the plan's month starts again, and a write on
+        its own provider key is refused with 429 `allowance-reached`. A
+        `replace` whose new version would wait for the plan's month keeps
+        nothing: it answers 429 `allowance-reached`, with `Retry-After` the
+        seconds until the plan's month starts again. A space holds at most 1,000
+        memories, or 8 MiB, accepted and not yet written; past that a write
+        answers 429 `inbox-full` and keeps nothing. With `replace`, new content
+        for a used source gets a new memory ID: the answer names it, and the
+        older versions' IDs read as forgotten. Such a write answers once the new
+        version is written and the older ones are forgotten. A member's key held
+        to a project that has a shared space writes in `team` for its own
+        member, who is the author. The acting user is its author. An audience
+        naming a group that does not exist and one naming a group the user is
+        not in are refused the same. The body may be up to 524,288 bytes."
       security: *a1
       parameters:
         - schema:
@@ -1276,14 +1281,16 @@ paths:
             `inbox-full`: the space holds 1,000 memories, or 8 MiB, accepted and
             not yet written. `allowance-reached`: the business has written what
             its plan allows this month, and the write was on its own provider
-            key, or the space holds 1,000 memories, or 8 MiB waiting for the
-            plan to be raised or the month to end. Nothing was kept. Each time,
-            wait the seconds `Retry-After` gives. `open-forgets`: a `replace`
-            would forget older versions while the space holds 5,000 forgets
-            open. `frees_at` says when a place frees, and no `Retry-After` is
-            sent. Usually nothing was kept. If the space filled while the new
-            version was being written, it is kept beside the older ones. Either
-            way, the same write sent once a place frees finishes the replace."
+            key, or the space holds 1,000 memories, or 8 MiB waiting until the
+            plan's month starts again; or the write was a `replace` whose new
+            version would wait for that, and the older versions stand. Nothing
+            was kept. Each time, wait the seconds `Retry-After` gives.
+            `open-forgets`: a `replace` would forget older versions while the
+            space holds 5,000 forgets open. `frees_at` says when a place frees,
+            and no `Retry-After` is sent. Usually nothing was kept. If the space
+            filled while the new version was being written, it is kept beside
+            the older ones. Either way, the same write sent once a place frees
+            finishes the replace."
           content:
             application/json:
               schema:

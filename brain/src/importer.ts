@@ -29,6 +29,11 @@ export interface BrainClient {
 const FILE_MAX = 1024 * 1024;
 /** How many times one write waits on a full inbox before the run stops. */
 const FULL_TRIES = 20;
+/**
+ * The longest one `Retry-After` the run sleeps on, as the SDK's own limit. A longer wait, or
+ * `allowance-reached`, which lasts until the plan's month starts again, stops that file instead.
+ */
+const RETRY_AFTER_MAX_SECONDS = 60;
 /** How often one file may take new IDs in a run, after a conflict or a forgotten ID. */
 const REKEYS_MAX = 8;
 /** The most tries a file's content is named on, which keeps its source IDs short. */
@@ -71,6 +76,13 @@ export interface ImportReport {
   waiting: number;
   /** Files left out, and why. */
   refused: Array<{ path: string; reason: string }>;
+  /**
+   * Files the API asked to wait longer than a run waits, as at the plan's monthly limit, and
+   * until when, or null where it gave no time. The next run sends them again and finishes them.
+   * A file in several parts may be held at a later part: its earlier parts are then written, and
+   * a replaced file's earlier parts have already forgotten their older versions.
+   */
+  held: Array<{ path: string; until: string | null }>;
   /** Files written as the next version of their memories, which the API forgot. */
   replaced: number;
   /** Memories forgotten, or on a dry run, to forget or replace. */
@@ -103,6 +115,16 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
       { once: true },
     );
   });
+
+/** When a wait of `seconds` from now ends, or null for none or one past what a date holds. */
+function untilOf(seconds: number | null): string | null {
+  if (seconds === null) return null;
+  const at = Date.now() + seconds * 1000;
+  return Number.isFinite(at) && Math.abs(at) <= MAX_DATE_MS ? new Date(at).toISOString() : null;
+}
+
+/** The latest time a Date holds. */
+const MAX_DATE_MS = 8.64e15;
 
 const codeOf = (error: unknown) => (error instanceof MetaphorApiError ? error.code : null);
 
@@ -172,6 +194,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       unchanged: 0,
       waiting: 0,
       refused: [...listing.refused],
+      held: [],
       replaced: 0,
       forgotten: 0,
       forgetsLeft: 0,
@@ -334,7 +357,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
     };
 
     const sendAndQueue = async (file: Planned, ids: string[], replaces: string[]) => {
-      if ((await send(file, ids, replaces)) === "refused") return;
+      if ((await send(file, ids, replaces)) !== "sent") return;
       pending.push(file);
       waiting += file.memories.length;
     };
@@ -374,7 +397,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       file: Planned,
       firstIds: string[],
       replaces: string[],
-    ): Promise<"sent" | "refused"> {
+    ): Promise<"sent" | "refused" | "held"> {
       let ids = firstIds;
       const entry: FileRecord = { content: file.hash, ids, memories: [], written: false, replaces };
       // Kept before the first send, so a run that stops here still knows what to forget.
@@ -417,6 +440,18 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
               report.refused.push({ path: file.path, reason: code });
               await save();
               return "refused";
+            }
+            if (
+              error instanceof MetaphorApiError &&
+              (error.status === 429 || error.status === 503) &&
+              (code === "allowance-reached" ||
+                (error.retryAfter !== null && error.retryAfter > RETRY_AFTER_MAX_SECONDS))
+            ) {
+              // Past what a run waits: the file stays as sent, unproven, so the next run sends it
+              // again, and the rest of this run goes on.
+              report.held.push({ path: file.path, until: untilOf(error.retryAfter) });
+              await save();
+              return "held";
             }
             if (
               error instanceof MetaphorApiError &&
@@ -466,6 +501,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
     }
     report.forgetsLeft = record.forget.length;
     report.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    report.held.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     await save();
     return report;
   } finally {

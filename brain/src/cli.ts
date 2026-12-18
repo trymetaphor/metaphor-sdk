@@ -139,6 +139,14 @@ function reportLines(report: ImportReport, dryRun: boolean): string[] {
     lines.push(`${plural(report.refused.length, "file", "files")} left out:`);
     for (const { path, reason } of report.refused) lines.push(`  ${printable(path)}: ${reason}`);
   }
+  if (report.held.length > 0) {
+    lines.push(
+      `${plural(report.held.length, "file waits", "files wait")} longer than an import waits. The next import sends ${report.held.length === 1 ? "it" : "them"} again:`,
+    );
+    for (const { path, until } of report.held) {
+      lines.push(`  ${printable(path)}: ${until === null ? "no time given" : `until ${until}`}`);
+    }
+  }
   if (report.stopped) {
     lines.push(
       `${report.stopped} ${plural(report.forgetsLeft, "memory waits", "memories wait")} to be forgotten.`,

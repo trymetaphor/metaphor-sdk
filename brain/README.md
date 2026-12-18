@@ -50,6 +50,8 @@ A file longer than one memory holds (32,000 characters) is split at its headings
 
 A forget counts toward the space's 200 an hour. Past that, the rest wait for the next run, and the report says how many.
 
+Where the API asks a write to wait, the run waits up to 60 seconds and sends it again. A longer wait, or `allowance-reached` at the plan's monthly limit, stops that file alone: the report lists it with the time the API gave, the rest of the run goes on, and the next run sends it again.
+
 Each memory's source ID is a hash of the file's path, so no path or name is sent as an ID. Each version of a memory gets a new memory ID; the run reads it from the API's answer. Where the API does not replace yet and answers `conflict`, the changed file is written under new source IDs, and its old memories are forgotten only once the new ones are written.
 
 ## The record it keeps
