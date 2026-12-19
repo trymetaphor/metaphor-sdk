@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/claude-code-plugin",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "The Metaphor plugin for Claude Code: the MCP connection, automatic recall and automatic capture.",
   "license": "Apache-2.0",
