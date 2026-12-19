@@ -4,15 +4,15 @@
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   src/core.ts 953718f3b9e264e73f13dbe6a356efa2f5109d3b
+//   src/core.ts 03be1e346a388d0a3f977c496ae9d215996aa090
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
+//   src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
 
 import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
-import { A as CONFIG_FILE, C as setCapture, D as CaptureError, E as retryAfterOf, G as takeKeys, H as deleteLedgers, K as clean, L as remotesRootOf, N as excluded, O as request, P as readControls, R as signedIn, T as heldKeys, U as forgotten, V as countKeys, W as recentKeys, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as OFF_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as host } from "./sender.mjs";
+import { A as CONFIG_FILE, C as setCapture, D as CaptureError, E as retryAfterOf, G as takeKeys, H as deleteLedgers, K as clean, L as remotesRootOf, N as excluded, O as request, P as readControls, R as signedIn, T as heldKeys, U as forgotten, V as countKeys, W as recentKeys, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as OFF_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as stripImagePlaceholders, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as host } from "./sender.mjs";
 import { t as MAX_TYPED_CHARS } from "./typed.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -1210,15 +1210,18 @@ function linesOf(text) {
 /**
 * The lines of `raw` to add, in order: each made neutral, none already added this session
 * (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
-* within `cap` characters.
+* within `cap` characters. `shape` says which server wrote them.
 */
-function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
+function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "recall") {
 	const lines = [];
 	const hashes = [];
 	let size = blockOf([], note).length;
 	for (const each of raw) {
 		if (!each.startsWith("- ")) continue;
-		const line = neutral(each.trimEnd());
+		const held = each.trimEnd();
+		const shown = stripImagePlaceholders(held).trimEnd();
+		if (shown !== held && saysNothing(held, shape)) continue;
+		const line = neutral(shown);
 		const hash = hashOf(line);
 		if (seen.includes(hash) || hashes.includes(hash)) continue;
 		if (size + line.length + 1 > cap) break;
@@ -1230,6 +1233,37 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
 		lines,
 		hashes
 	};
+}
+/** A memory's ID (MemoryId in open/contract): 32 hex digits. */
+const ID$1 = "[0-9a-f]{32}";
+/**
+* The source `resultOf` puts last on a recall line: " [from <space>: <ids>]", " [from <space>]"
+* or " [from <ids>]", the spaces being TEAM_SPACES in open/mcp/src/index.ts. A line whose own
+* words end in a bracket of another shape keeps it. Nothing after " [from" can start another
+* match, so a search reads each character a bounded number of times.
+*/
+const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID$1}(?:, ${ID$1})*)?|${ID$1}(?:, ${ID$1})*)\\]$`);
+/** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
+const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
+const RECALL_TIME_LENGTH = 27;
+/** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
+const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
+/**
+* Whether `line`, as the server wrote it, holds no words of its memory: nothing with a letter or
+* digit once the server's own parts and the image placeholders are cut. Only the exact shapes the
+* server writes are cut, so a line whose memory has words of its own is never dropped. Each cut is
+* an anchored pattern, so the check is linear in the line.
+*/
+function saysNothing(line, shape) {
+	let words = line.slice(2);
+	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
+	else {
+		const source = RECALL_SOURCE.exec(words);
+		if (source !== null) words = words.slice(0, source.index);
+		const time = words.length - RECALL_TIME_LENGTH;
+		if (time >= 0 && RECALL_TIME.test(words.slice(time))) words = words.slice(0, time);
+	}
+	return !/[\p{L}\p{N}]/u.test(stripImagePlaceholders(words));
 }
 /** The hashes of the lines already added in `session`. */
 function addedBefore(dataDir, session) {

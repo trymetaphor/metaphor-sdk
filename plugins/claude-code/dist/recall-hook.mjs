@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/recall-hook.ts 0581b4703ce9bcce307f6cb17277faee3fca92b2
+//   src/recall-hook.ts b6e9b907d914292897d6c26f92b01adfeeabda0f
 //   src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 //   src/small-talk.ts fe9bba3571f6163ed8110029a70cbdcd796ad5b1
 
@@ -110,7 +110,7 @@ function sessionStart(input, context) {
 	if (said !== void 0) parts.push(said);
 	let lines = 0;
 	if (brief !== void 0 && brief.lines.length > 0) {
-		const picked = pick(brief.lines, addedBefore(dataDir, input.session), 800, BRIEF_NOTE);
+		const picked = pick(brief.lines, addedBefore(dataDir, input.session), 800, BRIEF_NOTE, "brief");
 		if (picked.lines.length > 0) {
 			noteAdded(dataDir, input.session, picked.hashes);
 			parts.push(blockOf(picked.lines, BRIEF_NOTE));

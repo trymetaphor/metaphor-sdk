@@ -9,7 +9,7 @@
 // refresh tokens and two refreshes of one token revoke the grant.
 
 export { dataDirOf, handle } from "./capture.ts";
-export { type Cleaned, clean } from "./clean.ts";
+export { type Cleaned, clean, stripImagePlaceholders } from "./clean.ts";
 export {
   argsOf,
   type CommandContext,

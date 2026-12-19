@@ -52,6 +52,7 @@ import {
   recallSignedIn,
   request,
   type SessionId,
+  stripImagePlaceholders,
 } from "./core.ts";
 
 export const RECALL_CONFIG_FILE = "recall.json";
@@ -432,15 +433,24 @@ export function linesOf(text: string): string[] {
 }
 
 /**
+ * Who wrote a line `pick` is given, which says what the server adds around the memory's words:
+ * "recall" for a line of the recall tool's answer, "- text (when) [from …]" (`resultOf` in
+ * open/mcp/src/index.ts), and "brief" for a line of the session brief, "- (due day) text"
+ * (apps/api/src/brief-answer.ts).
+ */
+export type LineShape = "recall" | "brief";
+
+/**
  * The lines of `raw` to add, in order: each made neutral, none already added this session
  * (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
- * within `cap` characters.
+ * within `cap` characters. `shape` says which server wrote them.
  */
 export function pick(
   raw: readonly string[],
   seen: readonly string[],
   cap: number = MAX_INJECTED_CHARS,
   note: string = PROMPT_NOTE,
+  shape: LineShape = "recall",
 ): { lines: string[]; hashes: string[] } {
   const lines: string[] = [];
   const hashes: string[] = [];
@@ -448,7 +458,12 @@ export function pick(
   let size = blockOf([], note).length;
   for (const each of raw) {
     if (!each.startsWith("- ")) continue;
-    const line = neutral(each.trimEnd());
+    // A memory captured with an image placeholder in it: the placeholder says nothing, and a
+    // line whose memory held nothing else is not added. A line with none is left as it came.
+    const held = each.trimEnd();
+    const shown = stripImagePlaceholders(held).trimEnd();
+    if (shown !== held && saysNothing(held, shape)) continue;
+    const line = neutral(shown);
     const hash = hashOf(line);
     if (seen.includes(hash) || hashes.includes(hash)) continue;
     if (size + line.length + 1 > cap) break;
@@ -457,6 +472,42 @@ export function pick(
     size += line.length + 1;
   }
   return { lines, hashes };
+}
+
+/** A memory's ID (MemoryId in open/contract): 32 hex digits. */
+const ID = "[0-9a-f]{32}";
+/**
+ * The source `resultOf` puts last on a recall line: " [from <space>: <ids>]", " [from <space>]"
+ * or " [from <ids>]", the spaces being TEAM_SPACES in open/mcp/src/index.ts. A line whose own
+ * words end in a bracket of another shape keeps it. Nothing after " [from" can start another
+ * match, so a search reads each character a bounded number of times.
+ */
+const RECALL_SOURCE = new RegExp(
+  ` \\[from (?:(?:personal|project|team)(?:: ${ID}(?:, ${ID})*)?|${ID}(?:, ${ID})*)\\]$`,
+);
+/** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
+const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
+const RECALL_TIME_LENGTH = " (2026-12-19T06:46:00.000Z)".length;
+/** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
+const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
+
+/**
+ * Whether `line`, as the server wrote it, holds no words of its memory: nothing with a letter or
+ * digit once the server's own parts and the image placeholders are cut. Only the exact shapes the
+ * server writes are cut, so a line whose memory has words of its own is never dropped. Each cut is
+ * an anchored pattern, so the check is linear in the line.
+ */
+function saysNothing(line: string, shape: LineShape): boolean {
+  let words = line.slice(2);
+  if (shape === "brief") {
+    words = words.replace(BRIEF_DUE, "");
+  } else {
+    const source = RECALL_SOURCE.exec(words);
+    if (source !== null) words = words.slice(0, source.index);
+    const time = words.length - RECALL_TIME_LENGTH;
+    if (time >= 0 && RECALL_TIME.test(words.slice(time))) words = words.slice(0, time);
+  }
+  return !/[\p{L}\p{N}]/u.test(stripImagePlaceholders(words));
 }
 
 /** The hashes of the lines already added in `session`. */

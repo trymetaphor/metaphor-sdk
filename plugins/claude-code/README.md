@@ -65,6 +65,8 @@ To keep one session out of capture, start Claude Code with `METAPHOR_CAPTURE=off
 
 Capture also skips a message from another Claude session, which Claude Code submits as a prompt you never typed.
 
+Claude Code writes `[Image #1]` in a prompt where you pasted an image, and the image itself never reaches the plugin. Capture and recall drop these placeholders, so a prompt that holds nothing else is skipped, and a recalled line that holds nothing else is not added.
+
 ## Recall before each prompt
 
 Recall adds what your memory holds to the session without being asked: a short brief when a session starts, and, with your next prompt, lines that match each prompt you type. Claude reads them as hidden context, so you see nothing and Claude doesn't need to call `recall` for them. The plugin's `metaphor-memory` skill tells Claude what those lines are.

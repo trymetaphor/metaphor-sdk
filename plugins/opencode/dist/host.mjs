@@ -7,9 +7,9 @@
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   ../claude-code/src/capture.ts 18d74554fa4516ce61c215bbe66f9b8e9db70388
-//   ../claude-code/src/clean.ts ead51c4258307656ab0981aa9d1b30934840e78e
+//   ../claude-code/src/clean.ts 368175c1033df672761c983af0585c52592e0115
 //   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   ../claude-code/src/core.ts 953718f3b9e264e73f13dbe6a356efa2f5109d3b
+//   ../claude-code/src/core.ts 03be1e346a388d0a3f977c496ae9d215996aa090
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
@@ -23,7 +23,7 @@
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   ../claude-code/src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
+//   ../claude-code/src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
@@ -470,14 +470,32 @@ function truncate(text) {
 		truncated: true
 	};
 }
+/**
+* A run of Claude Code's placeholders for a pasted image, "[Image #2]", each with one space after
+* it, so the words either side stay one space apart. Each starts with a fixed `[` and nothing in
+* one can start the next, so the scan is linear.
+*/
+const IMAGE_PLACEHOLDERS = /(?:\[Image #\d{1,9}\][ \t]?)+/g;
+/**
+* `text` without Claude Code's image placeholders (IMAGE_PLACEHOLDERS). A run with a word against
+* each side leaves one space, so "see[Image #1]here" reads "see here", not "seehere".
+*/
+function stripImagePlaceholders(text) {
+	return text.replace(IMAGE_PLACEHOLDERS, (run, at) => {
+		const before = text[at - 1];
+		const after = text[at + run.length];
+		return before === void 0 || after === void 0 || /\s/.test(before) || /\s/.test(after) ? "" : " ";
+	});
+}
 /** Whether `text` says nothing: no letter or digit in any script. */
 function trivial(text) {
 	return !/[\p{L}\p{N}]/u.test(text);
 }
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 function clean(text, role = "user") {
-	const stripped = stripInjected(text);
-	if (stripped === void 0) return { kind: "injected" };
+	const injectedOut = stripInjected(text);
+	if (injectedOut === void 0) return { kind: "injected" };
+	const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
 	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
 	if (mostlySecret(stripped)) return { kind: "secret" };
 	const masked = redactDeveloper(stripped).trim();
@@ -580,16 +598,16 @@ const CAPTURE_DOUBLES = [
 * An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
 * shape is refused, so an ID can't reach a path or carry text.
 */
-const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const ID$1 = /^[A-Za-z0-9_-]{1,128}$/;
 function isSessionId(value) {
-	return typeof value === "string" && ID.test(value);
+	return typeof value === "string" && ID$1.test(value);
 }
 /** `value` as a session ID, or undefined when it is not one. */
 function sessionIdOf(value) {
 	return isSessionId(value) ? value : void 0;
 }
 function isPromptId(value) {
-	return typeof value === "string" && ID.test(value);
+	return typeof value === "string" && ID$1.test(value);
 }
 /** `value` as a turn's ID, or undefined when it is not one. */
 function promptIdOf(value) {
@@ -4470,15 +4488,18 @@ function linesOf(text) {
 /**
 * The lines of `raw` to add, in order: each made neutral, none already added this session
 * (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
-* within `cap` characters.
+* within `cap` characters. `shape` says which server wrote them.
 */
-function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
+function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "recall") {
 	const lines = [];
 	const hashes = [];
 	let size = blockOf([], note).length;
 	for (const each of raw) {
 		if (!each.startsWith("- ")) continue;
-		const line = neutral(each.trimEnd());
+		const held = each.trimEnd();
+		const shown = stripImagePlaceholders(held).trimEnd();
+		if (shown !== held && saysNothing(held, shape)) continue;
+		const line = neutral(shown);
 		const hash = hashOf(line);
 		if (seen.includes(hash) || hashes.includes(hash)) continue;
 		if (size + line.length + 1 > cap) break;
@@ -4490,6 +4511,37 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
 		lines,
 		hashes
 	};
+}
+/** A memory's ID (MemoryId in open/contract): 32 hex digits. */
+const ID = "[0-9a-f]{32}";
+/**
+* The source `resultOf` puts last on a recall line: " [from <space>: <ids>]", " [from <space>]"
+* or " [from <ids>]", the spaces being TEAM_SPACES in open/mcp/src/index.ts. A line whose own
+* words end in a bracket of another shape keeps it. Nothing after " [from" can start another
+* match, so a search reads each character a bounded number of times.
+*/
+const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID}(?:, ${ID})*)?|${ID}(?:, ${ID})*)\\]$`);
+/** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
+const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
+const RECALL_TIME_LENGTH = 27;
+/** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
+const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
+/**
+* Whether `line`, as the server wrote it, holds no words of its memory: nothing with a letter or
+* digit once the server's own parts and the image placeholders are cut. Only the exact shapes the
+* server writes are cut, so a line whose memory has words of its own is never dropped. Each cut is
+* an anchored pattern, so the check is linear in the line.
+*/
+function saysNothing(line, shape) {
+	let words = line.slice(2);
+	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
+	else {
+		const source = RECALL_SOURCE.exec(words);
+		if (source !== null) words = words.slice(0, source.index);
+		const time = words.length - RECALL_TIME_LENGTH;
+		if (time >= 0 && RECALL_TIME.test(words.slice(time))) words = words.slice(0, time);
+	}
+	return !/[\p{L}\p{N}]/u.test(stripImagePlaceholders(words));
 }
 /** The text of a tools/call answer, or undefined when it is not a successful one. */
 function textOf(json) {

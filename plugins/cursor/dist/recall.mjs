@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
-//   ../claude-code/src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
+//   ../claude-code/src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
 
-import { G as clean, I as excluded, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
+import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -232,15 +232,18 @@ function linesOf(text) {
 /**
 * The lines of `raw` to add, in order: each made neutral, none already added this session
 * (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
-* within `cap` characters.
+* within `cap` characters. `shape` says which server wrote them.
 */
-function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
+function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "recall") {
 	const lines = [];
 	const hashes = [];
 	let size = blockOf([], note).length;
 	for (const each of raw) {
 		if (!each.startsWith("- ")) continue;
-		const line = neutral(each.trimEnd());
+		const held = each.trimEnd();
+		const shown = stripImagePlaceholders(held).trimEnd();
+		if (shown !== held && saysNothing(held, shape)) continue;
+		const line = neutral(shown);
 		const hash = hashOf(line);
 		if (seen.includes(hash) || hashes.includes(hash)) continue;
 		if (size + line.length + 1 > cap) break;
@@ -252,6 +255,37 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE) {
 		lines,
 		hashes
 	};
+}
+/** A memory's ID (MemoryId in open/contract): 32 hex digits. */
+const ID = "[0-9a-f]{32}";
+/**
+* The source `resultOf` puts last on a recall line: " [from <space>: <ids>]", " [from <space>]"
+* or " [from <ids>]", the spaces being TEAM_SPACES in open/mcp/src/index.ts. A line whose own
+* words end in a bracket of another shape keeps it. Nothing after " [from" can start another
+* match, so a search reads each character a bounded number of times.
+*/
+const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID}(?:, ${ID})*)?|${ID}(?:, ${ID})*)\\]$`);
+/** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
+const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
+const RECALL_TIME_LENGTH = 27;
+/** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
+const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
+/**
+* Whether `line`, as the server wrote it, holds no words of its memory: nothing with a letter or
+* digit once the server's own parts and the image placeholders are cut. Only the exact shapes the
+* server writes are cut, so a line whose memory has words of its own is never dropped. Each cut is
+* an anchored pattern, so the check is linear in the line.
+*/
+function saysNothing(line, shape) {
+	let words = line.slice(2);
+	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
+	else {
+		const source = RECALL_SOURCE.exec(words);
+		if (source !== null) words = words.slice(0, source.index);
+		const time = words.length - RECALL_TIME_LENGTH;
+		if (time >= 0 && RECALL_TIME.test(words.slice(time))) words = words.slice(0, time);
+	}
+	return !/[\p{L}\p{N}]/u.test(stripImagePlaceholders(words));
 }
 /** The text of a tools/call answer, or undefined when it is not a successful one. */
 function textOf(json) {

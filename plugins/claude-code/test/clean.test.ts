@@ -1,6 +1,7 @@
 import { SECRET_MARK } from "@metaphorlabs/secrets";
 import { describe, expect, it } from "vitest";
 import { clean, MAX_TURN_TEXT, stripInjected, truncate } from "../src/clean.ts";
+import { MAX_INJECTED_CHARS, pick } from "../src/recall.ts";
 import { GITHUB_TOKEN, j, PEM } from "./fixtures.ts";
 
 const kept = (text: string) => {
@@ -220,6 +221,49 @@ describe("secrets", () => {
   });
 });
 
+describe("image placeholders", () => {
+  // Claude Code writes "[Image #N]" in the prompt where an image was pasted. The image itself
+  // never reaches a hook, so the placeholder carries nothing.
+  it("skips a prompt that is only a placeholder", () => {
+    expect(clean("[Image #11]").kind).toBe("empty");
+    expect(clean("  [Image #4]\n").kind).toBe("empty");
+  });
+
+  it("skips a prompt of several placeholders", () => {
+    expect(clean("[Image #10] [Image #11]\n[Image #12]").kind).toBe("empty");
+  });
+
+  it("keeps the person's words around a placeholder, without it", () => {
+    expect(kept("[Image #1] here are some more memories")).toBe("here are some more memories");
+    expect(kept("Compare [Image #2] with [Image #3] please")).toBe("Compare with please");
+    expect(kept("What does this logo say? [Image #7]")).toBe("What does this logo say?");
+  });
+
+  it("keeps words a placeholder sat between apart", () => {
+    expect(kept("see[Image #1]here")).toBe("see here");
+    expect(kept("see[Image #1] here")).toBe("see here");
+    expect(kept("see [Image #1]here")).toBe("see here");
+    expect(kept("see[Image #1][Image #2]here")).toBe("see here");
+    expect(kept("see[Image #1]\nhere")).toBe("see\nhere");
+  });
+
+  it("keeps a bracketed phrase that is not a placeholder", () => {
+    expect(kept("[Image] of the logo")).toBe("[Image] of the logo");
+    expect(kept("[Image #] of the logo")).toBe("[Image #] of the logo");
+    expect(kept("[image #3] of the logo")).toBe("[image #3] of the logo");
+    expect(kept("[Image #3a] of the logo")).toBe("[Image #3a] of the logo");
+    expect(kept("[Image #1234567890] of the logo")).toBe("[Image #1234567890] of the logo");
+  });
+
+  it("leaves a reply as it is", () => {
+    expect(clean("In [Image #1] the logo is blue.", "assistant")).toEqual({
+      kind: "keep",
+      text: "In [Image #1] the logo is blue.",
+      truncated: false,
+    });
+  });
+});
+
 describe("empty and long turns", () => {
   it("skips a text that is empty after cleaning", () => {
     expect(clean("   \n").kind).toBe("empty");
@@ -281,6 +325,53 @@ describe("time", () => {
     "short tags with no >, whole turn": {
       n: 12_000,
       run: (n) => () => clean("<abc ".repeat(n)),
+    },
+    "image placeholders cut short, whole turn": {
+      n: 6_000,
+      run: (n) => () => clean("[Image #1 ".repeat(n)),
+    },
+    "image placeholders, whole turn": {
+      n: 4_500,
+      run: (n) => () => clean("[Image #1]   ".repeat(n)),
+    },
+    "a run of spaces before a placeholder that never closes, whole turn": {
+      n: 60_000,
+      run: (n) => () => clean(`x${" ".repeat(n)}[Image #1 x`),
+    },
+    "a recalled line of sources cut short": {
+      n: 6_000,
+      run: (n) => {
+        const line = `- [Image #1]${" [from team: ".repeat(n)}`;
+        return () => pick([line], []);
+      },
+    },
+    "a recalled line whose source never closes": {
+      n: 4_000,
+      run: (n) => {
+        const line = `- [Image #1] [from personal: ${`${"a".repeat(32)}, `.repeat(n)}`;
+        return () => pick([line], []);
+      },
+    },
+    "a recalled line of whole sources, then words": {
+      n: 6_000,
+      run: (n) => {
+        const line = `- [Image #1]${` [from ${"a".repeat(32)}]`.repeat(n)} x`;
+        return () => pick([line], []);
+      },
+    },
+    "a recalled line of dates": {
+      n: 2_000,
+      run: (n) => {
+        const line = `- [Image #1]${" (2026-12-19T06:46:00.000Z)".repeat(n)}`;
+        return () => pick([line], []);
+      },
+    },
+    "a brief line of due dates": {
+      n: 3_000,
+      run: (n) => {
+        const line = `- ${"(due 2026-12-20, overdue) ".repeat(n)}[Image #1]`;
+        return () => pick([line], [], MAX_INJECTED_CHARS, undefined, "brief");
+      },
     },
   };
 

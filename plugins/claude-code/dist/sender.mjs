@@ -4,7 +4,7 @@
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   src/capture.ts 18d74554fa4516ce61c215bbe66f9b8e9db70388
-//   src/clean.ts ead51c4258307656ab0981aa9d1b30934840e78e
+//   src/clean.ts 368175c1033df672761c983af0585c52592e0115
 //   src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
@@ -454,14 +454,32 @@ function truncate(text) {
 		truncated: true
 	};
 }
+/**
+* A run of Claude Code's placeholders for a pasted image, "[Image #2]", each with one space after
+* it, so the words either side stay one space apart. Each starts with a fixed `[` and nothing in
+* one can start the next, so the scan is linear.
+*/
+const IMAGE_PLACEHOLDERS = /(?:\[Image #\d{1,9}\][ \t]?)+/g;
+/**
+* `text` without Claude Code's image placeholders (IMAGE_PLACEHOLDERS). A run with a word against
+* each side leaves one space, so "see[Image #1]here" reads "see here", not "seehere".
+*/
+function stripImagePlaceholders(text) {
+	return text.replace(IMAGE_PLACEHOLDERS, (run, at) => {
+		const before = text[at - 1];
+		const after = text[at + run.length];
+		return before === void 0 || after === void 0 || /\s/.test(before) || /\s/.test(after) ? "" : " ";
+	});
+}
 /** Whether `text` says nothing: no letter or digit in any script. */
 function trivial(text) {
 	return !/[\p{L}\p{N}]/u.test(text);
 }
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 function clean(text, role = "user") {
-	const stripped = stripInjected(text);
-	if (stripped === void 0) return { kind: "injected" };
+	const injectedOut = stripInjected(text);
+	if (injectedOut === void 0) return { kind: "injected" };
+	const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
 	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
 	if (mostlySecret(stripped)) return { kind: "secret" };
 	const masked = redactDeveloper(stripped).trim();
@@ -2855,5 +2873,5 @@ async function runSender(options) {
 	}
 }
 
-export { CONFIG_FILE as A, useHost as B, setCapture as C, CaptureError as D, retryAfterOf as E, readRemotes as F, takeKeys as G, deleteLedgers as H, remotesNeeded as I, clean as K, remotesRootOf as L, captureEnvOff as M, excluded as N, request as O, readControls as P, signedIn as R, handle as S, heldKeys as T, forgotten as U, countKeys as V, recentKeys as W, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, OFF_FILE as j, PLUGIN_VERSION as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, GrantStore as u, refresh as v, turnOff as w, dataDirOf as x, revoke as y, host as z };
+export { CONFIG_FILE as A, useHost as B, setCapture as C, CaptureError as D, retryAfterOf as E, readRemotes as F, takeKeys as G, deleteLedgers as H, remotesNeeded as I, clean as K, remotesRootOf as L, captureEnvOff as M, excluded as N, request as O, readControls as P, signedIn as R, handle as S, heldKeys as T, forgotten as U, countKeys as V, recentKeys as W, originOf as _, readState as a, signIn as b, takeLock as c, GrantUnreadableError as d, recallSignedIn as f, REQUESTED_SCOPE as g, RECALL_SCOPE as h, readGrant as i, OFF_FILE as j, PLUGIN_VERSION as k, GrantNotKeptError as l, RECALL_REQUESTED_SCOPE as m, STATE_FILE as n, renew as o, PRODUCTION_ORIGIN as p, stripImagePlaceholders as q, claimSpend as r, runSender as s, SERVER_OFF_FILE as t, GrantStore as u, refresh as v, turnOff as w, dataDirOf as x, revoke as y, host as z };
 //# sourceMappingURL=sender.mjs.map

@@ -11,8 +11,10 @@
 // 3. A prompt that still starts with a tag a person doesn't usually type, or with a `<<`
 //    sentinel, is skipped whole. Claude Code adds wrappers in new releases; an unknown one is
 //    skipped, never kept.
-// 4. A text that is mostly secret is dropped. What is left is masked with the developer rules.
-// 5. A text with nothing left to say is skipped, and a long one is cut to the server's limit.
+// 4. A prompt loses the `[Image #N]` placeholders Claude Code puts where an image was pasted. The
+//    image never reaches a hook, so a placeholder says nothing.
+// 5. A text that is mostly secret is dropped. What is left is masked with the developer rules.
+// 6. A text with nothing left to say is skipped, and a long one is cut to the server's limit.
 //
 // The tags were taken from what Claude Code 2.1.335 emits (its binary) and its hooks reference
 // (https://code.claude.com/docs/en/hooks.md). Every step runs in time linear in the text's
@@ -284,6 +286,27 @@ export function truncate(text: string): { text: string; truncated: boolean } {
   return { text: (breakAt > 0 ? head.slice(0, breakAt) : head).trimEnd(), truncated: true };
 }
 
+/**
+ * A run of Claude Code's placeholders for a pasted image, "[Image #2]", each with one space after
+ * it, so the words either side stay one space apart. Each starts with a fixed `[` and nothing in
+ * one can start the next, so the scan is linear.
+ */
+const IMAGE_PLACEHOLDERS = /(?:\[Image #\d{1,9}\][ \t]?)+/g;
+
+/**
+ * `text` without Claude Code's image placeholders (IMAGE_PLACEHOLDERS). A run with a word against
+ * each side leaves one space, so "see[Image #1]here" reads "see here", not "seehere".
+ */
+export function stripImagePlaceholders(text: string): string {
+  return text.replace(IMAGE_PLACEHOLDERS, (run: string, at: number) => {
+    const before = text[at - 1];
+    const after = text[at + run.length];
+    return before === undefined || after === undefined || /\s/.test(before) || /\s/.test(after)
+      ? ""
+      : " ";
+  });
+}
+
 /** Whether `text` says nothing: no letter or digit in any script. */
 function trivial(text: string): boolean {
   return !/[\p{L}\p{N}]/u.test(text);
@@ -291,8 +314,10 @@ function trivial(text: string): boolean {
 
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 export function clean(text: string, role: Role = "user"): Cleaned {
-  const stripped = stripInjected(text);
-  if (stripped === undefined) return { kind: "injected" };
+  const injectedOut = stripInjected(text);
+  if (injectedOut === undefined) return { kind: "injected" };
+  // A reply that names an image placeholder is Claude's own words about it, and stays.
+  const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
   // Known blocks are gone from `stripped`, so a tag still at its start is an unknown wrapper.
   if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) {
     return { kind: "injected" };

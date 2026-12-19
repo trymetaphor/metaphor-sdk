@@ -4,11 +4,14 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resultOf } from "@metaphorlabs/mcp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLAUDE_CODE, type Grant, GrantStore, REPO_OPT_OUT, useHost } from "../src/core.ts";
 import {
+  type LineShape,
   MAX_INJECTED_CHARS,
   type Prompt,
+  pick,
   RECALL_BUDGET,
   RECALL_CACHE_DIR,
   RECALLED_TAG,
@@ -74,6 +77,10 @@ function server(text: string, status = 200): typeof fetch {
 }
 
 const LINE = "- Naming: helpers that read a file start with read (2026-11-02) [from m1]";
+// Memory IDs as the server writes them (MemoryId in open/contract): 32 hex digits.
+const ID_A = "4f1c9a7e2b8d06c3a5e9f17b20d4c8e6";
+const ID_B = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+const ID_C = "ffffffffffffffffffffffffffffffff";
 
 function context(part: Partial<RecallContext> = {}): RecallContext {
   return {
@@ -138,6 +145,40 @@ describe("what recall adds", () => {
     expect(added.split("\n")).toHaveLength(5);
   });
 
+  it("asks nothing for a prompt that is only image placeholders, and asks without them", async () => {
+    expect(await recallFor(prompt({ text: "[Image #11] [Image #12]" }), context())).toBeUndefined();
+    expect(sent).toHaveLength(0);
+    await recallFor(prompt({ text: "[Image #1] What does the logo say?" }), context());
+    expect(sent).toHaveLength(1);
+    const body = String(sent[0]?.init?.body);
+    expect(body).toContain("What does the logo say?");
+    expect(body).not.toContain("[Image #1]");
+  });
+
+  it("adds no line that is only image placeholders, and drops them from a line with words", async () => {
+    const answer = [
+      `- [Image #11] (2026-12-19T06:46:00.000Z) [from ${ID_A}]`,
+      `- [Image #4] [Image #10] [from ${ID_B}]`,
+      `- [Image #1] here are some more memories (2026-12-19T06:46:00.000Z) [from ${ID_C}]`,
+      `- [Image] of the logo is blue [from ${ID_A}]`,
+      // A memory in brackets of its own, with no placeholder: never read as a date.
+      `- (draft for Ana) [from ${ID_B}]`,
+      `- [Image #5] (draft for Ana) [from ${ID_C}]`,
+      // A line with no placeholder is left as the server wrote it, letters or not.
+      `- 👍 [from ${ID_A}]`,
+      LINE,
+    ].join("\n");
+    const added = await recallFor(prompt(), context({ fetch: server(answer) }));
+    expect(added?.split("\n").slice(2, -1)).toEqual([
+      `- here are some more memories (2026-12-19T06:46:00.000Z) [from ${ID_C}]`,
+      `- [Image] of the logo is blue [from ${ID_A}]`,
+      `- (draft for Ana) [from ${ID_B}]`,
+      `- (draft for Ana) [from ${ID_C}]`,
+      `- 👍 [from ${ID_A}]`,
+      LINE,
+    ]);
+  });
+
   it("adds only the answer's lines, and nothing where nothing bears on the prompt", async () => {
     expect(
       await recallFor(prompt(), context({ fetch: server("Nothing remembered bears on that.") })),
@@ -168,6 +209,105 @@ describe("what recall adds", () => {
       expect(await recallFor(prompt(), context({ fetch: fetchFn }))).toBeUndefined();
     }
     expect(refreshes).toBe(0);
+  });
+});
+
+describe("which lines with image placeholders are dropped", () => {
+  /** One item of an API recall's answer; what is left out is null or none. */
+  interface RecalledItem {
+    readonly text: string;
+    readonly heading?: string | null;
+    readonly occurred_at?: string | null;
+    readonly memory_ids?: string[];
+    readonly from?: "personal" | "project" | "team";
+  }
+
+  /** The lines the recall tool's answer holds for `items`, as the MCP server writes them. */
+  const recallLines = (items: readonly RecalledItem[]): string[] => {
+    const answer = resultOf("recall", 200, {
+      items: items.map((item) => ({ heading: null, occurred_at: null, memory_ids: [], ...item })),
+    });
+    expect(answer.isError).toBe(false);
+    return answer.text.split("\n");
+  };
+  const kept = (lines: readonly string[], shape?: LineShape) =>
+    pick(lines, [], MAX_INJECTED_CHARS, undefined, shape).lines;
+
+  it("drops a line that is only placeholders and what the server adds to it", () => {
+    const lines = recallLines([
+      { text: "[Image #11]", occurred_at: "2026-12-19T06:46:00.000Z", memory_ids: [ID_A] },
+      { text: "[Image #1] [Image #2]", memory_ids: [ID_A, ID_B] },
+      { text: "[Image #3]", from: "personal", memory_ids: [ID_C] },
+      { text: "[Image #7]", from: "team", memory_ids: [ID_A, ID_B] },
+      { text: "[Image #4]", from: "team" },
+      { text: "[Image #5]", occurred_at: "2026-12-19T06:46:00.000Z" },
+      { text: "[Image #6]" },
+    ]);
+    expect(lines).toEqual([
+      `- [Image #11] (2026-12-19T06:46:00.000Z) [from ${ID_A}]`,
+      `- [Image #1] [Image #2] [from ${ID_A}, ${ID_B}]`,
+      `- [Image #3] [from personal: ${ID_C}]`,
+      `- [Image #7] [from team: ${ID_A}, ${ID_B}]`,
+      "- [Image #4] [from team]",
+      "- [Image #5] (2026-12-19T06:46:00.000Z)",
+      "- [Image #6]",
+    ]);
+    expect(kept(lines)).toEqual([]);
+  });
+
+  it("keeps a line whose memory has words, in brackets or not, with the placeholder cut", () => {
+    const lines = recallLines([
+      // A recall line with no date, where the person's own words look like one.
+      { text: "[Image #2] (2026-12-19 call with Ana)", memory_ids: [ID_A] },
+      { text: "[Image #2] (2026-12-19 call with Ana)" },
+      // The person's own brackets, read by the server as nothing of its own.
+      { text: "[Image #3] [from Ana's notes]" },
+      { text: "[Image #1] [from the start] keep going" },
+      { text: "[Image #1] [from Ana] [from m3]" },
+      { text: "[Image #1] [from Ana]", memory_ids: [ID_A] },
+      { text: "[Image #1] [from project] keep going" },
+      { text: "[Image #1] [from notes]" },
+      { text: "[Image #1] [from 2026]" },
+      { text: "[Image #1]", heading: "Logo" },
+    ]);
+    expect(kept(lines)).toEqual([
+      `- (2026-12-19 call with Ana) [from ${ID_A}]`,
+      "- (2026-12-19 call with Ana)",
+      "- [from Ana's notes]",
+      "- [from the start] keep going",
+      "- [from Ana] [from m3]",
+      `- [from Ana] [from ${ID_A}]`,
+      "- [from project] keep going",
+      "- [from notes]",
+      "- [from 2026]",
+      "- Logo:",
+    ]);
+  });
+
+  it("reads a brief line by the brief's shape: its due date is the server's, its words the person's", () => {
+    const brief = [
+      "- (due 2026-12-20) [Image #4]",
+      "- (due 2026-12-20, overdue) [Image #5]",
+      "- [Image #6]",
+      "- [Image #2] (2026-12-19 call with Ana)",
+      "- [Image #3] [from Ana's notes]",
+      `- [Image #7] [from ${ID_A}]`,
+      "- (due 2026-12-20) [Image #8] call Ana",
+      // No due date: the item's own text holds "(due …)" after a placeholder.
+      "- [Image #1] (due 2026-12-20) [Image #2]",
+    ];
+    expect(kept(brief, "brief")).toEqual([
+      "- (2026-12-19 call with Ana)",
+      "- [from Ana's notes]",
+      `- [from ${ID_A}]`,
+      "- (due 2026-12-20) call Ana",
+      "- (due 2026-12-20)",
+    ]);
+  });
+
+  it("leaves a line with no placeholder as it came, a blank one included", () => {
+    const lines = ["- ", `- 👍 [from ${ID_A}]`, "- (2026-12-19T06:46:00.000Z)"];
+    expect(kept(lines)).toEqual(["-", `- 👍 [from ${ID_A}]`, "- (2026-12-19T06:46:00.000Z)"]);
   });
 });
 

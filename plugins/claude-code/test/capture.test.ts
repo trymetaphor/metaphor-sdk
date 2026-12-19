@@ -183,6 +183,18 @@ describe("a captured turn", () => {
     expect(takeCounts(dataDir)).toEqual({ skipped_denied: 1, skipped_paused: 1 });
   });
 
+  it("skips and counts a prompt that is only image placeholders, and keeps one with words", () => {
+    turnOn();
+    prompt("[Image #11]");
+    prompt("[Image #1] here are some more memories", {
+      prompt_id: "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
+    });
+    expect(spooled(dataDir).map((t) => [t.role, t.text])).toEqual([
+      ["user", "here are some more memories"],
+    ]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_empty: 1 });
+  });
+
   it("skips and counts a prompt Claude Code made itself, and strips injected output from a reply", () => {
     turnOn();
     prompt("<teammate-message>Status from the other agent.</teammate-message>");

@@ -227,6 +227,17 @@ describe("what a hook counts", () => {
     ]);
   });
 
+  it("a session's start that drops brief lines that are only image placeholders", async () => {
+    const gid = grantIdOf(exampleGrant({ origin: ORIGIN }));
+    const brief = ["- (due 2026-12-20) [Image #4]", "- [Image #5]", LINE];
+    expect(putBrief(dataDir, gid, projectIdOf(folder), brief, NOW - 1000)).toBe(true);
+    const out = await start();
+    expect(added(out)).toContain(LINE);
+    expect(added(out)).not.toContain("due 2026-12-20");
+    expect(added(out)).not.toMatch(/^-$/m);
+    expect(runs()).toMatchObject([{ hook: "session-start", outcome: "cached", lines: 1 }]);
+  });
+
   it("small talk and a question asked before, with nothing sent", async () => {
     await prompt();
     await prompt("thanks!");

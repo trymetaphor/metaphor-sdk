@@ -101,7 +101,13 @@ export function sessionStart(
   if (said !== undefined) parts.push(said);
   let lines = 0;
   if (brief !== undefined && brief.lines.length > 0) {
-    const picked = pick(brief.lines, addedBefore(dataDir, input.session), BRIEF_CHARS, BRIEF_NOTE);
+    const picked = pick(
+      brief.lines,
+      addedBefore(dataDir, input.session),
+      BRIEF_CHARS,
+      BRIEF_NOTE,
+      "brief",
+    );
     if (picked.lines.length > 0) {
       noteAdded(dataDir, input.session, picked.hashes);
       parts.push(blockOf(picked.lines, BRIEF_NOTE));

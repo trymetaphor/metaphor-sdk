@@ -6,9 +6,9 @@
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   ../claude-code/src/capture.ts 18d74554fa4516ce61c215bbe66f9b8e9db70388
-//   ../claude-code/src/clean.ts ead51c4258307656ab0981aa9d1b30934840e78e
+//   ../claude-code/src/clean.ts 368175c1033df672761c983af0585c52592e0115
 //   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   ../claude-code/src/core.ts 953718f3b9e264e73f13dbe6a356efa2f5109d3b
+//   ../claude-code/src/core.ts 03be1e346a388d0a3f977c496ae9d215996aa090
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -463,14 +463,32 @@ function truncate(text) {
 		truncated: true
 	};
 }
+/**
+* A run of Claude Code's placeholders for a pasted image, "[Image #2]", each with one space after
+* it, so the words either side stay one space apart. Each starts with a fixed `[` and nothing in
+* one can start the next, so the scan is linear.
+*/
+const IMAGE_PLACEHOLDERS = /(?:\[Image #\d{1,9}\][ \t]?)+/g;
+/**
+* `text` without Claude Code's image placeholders (IMAGE_PLACEHOLDERS). A run with a word against
+* each side leaves one space, so "see[Image #1]here" reads "see here", not "seehere".
+*/
+function stripImagePlaceholders(text) {
+	return text.replace(IMAGE_PLACEHOLDERS, (run, at) => {
+		const before = text[at - 1];
+		const after = text[at + run.length];
+		return before === void 0 || after === void 0 || /\s/.test(before) || /\s/.test(after) ? "" : " ";
+	});
+}
 /** Whether `text` says nothing: no letter or digit in any script. */
 function trivial(text) {
 	return !/[\p{L}\p{N}]/u.test(text);
 }
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 function clean(text, role = "user") {
-	const stripped = stripInjected(text);
-	if (stripped === void 0) return { kind: "injected" };
+	const injectedOut = stripInjected(text);
+	if (injectedOut === void 0) return { kind: "injected" };
+	const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
 	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
 	if (mostlySecret(stripped)) return { kind: "secret" };
 	const masked = redactDeveloper(stripped).trim();
