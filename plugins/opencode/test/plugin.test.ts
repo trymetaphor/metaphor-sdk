@@ -14,7 +14,7 @@ import {
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { MAX_INJECTED_CHARS, setRecall } from "@metaphorlabs/plugin-core/recall";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ContextMessage,
   PluginContext,
@@ -125,9 +125,14 @@ function opencode(
   return { context, hooks, instructions, mcp, disposed: () => disposed };
 }
 
-function plugin(fetch: typeof globalThis.fetch = recallServer(LINE)) {
+/** `env` "process" leaves it unset, so the plugin reads OpenCode's own process environment. */
+function plugin(
+  fetch: typeof globalThis.fetch = recallServer(LINE),
+  env: Record<string, string | undefined> | "process" = {},
+) {
   return pluginFor({
     dataDir,
+    ...(env === "process" ? {} : { env }),
     home: root,
     now: () => NOW,
     origin: ORIGIN,
@@ -409,6 +414,22 @@ describe("recall before a prompt", () => {
 });
 
 describe("capture", () => {
+  it("keeps nothing when OpenCode was started with METAPHOR_CAPTURE=off", async () => {
+    captureOn();
+    vi.stubEnv("METAPHOR_CAPTURE", "off");
+    try {
+      const host = opencode({ entries: finished });
+      await plugin(recallServer(LINE), "process").setup(host.context);
+      await host.hooks.prompt?.(prompt());
+      await host.hooks[IDLE_HOOK]?.({ sessionID: SESSION, background: [] });
+      expect(spooled(dataDir)).toEqual([]);
+      expect(work).toEqual([]);
+      expect(takeCounts(dataDir)).toEqual({ skipped_paused: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps the prompt, then the turn's final reply once the session is idle", async () => {
     captureOn();
     const host = opencode({ entries: finished });

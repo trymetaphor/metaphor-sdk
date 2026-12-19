@@ -114,7 +114,7 @@ export async function run(
       case "session-start": {
         // Only Cursor's own word that a person is at the session marks it attended.
         if (input.background) return JSON.stringify(PROCEED);
-        const said = dataDir === undefined ? undefined : sessionContextOf(dataDir);
+        const said = dataDir === undefined ? undefined : sessionContextOf(dataDir, hookEnv);
         return JSON.stringify({
           ...PROCEED,
           env: { [ATTENDED_ENV]: "1" },

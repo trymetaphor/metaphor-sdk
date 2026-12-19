@@ -3,6 +3,7 @@
 // its instructions.
 
 import { readControls, recallSignedIn, signedIn } from "./core.ts";
+import { captureEnvOff } from "./policy.ts";
 import { RECALLED_TAG, recallOn } from "./recall.ts";
 
 /** Whether capture is on and signed in, as handle's own gate reads it. */
@@ -10,10 +11,17 @@ export function captureOn(dataDir: string): boolean {
   return readControls(dataDir).on && signedIn(dataDir);
 }
 
-/** What the agent is told when a session starts: which of capture and recall run in it. */
-export function sessionContextOf(dataDir: string): string | undefined {
+/**
+ * What the agent is told when a session starts: which of capture and recall run in it. `env` is
+ * the session's environment, when the host has it: METAPHOR_CAPTURE=off there keeps capture out
+ * of the session (policy.ts, CAPTURE_ENV), so the agent is not told it runs.
+ */
+export function sessionContextOf(
+  dataDir: string,
+  env: Readonly<Record<string, string | undefined>> = {},
+): string | undefined {
   const lines: string[] = [];
-  if (captureOn(dataDir)) {
+  if (captureOn(dataDir) && !captureEnvOff(env)) {
     lines.push(
       "Metaphor's automatic capture is on in this session: the person's prompts and your final reply of each turn are kept in their Metaphor memory. Still remember what you settle, as the Metaphor rules say.",
     );

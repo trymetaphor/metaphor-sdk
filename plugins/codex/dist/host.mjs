@@ -1,14 +1,14 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
+//   ../../contract/src/capture.ts 175706be6b4e629b28e0c871b2d1188e784f7097
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 6c0501d301093207d9208b03d99819231435ce32
-//   ../claude-code/src/clean.ts 82a7b253012cbf2a05338c2fb1033f1dda80dcee
+//   ../claude-code/src/capture.ts 18d74554fa4516ce61c215bbe66f9b8e9db70388
+//   ../claude-code/src/clean.ts ead51c4258307656ab0981aa9d1b30934840e78e
 //   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   ../claude-code/src/core.ts 3183de3c4837f5994327eae15f50b7b584cb397f
+//   ../claude-code/src/core.ts 953718f3b9e264e73f13dbe6a356efa2f5109d3b
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
@@ -17,7 +17,7 @@
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
-//   ../claude-code/src/policy.ts e15d7c4791bc921a5144a61c47bc33c62421a04d
+//   ../claude-code/src/policy.ts 10431e1fc7af7babeed5994f76747f79d5095da2
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
@@ -377,6 +377,16 @@ function stripBlocks(text, names) {
 	}
 	return open === void 0 ? out + text.slice(from) : out;
 }
+/**
+* The line Claude Code 2.1.353 puts before a message from another session: "Another Claude
+* session sent a message:", then the `<cross-session-message>` block. It is removed only where
+* that block follows it, so a person who types the sentence keeps it.
+*/
+const PEER_LEAD = /(^|\n)[ \t]*Another Claude session sent a message:[ \t]*(?:\r?\n[ \t]*)?(?=<cross-session-message[\s>/])/g;
+/** `text` without the line that introduces a message from another session (PEER_LEAD). */
+function stripPeerLead(text) {
+	return text.replace(PEER_LEAD, "$1");
+}
 /** `text` without `<<name>>` sentinels, which Claude Code sends as prompts of its own. */
 function stripSentinels(text) {
 	return text.replace(/<<[A-Za-z][A-Za-z0-9_-]{0,63}>>/g, "");
@@ -419,7 +429,7 @@ function typedCommand(text) {
 * line. Undefined when what is left is not the person's words.
 */
 function stripInjected(text) {
-	const stripped = stripSentinels(stripBlocks(text, INJECTED));
+	const stripped = stripSentinels(stripBlocks(stripPeerLead(text), INJECTED));
 	const command = typedCommand(stripped);
 	if (command === "bad") return void 0;
 	if (command !== void 0) return command;
@@ -513,6 +523,8 @@ function turnKey(session, turn, role) {
 *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
 *   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
 *   the Claude Code plugin's hooks.
+* - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
+*   added, such as a message from another session or a background task's notice, or nothing.
 */
 const CAPTURE_COUNTS = [
 	"skipped_headless",
@@ -523,7 +535,8 @@ const CAPTURE_COUNTS = [
 	"truncated",
 	"spool_dropped",
 	"retries",
-	"skipped_unreadable"
+	"skipped_unreadable",
+	"skipped_empty"
 ];
 /** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
 const MAX_CAPTURE_COUNT = 1e5;
@@ -1464,6 +1477,17 @@ function denied(cwdPath, exclusions, homePath, platform = process.platform) {
 	return !exclusions.allow.some(matches);
 }
 /**
+* The environment variable that keeps a session's turns out of capture: `METAPHOR_CAPTURE=off`.
+* Hooks inherit the session's environment, so a person or a script that starts Claude Code with
+* it set captures nothing from that session. Only capture reads it, here in decide(): recall and
+* the `remember` tool keep working. Any other value, or none, leaves capture as the controls say.
+*/
+const CAPTURE_ENV = "METAPHOR_CAPTURE";
+/** Whether the session's environment turns capture off (CAPTURE_ENV). */
+function captureEnvOff(env) {
+	return env[CAPTURE_ENV]?.trim().toLowerCase() === "off";
+}
+/**
 * Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
 * both ask this, whether capture is on or off.
 */
@@ -1496,6 +1520,10 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 	if (!controls.on) return {
 		capture: false,
 		skip: "off"
+	};
+	if (captureEnvOff(env)) return {
+		capture: false,
+		skip: "paused"
 	};
 	if (!host().attended(env)) return {
 		capture: false,
@@ -1900,6 +1928,7 @@ function handle(input, context) {
 			const cleaned = clean(input.text, role);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
 			if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
+			if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
 			if (cleaned.kind !== "keep") return;
 			if (cleaned.truncated) count(dataDir, "truncated");
 			const key = turnKey(input.session, input.turn, role);

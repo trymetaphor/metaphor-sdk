@@ -111,7 +111,7 @@ export function pluginFor(options: Partial<CoreOptions> = {}): Plugin {
       const home = options.home ?? homedir();
       const dataDir =
         "dataDir" in options ? options.dataDir : pluginDataDir("opencode", process.env);
-      const core = new Core({ ...options, home, dataDir });
+      const core = new Core({ env: process.env, ...options, home, dataDir });
       useHost({ ...OPENCODE, remotes: (root) => core.knownRemotes(root) });
       const registered: Registration[] = [];
       let disposed: Promise<void> | undefined;

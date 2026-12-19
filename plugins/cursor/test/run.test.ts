@@ -116,6 +116,30 @@ describe("session start", () => {
     );
   });
 
+  it("doesn't say capture runs in a session started with METAPHOR_CAPTURE=off", async () => {
+    captureOn();
+    // The file store and a stub fetch, as recall's own tests use: the default store is the
+    // machine's keychain, or on a Linux runner without one this file, and recall would then ask
+    // the origin over the network.
+    const store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
+    await store.write(grant());
+    setRecall(dataDir, true);
+    env = { ...env, METAPHOR_CAPTURE: "off" };
+    const said = (await hook(sessionStart())).additional_context;
+    expect(said).toContain("recall is on");
+    expect(said).not.toContain("automatic capture is on");
+    const fetchFn = (async () =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: "- Naming: helpers start with read" }] },
+      })) as typeof fetch;
+    const answer = await hook(beforeSubmitPrompt(), { fetch: fetchFn, recallStore: store });
+    // Recall still answers the prompt, while capture keeps nothing of it.
+    expect(answer.additional_context).toContain("- Naming: helpers start with read");
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
   it("says nothing more while both are off", async () => {
     expect(await hook(sessionStart())).not.toHaveProperty("additional_context");
   });

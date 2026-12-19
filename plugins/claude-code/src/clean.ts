@@ -1,10 +1,11 @@
 // Cleaning a captured text before it is spooled (docs/auto-capture-design.md, section 1).
 //
 // 1. Strip what Claude Code or a hook put around the person's words: reminders, messages from
-//    other sessions, teammates, channels and webhooks, command output, notices from background
-//    tasks, and `<<name>>` sentinels such as `<<autonomous-loop>>`. A block is removed whole,
-//    outermost first, so a block nested in another of its kind can't leak its tail. An unclosed
-//    block is cut to the end of the text, so a wrapper can't leak by losing its close.
+//    other sessions with the line Claude Code puts before them, teammates, channels and
+//    webhooks, command output, notices from background tasks, and `<<name>>` sentinels such as
+//    `<<autonomous-loop>>`. A block is removed whole, outermost first, so a block nested in
+//    another of its kind can't leak its tail. An unclosed block is cut to the end of the text,
+//    so a wrapper can't leak by losing its close.
 // 2. A slash command keeps only the line that was typed, such as `/review 412`. It is read after
 //    step 1, so a command wrapper inside a reminder is never taken for the person's command.
 // 3. A prompt that still starts with a tag a person doesn't usually type, or with a `<<`
@@ -186,6 +187,19 @@ function stripBlocks(text: string, names: ReadonlySet<string>): string {
   return open === undefined ? out + text.slice(from) : out;
 }
 
+/**
+ * The line Claude Code 2.1.353 puts before a message from another session: "Another Claude
+ * session sent a message:", then the `<cross-session-message>` block. It is removed only where
+ * that block follows it, so a person who types the sentence keeps it.
+ */
+const PEER_LEAD =
+  /(^|\n)[ \t]*Another Claude session sent a message:[ \t]*(?:\r?\n[ \t]*)?(?=<cross-session-message[\s>/])/g;
+
+/** `text` without the line that introduces a message from another session (PEER_LEAD). */
+function stripPeerLead(text: string): string {
+  return text.replace(PEER_LEAD, "$1");
+}
+
 /** `text` without `<<name>>` sentinels, which Claude Code sends as prompts of its own. */
 function stripSentinels(text: string): string {
   return text.replace(/<<[A-Za-z][A-Za-z0-9_-]{0,63}>>/g, "");
@@ -239,7 +253,7 @@ function typedCommand(text: string): string | "bad" | undefined {
  * line. Undefined when what is left is not the person's words.
  */
 export function stripInjected(text: string): string | undefined {
-  const stripped = stripSentinels(stripBlocks(text, INJECTED));
+  const stripped = stripSentinels(stripBlocks(stripPeerLead(text), INJECTED));
   const command = typedCommand(stripped);
   if (command === "bad") return undefined;
   if (command !== undefined) return command;

@@ -137,6 +137,23 @@ describe("a session a person is at", () => {
     expect(envFor(dataDir, true)).toEqual({ CLAUDE_PLUGIN_DATA: dataDir, [ATTENDED_ENV]: "1" });
     expect(envFor(dataDir, false)).toEqual({ CLAUDE_PLUGIN_DATA: dataDir });
   });
+
+  it("takes only METAPHOR_CAPTURE from OpenCode's own environment", () => {
+    const processEnv = {
+      METAPHOR_CAPTURE: "off",
+      CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+      CLAUDE_PLUGIN_DATA: "/elsewhere",
+      [ATTENDED_ENV]: "1",
+    };
+    expect(envFor(dataDir, false, processEnv)).toEqual({
+      CLAUDE_PLUGIN_DATA: dataDir,
+      METAPHOR_CAPTURE: "off",
+    });
+    expect(envFor(dataDir, true, { HOME: "/home/someone" })).toEqual({
+      CLAUDE_PLUGIN_DATA: dataDir,
+      [ATTENDED_ENV]: "1",
+    });
+  });
 });
 
 describe("a turn's reply", () => {
@@ -234,6 +251,25 @@ describe("capture", () => {
     expect(spooled(dataDir)).toEqual([]);
     expect(work).toEqual([]);
     expect(Object.values(takeCounts(dataDir)).reduce((a, b) => a + (b ?? 0), 0)).toBeGreaterThan(0);
+  });
+
+  it("keeps nothing of a run started with METAPHOR_CAPTURE=off, and still recalls", async () => {
+    captureOn();
+    await recallOn();
+    const plugin = core({ env: { METAPHOR_CAPTURE: "off" } });
+    const block = await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
+    expect(block).toContain(LINE);
+    expect(plugin.idleTurn(SESSION, [])).toBeUndefined();
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir)).toEqual([]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_paused: 2 });
+    // Any other value leaves capture as the controls say.
+    await core({ env: { METAPHOR_CAPTURE: "on" } }).onPrompt({
+      session: session(),
+      messageID: MESSAGE,
+      text: PROMPT,
+    });
+    expect(spooled(dataDir).map((turn) => turn.text)).toEqual([PROMPT]);
   });
 
   it("keeps nothing and sends nothing while capture is off", async () => {
@@ -353,6 +389,15 @@ describe("the session's instructions", () => {
     rmSync(join(dataDir, "capture.json"));
     setRecall(dataDir, false);
     expect(plugin.instructionsFor(session())).toEqual({ remove: true });
+  });
+
+  it("don't say capture runs in a run started with METAPHOR_CAPTURE=off", async () => {
+    captureOn();
+    await recallOn();
+    const put = core({ env: { METAPHOR_CAPTURE: "off" } }).instructionsFor(session());
+    const line = put && "put" in put ? put.put : "";
+    expect(line).toContain("recall is on");
+    expect(line).not.toContain("automatic capture is on");
   });
 
   it("are never given to a session no person is at", () => {

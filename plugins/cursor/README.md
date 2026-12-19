@@ -51,6 +51,8 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' turns, background agents' sessions, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Each turn is sent once: the server keeps a turn sent twice as one.
 
+To keep a session out of capture, start Cursor with `METAPHOR_CAPTURE=off` in its environment. Nothing that session's turns say is captured, while recall keeps working. Any other value leaves capture as `on` and `off` set it.
+
 The agent's reply is held on disk until Cursor says the turn completed, so a reply from a turn you stopped is never kept.
 
 ## What it runs and stores

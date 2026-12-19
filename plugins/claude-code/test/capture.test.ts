@@ -191,7 +191,8 @@ describe("a captured turn", () => {
     });
     reply("Done.\n<persisted-output>Output saved to a file.</persisted-output>");
     expect(spooled(dataDir).map((t) => [t.role, t.text])).toEqual([["assistant", "Done."]]);
-    expect(takeCounts(dataDir)).toEqual({ skipped_injected: 1 });
+    // The teammate's message leaves nothing once stripped; the unknown wrapper is skipped whole.
+    expect(takeCounts(dataDir)).toEqual({ skipped_empty: 1, skipped_injected: 1 });
   });
 
   it("skips a background job that reports the cli entry point", () => {

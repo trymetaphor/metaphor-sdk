@@ -4,7 +4,7 @@
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
 //   src/run.ts 998cacaf2006ab4629fde389e1c4e6c39a0719ab
 
-import { F as remotesNeeded, I as remotesRootOf, N as readControls, P as readRemotes, R as host, S as handle, x as dataDirOf, z as useHost } from "./sender.mjs";
+import { B as useHost, F as readRemotes, I as remotesNeeded, L as remotesRootOf, P as readControls, S as handle, x as dataDirOf, z as host } from "./sender.mjs";
 import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
 import { N as marked, s as PROMPT_DEADLINE_MS } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";

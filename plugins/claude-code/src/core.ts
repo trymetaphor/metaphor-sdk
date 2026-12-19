@@ -51,6 +51,7 @@ export {
   sessionIdOf,
 } from "./payload.ts";
 export {
+  CAPTURE_ENV,
   CONFIG_FILE,
   type Controls,
   type Exclusions,

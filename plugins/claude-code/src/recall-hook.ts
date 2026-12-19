@@ -94,7 +94,7 @@ export function sessionStart(
   }
   const brief = readBrief(dataDir, projectIdOf(input.cwd), now);
   const parts: string[] = [];
-  const said = sessionContextOf(dataDir);
+  const said = sessionContextOf(dataDir, context.env);
   if (said !== undefined) parts.push(said);
   let lines = 0;
   if (brief !== undefined && brief.lines.length > 0) {

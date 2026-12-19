@@ -9,6 +9,8 @@
 // the person meant to keep out can't be known. When capture is on, a turn is still skipped, in
 // this order, when:
 //
+// - the session's environment says METAPHOR_CAPTURE=off, which keeps one session's turns out
+//   while recall and `remember` still work in it (CAPTURE_ENV);
 // - no person is at the run (headless: `claude -p`, the Agent SDK, a background job, CI);
 // - it comes from a subagent;
 // - capture is paused, until a time or for one session;
@@ -424,6 +426,19 @@ export function denied(
 
 export type Skip = "off" | "headless" | "subagent" | "paused" | "denied";
 
+/**
+ * The environment variable that keeps a session's turns out of capture: `METAPHOR_CAPTURE=off`.
+ * Hooks inherit the session's environment, so a person or a script that starts Claude Code with
+ * it set captures nothing from that session. Only capture reads it, here in decide(): recall and
+ * the `remember` tool keep working. Any other value, or none, leaves capture as the controls say.
+ */
+export const CAPTURE_ENV = "METAPHOR_CAPTURE";
+
+/** Whether the session's environment turns capture off (CAPTURE_ENV). */
+export function captureEnvOff(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env[CAPTURE_ENV]?.trim().toLowerCase() === "off";
+}
+
 export interface Where {
   readonly session: SessionId;
   readonly cwd: string | undefined;
@@ -482,6 +497,7 @@ export function decide(
   platform: NodeJS.Platform = process.platform,
 ): { readonly capture: true } | { readonly capture: false; readonly skip: Skip } {
   if (!controls.on) return { capture: false, skip: "off" };
+  if (captureEnvOff(env)) return { capture: false, skip: "paused" };
   if (!host().attended(env)) return { capture: false, skip: "headless" };
   if (where.subagent) return { capture: false, skip: "subagent" };
   const skip = excluded(controls.exclusions, where, home, now, platform);

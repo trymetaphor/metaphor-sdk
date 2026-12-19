@@ -61,6 +61,10 @@ Installing the plugin captures nothing. Only you can turn it on, with `/metaphor
 
 Capture signs in on its own, with a grant that allows capture and nothing else. Turning it off revokes that grant and leaves the MCP tools signed in.
 
+To keep one session out of capture, start Claude Code with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off claude`. Nothing that session's turns say is captured, while recall and the `remember` tool keep working in it. Use it for sessions a script starts and feeds its own prompts. Any other value leaves capture as `/metaphor:capture` set it.
+
+Capture also skips a message from another Claude session, which Claude Code submits as a prompt you never typed.
+
 ## Recall before each prompt
 
 Recall adds what your memory holds to the session without being asked: a short brief when a session starts, and lines that match each prompt you type. Claude reads them as hidden context, so you see nothing and Claude doesn't need to call `recall` for them. The plugin's `metaphor-memory` skill tells Claude what those lines are.

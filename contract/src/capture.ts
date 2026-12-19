@@ -38,6 +38,8 @@ export const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(
  *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
  *   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
  *   the Claude Code plugin's hooks.
+ * - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
+ *   added, such as a message from another session or a background task's notice, or nothing.
  */
 export const CAPTURE_COUNTS = [
   "skipped_headless",
@@ -49,6 +51,7 @@ export const CAPTURE_COUNTS = [
   "spool_dropped",
   "retries",
   "skipped_unreadable",
+  "skipped_empty",
 ] as const;
 export type CaptureCount = (typeof CAPTURE_COUNTS)[number];
 
@@ -119,6 +122,7 @@ export function captureCountsOf(value: unknown): Record<CaptureCount, number> {
     spool_dropped: read("spool_dropped"),
     retries: read("retries"),
     skipped_unreadable: read("skipped_unreadable"),
+    skipped_empty: read("skipped_empty"),
   };
 }
 

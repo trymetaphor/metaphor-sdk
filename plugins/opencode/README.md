@@ -59,6 +59,8 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Each turn is sent once: the server keeps a turn sent twice as one.
 
+To keep a run out of capture, start OpenCode with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off opencode`. OpenCode serves every session from one process, so no session of that run is captured, while recall keeps working. Any other value leaves capture as `on` and `off` set it.
+
 The reply is read once the session is idle and its background work, such as a shell or a subagent, has finished. Only a reply that finished on its own is kept, so a turn you stopped keeps your prompt and no reply.
 
 ## What it runs and stores

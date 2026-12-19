@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts 28a8fac54b865bb21d5ee2467cc52fbe2c0d48d9
+//   ../../contract/src/capture.ts 175706be6b4e629b28e0c871b2d1188e784f7097
 //   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
 //   src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
@@ -63,6 +63,8 @@ const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(?:\.\d{
 *   documents it, a field missing, unknown or of another type, so it sent nothing rather than
 *   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
 *   the Claude Code plugin's hooks.
+* - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
+*   added, such as a message from another session or a background task's notice, or nothing.
 */
 const CAPTURE_COUNTS = [
 	"skipped_headless",
@@ -73,7 +75,8 @@ const CAPTURE_COUNTS = [
 	"truncated",
 	"spool_dropped",
 	"retries",
-	"skipped_unreadable"
+	"skipped_unreadable",
+	"skipped_empty"
 ];
 /** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
 const MAX_CAPTURE_COUNT = 1e5;

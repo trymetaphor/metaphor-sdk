@@ -4,7 +4,7 @@
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
 
-import { F as excluded, I as readControls, P as request, R as host, S as GrantStore, T as PRODUCTION_ORIGIN, W as clean, w as recallSignedIn } from "./host.mjs";
+import { G as clean, I as excluded, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";

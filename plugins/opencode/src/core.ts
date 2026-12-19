@@ -8,7 +8,8 @@
 // - Nothing is spawned. The sender and recall's refresher run in this process, after the hook has
 //   returned, and a hook never waits on them.
 // - The process has no environment per session. Each call builds one (envFor), which says where
-//   the plugin keeps its files and whether a person is at the session.
+//   the plugin keeps its files, whether a person is at the session and, from the process's own
+//   environment, whether METAPHOR_CAPTURE=off keeps every session of this run out of capture.
 // - A prompt's turn is kept in memory until the session goes idle, when its reply is read.
 // - git never runs while the process waits. Each prompt reads its repo's remotes as a child it
 //   awaits, within recall's deadline, and capture's and recall's checks answer from what it read
@@ -17,6 +18,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import {
+  CAPTURE_ENV,
   count,
   type Fetch,
   GrantStore,
@@ -77,6 +79,12 @@ export interface CoreOptions {
   readonly background?: (work: () => Promise<unknown>) => void;
   /** The sessions whose waiting turn, remotes and instructions line are kept. MAX_SESSIONS by default. */
   readonly maxSessions?: number;
+  /**
+   * The OpenCode process's environment, as plugin.ts reads it. Only METAPHOR_CAPTURE is taken
+   * from it (envFor): set to `off` when OpenCode started, it keeps the run's sessions out of
+   * capture while recall still works, as in Claude Code. None by default.
+   */
+  readonly env?: Env;
 }
 
 /** Whether a person is at `session`: a session of their own, not a subagent's or an automation's. */
@@ -84,11 +92,16 @@ export function attendedSession(session: Session): boolean {
   return session.parentID === undefined && !session.id.startsWith(RUN_SESSION_PREFIX);
 }
 
-/** The environment the capture core reads for one call. */
-export function envFor(dataDir: string, attended: boolean): Env {
-  return attended
-    ? { CLAUDE_PLUGIN_DATA: dataDir, [ATTENDED_ENV]: "1" }
-    : { CLAUDE_PLUGIN_DATA: dataDir };
+/**
+ * The environment the capture core reads for one call. `processEnv` is the OpenCode process's:
+ * only METAPHOR_CAPTURE is copied from it, so nothing else there changes what capture decides.
+ */
+export function envFor(dataDir: string, attended: boolean, processEnv: Env = {}): Env {
+  const env: Record<string, string> = { CLAUDE_PLUGIN_DATA: dataDir };
+  if (attended) env[ATTENDED_ENV] = "1";
+  const capture = processEnv[CAPTURE_ENV];
+  if (capture !== undefined) env[CAPTURE_ENV] = capture;
+  return env;
 }
 
 /**
@@ -231,7 +244,7 @@ export class Core {
     const session = sessionIdOf(input.session.id);
     if (dataDir === undefined || session === undefined) return undefined;
     const attended = attendedSession(input.session);
-    const env = envFor(dataDir, attended);
+    const env = envFor(dataDir, attended, this.#options.env);
     const cwd = input.session.directory;
     const turn = promptIdOf(input.messageID);
     const startedAt = input.startedAt ?? this.#clock();
@@ -303,7 +316,7 @@ export class Core {
     if (dataDir === undefined || !attendedSession(session)) return undefined;
     let line: string | undefined;
     try {
-      line = sessionContextOf(dataDir);
+      line = sessionContextOf(dataDir, envFor(dataDir, true, this.#options.env));
     } catch {
       this.countError();
       return undefined;
@@ -381,7 +394,7 @@ export class Core {
           subagent: input.session.parentID !== undefined,
           text,
         },
-        { env: envFor(dataDir, true), home, now: this.#now() },
+        { env: envFor(dataDir, true, this.#options.env), home, now: this.#now() },
       );
       if (!captureOn(dataDir)) return;
     } catch {

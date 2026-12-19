@@ -78,6 +78,7 @@ export function handle(input: HookInput, context: Context): void {
       const cleaned = clean(input.text, role);
       if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
       if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
+      if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
       if (cleaned.kind !== "keep") return;
       if (cleaned.truncated) count(dataDir, "truncated");
       const key = turnKey(input.session, input.turn, role);
