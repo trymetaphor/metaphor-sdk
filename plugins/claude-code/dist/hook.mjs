@@ -2,11 +2,11 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
-//   src/run.ts 998cacaf2006ab4629fde389e1c4e6c39a0719ab
+//   src/run.ts 16bc88bdbac35a44ed59326cbc7abc2163bcab21
 
 import { B as useHost, F as readRemotes, I as remotesNeeded, L as remotesRootOf, P as readControls, S as handle, x as dataDirOf, z as host } from "./sender.mjs";
 import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
-import { N as marked, s as PROMPT_DEADLINE_MS } from "./recall-late.mjs";
+import { M as marked } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
@@ -55,7 +55,7 @@ const SESSION_REMOTES_MS = 1e3;
 /**
 * Reads the remotes of `cwd`'s repo once, without blocking, and cut off after `ms`, when a list
 * names a remote. Every folder check in this run, capture's and recall's, then answers from that
-* one read (Host.remotes), so git can't hold a prompt past its deadline: remotes not read in time
+* one read (Host.remotes), so git can't hold a prompt past its bound: remotes not read in time
 * deny the turn. Returns what puts the host back.
 */
 async function readRemotesAhead(dataDir, cwd, ms) {
@@ -131,7 +131,7 @@ async function runHook(stdin, env, options = {}) {
 			return;
 		}
 		const clock = options.clock ?? (() => performance.now());
-		const left = (options.deadlineMs ?? 1e3) - (clock() - (options.startedAt ?? 0));
+		const left = 240 - (clock() - (options.startedAt ?? 0));
 		const restore = await readRemotesAhead(dataDir, hook.cwd, left);
 		try {
 			capture(hook, env, home, now);

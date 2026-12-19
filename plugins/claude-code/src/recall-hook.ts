@@ -1,13 +1,11 @@
 // Recall in Claude Code's hooks: what a session starts with, what a prompt gets, and what is
 // cleared when a session ends or the person forgets something.
 //
-// Nothing here waits on the network past PROMPT_DEADLINE_MS, or answers past PROMPT_BUDGET_MS,
-// and nothing here starts a process. SessionStart reads only local files: the brief comes from
-// the cache, and the session's background hook fetches a newer one for the next session
-// (background.ts). A prompt's recall counts its deadline from the process's start, so Node's boot
-// and capture's work count too. A recall that misses it adds nothing now: the prompt's background
-// hook asks again where no prompt waits, and what it brings back is added to the next prompt
-// (recall-late.ts).
+// Nothing here waits on the network past PROMPT_DEADLINE_MS, which is none, or answers past
+// PROMPT_BUDGET_MS, and nothing here starts a process. SessionStart reads only local files: the
+// brief comes from the cache, and the session's background hook fetches a newer one for the next
+// session (background.ts). A prompt's recall is handed to its background hook, which asks where
+// no prompt waits, and what it brings back is added to the next prompt (recall-late.ts).
 //
 // The person sees none of it. What a hook adds goes in Claude Code's additionalContext, which the
 // interface doesn't show as a message, and no hook prints anything else.
@@ -52,7 +50,12 @@ import { PLUGIN_VERSION } from "./version.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export { PROMPT_BUDGET_MS, PROMPT_DEADLINE_MS, RESERVE_MS } from "./prompt-wait.ts";
+export {
+  PROMPT_BUDGET_MS,
+  PROMPT_DEADLINE_MS,
+  PROMPT_REMOTES_MS,
+  RESERVE_MS,
+} from "./prompt-wait.ts";
 
 export interface HookContext {
   readonly dataDir: string;

@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
-//   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
+//   ../claude-code/src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
 
 import { G as clean, I as excluded, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";

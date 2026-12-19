@@ -18,12 +18,15 @@ import { homedir } from "node:os";
 import { BRIEF_FRESH_MS, type BriefOutcome, refreshBrief } from "./brief.ts";
 import { dataDirOf } from "./capture.ts";
 import { type Fetch, GrantStore, recallSignedIn, type SessionId } from "./core.ts";
+import { takeHookStats } from "./hook-stats.ts";
+import { host } from "./host.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
 import { pruneCaches, questionOf, recallAllowed, recallOn } from "./recall.ts";
 import { projectIdOf, readBrief } from "./recall-cache.ts";
 import { awaitVerdict, type LateOutcome, runLate, type VerdictWait } from "./recall-late.ts";
 import { type RefreshOutcome, refreshRecall } from "./refresh.ts";
 import { parsed, readStdin } from "./stdin.ts";
+import { PLUGIN_VERSION } from "./version.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -153,6 +156,8 @@ class Work {
       {
         ...this.#ask(),
         clock: this.#clock,
+        // The prompt hook asks nothing itself (D713), so a prompt's counts go out with this.
+        hookStats: () => takeHookStats(this.dataDir, host().client, PLUGIN_VERSION),
         ...(lateMaxMs === undefined ? {} : { maxMs: lateMaxMs }),
         ...(lateCheckMs === undefined ? {} : { checkMs: lateCheckMs }),
       },

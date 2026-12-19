@@ -2,11 +2,11 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/background-main.ts f9e3fcd69ba9b7bacf11f8682cf1b4353a874449
-//   src/background.ts 0a0e6337e3c253534448561456d14fdd3baed1f5
+//   src/background.ts 1be6bdca622a11c79f8f909c306e1469e6f0403c
 
-import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
-import { f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
-import { I as pruneCaches, L as questionOf, R as recallAllowed, g as projectIdOf, o as runLate, t as awaitVerdict, v as readBrief, z as recallOn } from "./recall-late.mjs";
+import { i as BRIEF_FRESH_MS, n as takeHookStats, o as refreshBrief } from "./hook-stats.mjs";
+import { f as recallSignedIn, k as PLUGIN_VERSION, u as GrantStore, x as dataDirOf, z as host } from "./sender.mjs";
+import { F as pruneCaches, I as questionOf, L as recallAllowed, R as recallOn, _ as readBrief, h as projectIdOf, o as runLate, t as awaitVerdict } from "./recall-late.mjs";
 import { g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
 import { o as parsed, s as readStdin } from "./typed.mjs";
@@ -108,6 +108,7 @@ var Work = class {
 		}, {
 			...this.#ask(),
 			clock: this.#clock,
+			hookStats: () => takeHookStats(this.dataDir, host().client, PLUGIN_VERSION),
 			...lateMaxMs === void 0 ? {} : { maxMs: lateMaxMs },
 			...lateCheckMs === void 0 ? {} : { checkMs: lateCheckMs }
 		});

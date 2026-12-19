@@ -2,7 +2,7 @@
 // environment: METAPHOR_CAPTURE=off (policy.ts) and the line before a message from another
 // session (clean.ts).
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +16,9 @@ import {
   NO_EXCLUSIONS,
   SIGNED_IN_FILE,
 } from "../src/policy.ts";
-import { setRecall } from "../src/recall.ts";
+import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
+import { LATE_DIR } from "../src/recall-cache.ts";
+import { TURN_SUFFIX } from "../src/recall-late.ts";
 import { run, runHook } from "../src/run.ts";
 import { sessionContextOf } from "../src/session-context.ts";
 import { spooled, takeCounts } from "../src/spool.ts";
@@ -150,8 +152,13 @@ describe("METAPHOR_CAPTURE=off", () => {
       off,
       { ...options, startedAt: performance.now() },
     );
-    expect(out).toContain(line);
-    expect(sent.length).toBeGreaterThan(0);
+    // The prompt hook waits for no recall (D713): it names one for its background hook to ask.
+    expect(out).toBeUndefined();
+    const word = readFileSync(
+      join(dataDir, RECALL_CACHE_DIR, LATE_DIR, `${SESSION}${TURN_SUFFIX}`),
+      "utf8",
+    );
+    expect(word).toMatch(/^\S+ [0-9a-f]{32} /);
     expect(spooled(dataDir)).toEqual([]);
   });
 });

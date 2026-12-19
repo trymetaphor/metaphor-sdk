@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts e06363a74ee79d9a9db3a7ad0d8674e666a75165
+//   ../claude-code/src/recall-command.ts 4535273a34bb8dac60f219f4734260f965d9e4c9
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
 //   src/controls.ts 12667e93896d8ecbd06a5def1f7235363a74d324
@@ -91,12 +91,13 @@ function notice(context) {
 		const held = heldText(context.dataDir, void 0, (context.now ?? Date.now)());
 		return held === void 0 ? already : `${already}\n${held}`;
 	}
-	const late = context.carriedAfterMs === void 0 ? `If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.` : `If Metaphor takes longer than ${secondsOf(context.carriedAfterMs)}, the prompt goes on without it, and what it finds is added to your next prompt.`;
+	const after = context.carriedAfterMs;
+	const late = after === void 0 ? ` If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.` : after > 0 ? ` If Metaphor takes longer than ${secondsOf(after)}, the prompt goes on without it, and what it finds is added to your next prompt.` : "";
 	return [
-		`Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
+		after === 0 ? `Recall adds what your Metaphor memory holds about a prompt to your next one, if it finds it in time, before ${host().assistant}'s agent reads it. Your prompt never waits for it.` : `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",
 		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
-		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. ${late}`,
+		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
 		"Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
 		"",

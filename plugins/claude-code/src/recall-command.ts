@@ -52,7 +52,10 @@ export interface RecallCommandContext {
   readonly origin?: string;
   readonly open?: SignInOptions["open"];
   readonly listen?: SignInOptions["listen"];
-  /** The prompt's own deadline, when the host carries a late recall to the next prompt. */
+  /**
+   * The prompt's own wait, when the host carries a late recall to the next prompt: 0 when the
+   * prompt waits for none, and every recall goes to the next prompt.
+   */
   readonly carriedAfterMs?: number;
 }
 
@@ -121,16 +124,23 @@ function notice(context: RecallCommandContext): string {
     const held = heldText(context.dataDir, undefined, (context.now ?? Date.now)());
     return held === undefined ? already : `${already}\n${held}`;
   }
+  const after = context.carriedAfterMs;
   const late =
-    context.carriedAfterMs === undefined
-      ? `If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.`
-      : `If Metaphor takes longer than ${secondsOf(context.carriedAfterMs)}, the prompt goes on without it, and what it finds is added to your next prompt.`;
+    after === undefined
+      ? ` If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.`
+      : after > 0
+        ? ` If Metaphor takes longer than ${secondsOf(after)}, the prompt goes on without it, and what it finds is added to your next prompt.`
+        : "";
+  const adds =
+    after === 0
+      ? `Recall adds what your Metaphor memory holds about a prompt to your next one, if it finds it in time, before ${host().assistant}'s agent reads it. Your prompt never waits for it.`
+      : `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`;
   return [
-    `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
+    adds,
     "",
     "What is sent: each prompt you type, as a question to your own memory at " +
       `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
-    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions. ${late}`,
+    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
     "Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
     "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
     "",

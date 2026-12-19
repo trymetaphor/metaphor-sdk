@@ -20,7 +20,7 @@ import {
   endSession,
   forgotten,
   type HookContext,
-  PROMPT_DEADLINE_MS,
+  PROMPT_REMOTES_MS,
   promptRecall,
   sessionStart,
 } from "./recall-hook.ts";
@@ -103,7 +103,7 @@ export const SESSION_REMOTES_MS = 1000;
 /**
  * Reads the remotes of `cwd`'s repo once, without blocking, and cut off after `ms`, when a list
  * names a remote. Every folder check in this run, capture's and recall's, then answers from that
- * one read (Host.remotes), so git can't hold a prompt past its deadline: remotes not read in time
+ * one read (Host.remotes), so git can't hold a prompt past its bound: remotes not read in time
  * deny the turn. Returns what puts the host back.
  */
 async function readRemotesAhead(
@@ -190,7 +190,9 @@ export async function runHook(
       return undefined;
     }
     const clock = options.clock ?? (() => performance.now());
-    const left = (options.deadlineMs ?? PROMPT_DEADLINE_MS) - (clock() - (options.startedAt ?? 0));
+    // Git has a bound of its own: recall waits for nothing, but a list that names a remote can't
+    // be checked without one.
+    const left = PROMPT_REMOTES_MS - (clock() - (options.startedAt ?? 0));
     const restore = await readRemotesAhead(dataDir, hook.cwd, left);
     try {
       capture(hook, env, home, now);

@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -17,13 +18,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runBackground } from "../src/background.ts";
 import { BRIEF_NOTE } from "../src/brief.ts";
 import { runControls } from "../src/controls.ts";
 import { CLAUDE_CODE, GrantStore, type SessionId, useHost } from "../src/core.ts";
 import { host } from "../src/host.ts";
 import type { PromptId } from "../src/payload.ts";
-import { readRemotes } from "../src/policy.ts";
-import { CARRIED_NOTE, PROMPT_NOTE, RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
+import { readRemotes, SIGNED_IN_FILE } from "../src/policy.ts";
+import { CARRIED_NOTE, RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import {
   BRIEF_DIR,
   CARRY_DIR,
@@ -35,9 +37,15 @@ import {
   putCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { PROMPT_BUDGET_MS, PROMPT_DEADLINE_MS, RESERVE_MS } from "../src/recall-hook.ts";
+import {
+  PROMPT_BUDGET_MS,
+  PROMPT_DEADLINE_MS,
+  PROMPT_REMOTES_MS,
+  RESERVE_MS,
+} from "../src/recall-hook.ts";
 import { claimLate, noteTurn, TURN_SUFFIX, VERDICT_WAIT_MS } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
+import { SPOOL_DIR } from "../src/spool.ts";
 import { ATTENDED, gitRepo } from "./fixtures.ts";
 import {
   exampleGrant,
@@ -196,10 +204,11 @@ describe("SessionStart", () => {
 
 describe("UserPromptSubmit", () => {
   it("adds what recall found as hidden context, and prints nothing else", async () => {
+    useGrantId(dataDir, GID);
+    putCarry(dataDir, S, GID, [TWO], NOW);
     const out = vi.spyOn(process.stdout, "write");
     const err = vi.spyOn(process.stderr, "write");
     const text = added(await prompt(), "UserPromptSubmit");
-    expect(text).toContain(PROMPT_NOTE);
     expect(text).toContain(TWO);
     expect(out).not.toHaveBeenCalled();
     expect(err).not.toHaveBeenCalled();
@@ -227,15 +236,14 @@ describe("UserPromptSubmit", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("never adds a line twice in a session, from the brief, a carry or a recall", async () => {
+  it("never adds a line twice in a session, from the brief or a carry", async () => {
     putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
     await start();
-    answer = () => recallAnswer([ONE, TWO].join("\n"));
+    putCarry(dataDir, S, GID, [ONE, TWO], NOW);
     const text = added(await prompt(), "UserPromptSubmit");
     expect(text).toContain(TWO);
     expect(text).not.toContain(ONE);
-    putCarry(dataDir, S, GID, [TWO, THREE], NOW);
-    answer = () => recallAnswer(ONE);
+    putCarry(dataDir, S, GID, [ONE, TWO, THREE], NOW);
     const next = added(await prompt("And the ledger database?"), "UserPromptSubmit");
     expect(next).toContain(THREE);
     expect(next).not.toContain(TWO);
@@ -299,11 +307,11 @@ function answersAt(ms: number, startedAt: number): typeof fetch {
   }) as typeof fetch;
 }
 
-describe("the deadline", () => {
-  it("waits about a second for recall, with a reserve inside the budget for the writes after it", () => {
-    // stage-6-launch D553: about 1 s, until server recall is fast enough to lower it (D554).
-    expect(PROMPT_DEADLINE_MS).toBe(1000);
-    expect(PROMPT_DEADLINE_MS + RESERVE_MS).toBe(PROMPT_BUDGET_MS);
+describe("the wait", () => {
+  it("never waits for recall, and keeps a reserve inside the budget for the writes after git", () => {
+    // stage-6-launch D713: recall must not delay the person's prompt.
+    expect(PROMPT_DEADLINE_MS).toBe(0);
+    expect(Math.max(PROMPT_DEADLINE_MS, PROMPT_REMOTES_MS) + RESERVE_MS).toBe(PROMPT_BUDGET_MS);
   });
 
   it("answers well inside the timeout Claude Code kills the prompt hook at", () => {
@@ -315,22 +323,41 @@ describe("the deadline", () => {
     expect(VERDICT_WAIT_MS).toBeGreaterThanOrEqual(PROMPT_BUDGET_MS + 700);
   });
 
-  it("adds a recall that answers at 700 ms to the prompt it was asked for", async () => {
+  it("hands even a recall that would answer at once to the next prompt, asking nothing itself", async () => {
     const started = performance.now();
-    const out = await prompt(QUESTION, {}, { startedAt: started, fetch: answersAt(700, started) });
-    expect(added(out, "UserPromptSubmit")).toContain(TWO);
-    expect(named()).toBe(false);
-    expect(verdict()).toBe(`${TURN} - -`);
+    const out = await prompt(QUESTION, {}, { startedAt: started, fetch: answersAt(0, started) });
+    expect(out).toBeUndefined();
+    // Nothing sent, so nothing waited on.
+    expect(sent).toHaveLength(0);
+    expect(named()).toBe(true);
   });
 
-  it("hands a recall that answers at 1,200 ms to the next prompt, within the timeout", async () => {
-    const started = performance.now();
-    const out = await prompt(QUESTION, {}, { startedAt: started, fetch: answersAt(1200, started) });
-    const took = performance.now() - started;
+  it("adds what it handed on to the next prompt, through both hooks run side by side", async () => {
+    writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+    const stdin = JSON.stringify({
+      session_id: SESSION,
+      cwd: folder,
+      hook_event_name: "UserPromptSubmit",
+      prompt: QUESTION,
+      prompt_id: TURN,
+    });
+    // As Claude Code starts them: together, with the background hook's default wait for the word.
+    const [out, behind] = await Promise.all([
+      runHook(stdin, env(), options()),
+      runBackground(stdin, env(), {
+        home: root,
+        clock: () => NOW,
+        fetch: fakeFetch(sent, (url, body) => answer(url, body)),
+        store,
+        origin: ORIGIN,
+      }),
+    ]);
     expect(out).toBeUndefined();
-    expect(named()).toBe(true);
-    expect(took).toBeLessThan(PROMPT_BUDGET_MS + 700);
-    expect(took).toBeLessThan(promptHookTimeoutMs());
+    expect(behind).toMatchObject({ verdict: "late", late: "kept" });
+    expect(sent).toHaveLength(1);
+    const next = added(await prompt("And the ledger database?"), "UserPromptSubmit");
+    expect(next).toContain(CARRIED_NOTE);
+    expect(next).toContain(TWO);
   });
 
   it("adds nothing when recall is late, names a late recall, and returns in time", async () => {
@@ -338,6 +365,7 @@ describe("the deadline", () => {
     const started = performance.now();
     expect(await prompt()).toBeUndefined();
     const took = performance.now() - started;
+    expect(sent).toHaveLength(0);
     expect(named()).toBe(true);
     // The budget, with room for a loaded machine.
     expect(took).toBeLessThan(PROMPT_BUDGET_MS + 700);
@@ -369,8 +397,14 @@ describe("the deadline", () => {
     expect(existsSync(cache(LATE_DIR, SESSION))).toBe(false);
   });
 
-  it("asks nothing once the hook's own start used the deadline up", async () => {
-    const out = await prompt(QUESTION, {}, { startedAt: performance.now() - PROMPT_DEADLINE_MS });
+  it("asks nothing once the hook's own start used a deadline up", async () => {
+    // A wait of its own: at the default of none, every prompt is past it.
+    const deadlineMs = 500;
+    const out = await prompt(
+      QUESTION,
+      {},
+      { startedAt: performance.now() - deadlineMs, deadlineMs },
+    );
     expect(out).toBeUndefined();
     expect(sent).toHaveLength(0);
     expect(named()).toBe(true);
@@ -387,19 +421,19 @@ describe("the deadline", () => {
     for (const [i, each] of answers.entries()) {
       answer = each;
       const started = performance.now();
-      // Without a turn ID, so the hook starts the sign-in's renewal itself, as before.
-      expect(await prompt(`${QUESTION} ${i}`, { prompt_id: undefined })).toBeUndefined();
-      expect(performance.now() - started).toBeLessThan(PROMPT_DEADLINE_MS + 700);
+      expect(await prompt(`${QUESTION} ${i}`)).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(PROMPT_BUDGET_MS + 700);
     }
-    expect(refreshes).toBe(1);
-    expect(verdict()).toBeUndefined();
+    // The prompt hook never reaches the network: the background hook asks, and renews.
+    expect(sent).toHaveLength(0);
+    expect(refreshes).toBe(0);
   });
 
-  it("leaves the sign-in's renewal to the background hook when the turn has an ID", async () => {
+  it("leaves the ask, and any renewal of the sign-in, to the background hook", async () => {
     answer = () => new Response("", { status: 401 });
     expect(await prompt()).toBeUndefined();
     expect(refreshes).toBe(0);
-    expect(verdict()).toBe(`${TURN} - refresh`);
+    expect(verdict()).toMatch(new RegExp(`^${TURN} [0-9a-f]{32} -$`));
   });
 
   it("never fails a prompt on a cache it can't use", async () => {
@@ -465,12 +499,13 @@ describe("clearing what recall cached", () => {
   it("says, before recall is allowed, that a late recall comes with the next prompt", async () => {
     setRecall(dataDir, false);
     const text = await runControls(["recall", "on"], controls());
-    // D111's approved words, with the wait D553 set: the sentence quotes the wait, not the budget.
-    expect(PROMPT_DEADLINE_MS).toBe(1000);
+    // D111's words, with no wait (D713): the prompt never waits, and no number is quoted.
+    expect(PROMPT_DEADLINE_MS).toBe(0);
     expect(text).toContain(
-      "If Metaphor takes longer than 1 second, the prompt goes on without it, and what it finds is added to your next prompt.",
+      "Recall adds what your Metaphor memory holds about a prompt to your next one, if it finds it in time, before Claude's agent reads it.",
     );
-    expect(text).toContain("added to your next prompt");
+    expect(text).toContain("Your prompt never waits for it.");
+    expect(text).not.toMatch(/longer than|\d seconds?/);
   });
 
   it("when recall is turned off", async () => {
@@ -522,6 +557,8 @@ describe("reading a repo's remotes", () => {
       join(dataDir, "capture.json"),
       JSON.stringify({ on: true, deny: ["git.example.com/other"], allow: [] }),
     );
+    // Capture signed in, so a turn the remotes allow is spooled.
+    writeFileSync(join(dataDir, SIGNED_IN_FILE), "");
     const realGit = execFileSync("/usr/bin/env", ["which", "git"], { encoding: "utf8" }).trim();
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
@@ -531,6 +568,9 @@ describe("reading a repo's remotes", () => {
     process.env.PATH = `${bin}:${path ?? ""}`;
   }
 
+  const spooled = (): boolean =>
+    existsSync(join(dataDir, SPOOL_DIR)) && readdirSync(join(dataDir, SPOOL_DIR)).length > 0;
+
   const runs = (): number =>
     existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
 
@@ -539,14 +579,16 @@ describe("reading a repo's remotes", () => {
     async () => {
       withGit(() => "#!/bin/sh\nexec sleep 30\n");
       const before = host();
-      // A short deadline of its own keeps the bound under git's own kill at 1,500 ms
-      // (GIT_TIMEOUT_MS), so a hook that waited for that kill instead of its deadline fails here.
-      const deadlineMs = 200;
+      // The bound stays under git's own kill at 1,500 ms (GIT_TIMEOUT_MS), so a hook that waited
+      // for that kill instead of its own bound fails here.
+      expect(PROMPT_REMOTES_MS + RESERVE_MS + 700).toBeLessThan(1500);
       const started = performance.now();
-      expect(await prompt(QUESTION, {}, { startedAt: started, deadlineMs })).toBeUndefined();
-      expect(performance.now() - started).toBeLessThan(deadlineMs + RESERVE_MS + 700);
-      // Remotes not read in time deny the turn: nothing was asked.
+      expect(await prompt(QUESTION, {}, { startedAt: started, now: Date.now() })).toBeUndefined();
+      expect(performance.now() - started).toBeLessThan(PROMPT_REMOTES_MS + RESERVE_MS + 700);
+      // Remotes not read in time deny the turn: nothing was asked, and nothing kept.
       expect(sent).toHaveLength(0);
+      expect(named()).toBe(false);
+      expect(spooled()).toBe(false);
       expect(host()).toBe(before);
     },
   );
@@ -563,9 +605,26 @@ describe("reading a repo's remotes", () => {
       const once = runs();
       expect(once).toBeGreaterThan(0);
       rmSync(log);
-      const text = added(await prompt(), "UserPromptSubmit");
-      expect(text).toContain(TWO);
+      expect(await prompt()).toBeUndefined();
+      // Read in time, so the turn went on: its recall was handed to the background hook.
+      expect(named()).toBe(true);
       expect(runs()).toBe(once);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "gives git its own time even though recall waits for nothing, so a slow git denies nothing",
+    async () => {
+      // Each of git's two runs answers 30 ms late: past recall's wait of none, well inside the
+      // remotes' own bound.
+      withGit((realGit) => `#!/bin/sh\nsleep 0.03\nexec "${realGit}" "$@"\n`);
+      execFileSync(join(root, "bin", "git"), ["--version"], { timeout: 30_000 });
+      const started = performance.now();
+      // The spool drops a turn older than a week, so the clock is this machine's.
+      expect(await prompt(QUESTION, {}, { startedAt: started, now: Date.now() })).toBeUndefined();
+      expect(named()).toBe(true);
+      expect(spooled()).toBe(true);
+      expect(sent).toHaveLength(0);
     },
   );
 });

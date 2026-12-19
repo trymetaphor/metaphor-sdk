@@ -318,8 +318,8 @@ export interface RecallContext {
   readonly requestKey?: string;
   /**
    * The HOOK_STATS_HEADER to send, taken from the machine's log (hook-stats.ts). Called only
-   * once the request is about to go out, so a recall never made takes nothing. The prompt hook's
-   * own recall alone passes it.
+   * once the request is about to go out, so a recall never made takes nothing. Only a prompt's
+   * recall passes it: the prompt hook's own, and the late recall that finishes it.
    */
   readonly hookStats?: () => string | undefined;
   /** Ends recall early, as well as the deadline after `startedAt`. */

@@ -20,9 +20,10 @@
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   ../claude-code/src/policy.ts 10431e1fc7af7babeed5994f76747f79d5095da2
+//   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   ../claude-code/src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
+//   ../claude-code/src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
@@ -4694,6 +4695,24 @@ function clearRecallContent(dataDir) {
 function removeCached(path) {
 	discard(path);
 }
+
+// ../claude-code/src/prompt-wait.ts
+/** When a prompt's recall stops waiting, from the hook process's start: at once. */
+const PROMPT_DEADLINE_MS = 0;
+/**
+* The most the prompt hook waits for git to name the repo's remotes, from the process's start,
+* when a deny or allow list names a remote (run.ts). Remotes not read by then deny the turn, for
+* capture and recall alike. Git answers in a few milliseconds; this bounds one that hangs.
+*/
+const PROMPT_REMOTES_MS = 240;
+/**
+* What the hook keeps after its last wait: for writing the cache and its word to the background
+* hook (recall-late.ts), and for its answer. Nothing it does then waits on the network or
+* another process.
+*/
+const RESERVE_MS = 60;
+/** The most time the prompt hook may take, from its process's start to its answer. */
+const PROMPT_BUDGET_MS = Math.max(0, 240) + 60;
 
 // ../claude-code/src/recall-late.ts
 /** The suffix of the file holding the prompt hook's word on a session's last prompt. */

@@ -6,10 +6,10 @@
 //   src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
 //   src/core.ts 953718f3b9e264e73f13dbe6a356efa2f5109d3b
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
-//   src/prompt-wait.ts 295fb44b5c1f6b639f9adf61c124e1ce079d91f4
+//   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   src/recall.ts 20233429e2c4b6872bfe3e7a7cbdd44299d60177
+//   src/recall.ts 91663bb0927451b736cb64b9c79f09bffce88fea
 
 import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
 import { A as CONFIG_FILE, C as setCapture, D as CaptureError, E as retryAfterOf, G as takeKeys, H as deleteLedgers, K as clean, L as remotesRootOf, N as excluded, O as request, P as readControls, R as signedIn, T as heldKeys, U as forgotten, V as countKeys, W as recentKeys, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as OFF_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as host } from "./sender.mjs";
@@ -1706,10 +1706,22 @@ function removeCached(path) {
 }
 
 // src/prompt-wait.ts
-/** When a prompt's recall stops waiting, from the hook process's start. */
-const PROMPT_DEADLINE_MS = 1e3;
+/** When a prompt's recall stops waiting, from the hook process's start: at once. */
+const PROMPT_DEADLINE_MS = 0;
+/**
+* The most the prompt hook waits for git to name the repo's remotes, from the process's start,
+* when a deny or allow list names a remote (run.ts). Remotes not read by then deny the turn, for
+* capture and recall alike. Git answers in a few milliseconds; this bounds one that hangs.
+*/
+const PROMPT_REMOTES_MS = 240;
+/**
+* What the hook keeps after its last wait: for writing the cache and its word to the background
+* hook (recall-late.ts), and for its answer. Nothing it does then waits on the network or
+* another process.
+*/
+const RESERVE_MS = 60;
 /** The most time the prompt hook may take, from its process's start to its answer. */
-const PROMPT_BUDGET_MS = 1060;
+const PROMPT_BUDGET_MS = Math.max(0, 240) + 60;
 
 // src/recall-late.ts
 /** The longest a late recall runs. */
@@ -1720,7 +1732,7 @@ const LATE_CHECK_MS = 200;
 * How long the background hook waits for the prompt hook's word on its turn: the prompt hook's
 * budget, and room for a loaded machine.
 */
-const VERDICT_WAIT_MS = PROMPT_BUDGET_MS + 700;
+const VERDICT_WAIT_MS = 300 + 700;
 /** How often the background hook looks for that word. */
 const VERDICT_POLL_MS = 20;
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
@@ -1855,5 +1867,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { notKnownText as $, clearRefused as A, recallWith as B, RECALL_CACHE_DIR as C, addedBefore as D, REFRESH_MARGIN_MS as E, pick as F, wasRefused as G, startRefresh as H, pruneCaches as I, exitCodeOf as J, within as K, questionOf as L, markRefused as M, marked as N, blockOf as O, noteAdded as P, noDataText as Q, recallAllowed as R, RECALLED_TAG as S, RECALL_LOCK as T, stillSignedIn as U, setRecall as V, usableGrant as W, heldText as X, failedText as Y, holdsOff as Z, putBrief as _, noteTurn as a, tooLongText as at, removeCached as b, HOOKS_DIR as c, unreadableText as ct, dropCarry as d, offTargets as et, forgotSince as f, projectIdOf as g, noteForget as h, newLateToken as i, tooLong as it, dropCache as j, bounded as k, LATE_DIR as l, hookRunOf as lt, hooksDir as m, claimLate as n, runOff as nt, runLate as o, turnCaptureOff as ot, grantIdOf as p, argsOf as q, dropLate as r, standing as rt, PROMPT_DEADLINE_MS as s, unreadText as st, awaitVerdict as t, runCommand as tt, clearRecallContent as u, hookStatsHeader as ut, readBrief as v, RECALL_DEADLINE_MS as w, takeCarry as x, readCacheText as y, recallOn as z };
+export { offTargets as $, dropCache as A, setRecall as B, RECALL_DEADLINE_MS as C, blockOf as D, addedBefore as E, pruneCaches as F, within as G, stillSignedIn as H, questionOf as I, failedText as J, argsOf as K, recallAllowed as L, marked as M, noteAdded as N, bounded as O, pick as P, notKnownText as Q, recallOn as R, RECALL_CACHE_DIR as S, REFRESH_MARGIN_MS as T, usableGrant as U, startRefresh as V, wasRefused as W, holdsOff as X, heldText as Y, noDataText as Z, readBrief as _, noteTurn as a, turnCaptureOff as at, takeCarry as b, LATE_DIR as c, hookRunOf as ct, forgotSince as d, runCommand as et, grantIdOf as f, putBrief as g, projectIdOf as h, newLateToken as i, tooLongText as it, markRefused as j, clearRefused as k, clearRecallContent as l, hookStatsHeader as lt, noteForget as m, claimLate as n, standing as nt, runLate as o, unreadText as ot, hooksDir as p, exitCodeOf as q, dropLate as r, tooLong as rt, HOOKS_DIR as s, unreadableText as st, awaitVerdict as t, runOff as tt, dropCarry as u, readCacheText as v, RECALL_LOCK as w, RECALLED_TAG as x, removeCached as y, recallWith as z };
 //# sourceMappingURL=recall-late.mjs.map

@@ -1,6 +1,9 @@
 // The recall hooks' counts of their own runs (src/hook-stats.ts), run as the hooks run them: what
 // the machine keeps, that only a recall made anyway carries them, that they never hold text, that
 // they can never block or fail a prompt, and that every off, sign-out and forget clears them.
+//
+// The prompt hook waits for no recall (stage-6-launch D713): each prompt's recall goes out from
+// its background hook, so a prompt here runs both hooks, as Claude Code does.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -28,6 +31,7 @@ import {
   MAX_HOOK_RUNS,
 } from "@metaphorlabs/contract/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type BackgroundResult, runBackground } from "../src/background.ts";
 import { runControls } from "../src/controls.ts";
 import { CLAUDE_CODE, GrantStore, type SessionId, useHost } from "../src/core.ts";
 import {
@@ -39,6 +43,7 @@ import {
   STALE_SENDING_MS,
   takeHookStats,
 } from "../src/hook-stats.ts";
+import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, recallOn, recallWith, setRecall } from "../src/recall.ts";
 import {
   clearRecallContent,
@@ -46,7 +51,10 @@ import {
   HOOKS_DIR,
   projectIdOf,
   putBrief,
+  putCarry,
+  useGrantId,
 } from "../src/recall-cache.ts";
+import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
 import { PLUGIN_VERSION } from "../src/version.ts";
 import { ATTENDED } from "./fixtures.ts";
@@ -72,6 +80,7 @@ let folder: string;
 let store: GrantStore;
 let asked: Asked[];
 let answer: () => Response | "throw";
+let background: BackgroundResult;
 
 beforeEach(async () => {
   useHost(CLAUDE_CODE);
@@ -83,7 +92,9 @@ beforeEach(async () => {
   setRecall(dataDir, true);
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(exampleGrant({ origin: ORIGIN }));
+  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
   asked = [];
+  background = {};
   answer = () => recallAnswer(LINE);
 });
 
@@ -115,18 +126,34 @@ function options(part: Partial<RunOptions> = {}): RunOptions {
   };
 }
 
-const prompt = (text = QUESTION, part: Partial<RunOptions> = {}) =>
-  runHook(
-    JSON.stringify({
-      session_id: SESSION,
-      cwd: folder,
-      hook_event_name: "UserPromptSubmit",
-      prompt: text,
-      prompt_id: TURN,
-    }),
-    env(),
-    options(part),
-  );
+/** Runs `stdin` through the background hook, as Claude Code does beside the hook. */
+async function inBackground(stdin: string): Promise<void> {
+  background = await runBackground(stdin, env(), {
+    home: root,
+    clock: () => NOW,
+    fetch: fakeFetch,
+    store,
+    origin: ORIGIN,
+    wait: { waitMs: 200, pollMs: 5 },
+  });
+}
+
+/** A prompt: the prompt hook's answer, after its background hook ran the recall it named. */
+async function prompt(
+  text = QUESTION,
+  part: Partial<RunOptions> = {},
+): Promise<string | undefined> {
+  const stdin = JSON.stringify({
+    session_id: SESSION,
+    cwd: folder,
+    hook_event_name: "UserPromptSubmit",
+    prompt: text,
+    prompt_id: TURN,
+  });
+  const out = await runHook(stdin, env(), options(part));
+  await inBackground(stdin);
+  return out;
+}
 
 const start = () =>
   runHook(
@@ -156,11 +183,25 @@ const lastSent = () => hookStatsOf(asked.at(-1)?.stats ?? undefined);
 
 describe("what a hook counts", () => {
   it("a prompt's recall: its outcome, time, lines and characters", async () => {
-    const out = await prompt();
+    const gid = grantIdOf(exampleGrant({ origin: ORIGIN }));
+    useGrantId(dataDir, gid);
+    putCarry(dataDir, S, gid, [LINE], NOW);
+    // Counted where nothing takes the log, to read it here.
+    const out = await runHook(
+      JSON.stringify({
+        session_id: SESSION,
+        cwd: folder,
+        hook_event_name: "UserPromptSubmit",
+        prompt: QUESTION,
+        prompt_id: TURN,
+      }),
+      env(),
+      options(),
+    );
     expect(out).toContain(LINE);
     const [run, ...rest] = runs();
     expect(rest).toEqual([]);
-    expect(run).toMatchObject({ hook: "prompt", outcome: "answered", lines: 1 });
+    expect(run).toMatchObject({ hook: "prompt", outcome: "late", lines: 1 });
     expect(run?.ms).toBeGreaterThanOrEqual(0);
     // Every character the hook added, as code points.
     expect(run?.chars).toBe(Array.from(added(out)).length);
@@ -191,13 +232,16 @@ describe("what a hook counts", () => {
     await prompt("thanks!");
     await prompt();
     expect(asked).toHaveLength(1);
-    expect(runs().map((run) => run.outcome)).toEqual(["answered", "skipped", "asked-before"]);
+    // The first prompt's run went out with its own recall.
+    expect(lastSent()?.runs.map((run) => run.outcome)).toEqual(["late"]);
+    expect(runs().map((run) => run.outcome)).toEqual(["skipped", "asked-before"]);
   });
 
-  it("a recall that failed or ran out of time", async () => {
+  it("a recall handed to the background hook, which waits for none", async () => {
     answer = () => "throw";
     await prompt();
-    expect(runs().map((run) => run.outcome)).toEqual(["failed"]);
+    expect(background.late).toBe("failed");
+    expect(lastSent()?.runs.map((run) => run.outcome)).toEqual(["late"]);
   });
 
   it("nothing while recall is off, and sends nothing", async () => {
@@ -228,22 +272,38 @@ describe("what a recall carries", () => {
   it("the runs since the last recall, on the next recall made anyway, then never again", async () => {
     await start();
     await prompt();
-    // The first recall carried the session's start; the prompt's own run waits for the next.
+    // The background hook's recall carried the session's start and the prompt's own run, which
+    // the prompt hook counted before it named the recall.
     expect(lastSent()).toEqual({
       client: "claude-code",
       version: PLUGIN_VERSION,
       dropped: 0,
-      runs: [expect.objectContaining({ hook: "session-start", outcome: "nothing" })],
+      runs: [
+        expect.objectContaining({ hook: "session-start", outcome: "nothing" }),
+        expect.objectContaining({ hook: "prompt", outcome: "late" }),
+      ],
     });
     await prompt("thanks!");
     await prompt("And which one does the ledger use?");
     expect(asked).toHaveLength(2);
-    expect(lastSent()?.runs.map((run) => run.outcome)).toEqual(["answered", "skipped"]);
-    expect(log().split("\n").filter(Boolean)).toHaveLength(1);
+    expect(lastSent()?.runs.map((run) => run.outcome)).toEqual(["skipped", "late"]);
+    expect(log()).toBe("");
   });
 
   it("nothing when there is nothing to carry", async () => {
-    await prompt();
+    const token = claimLate(dataDir, S);
+    if (token === undefined) throw new Error("no token");
+    noteTurn(dataDir, S, TURN as PromptId, { token, refresh: false });
+    await inBackground(
+      JSON.stringify({
+        session_id: SESSION,
+        cwd: folder,
+        hook_event_name: "UserPromptSubmit",
+        prompt: QUESTION,
+        prompt_id: TURN,
+      }),
+    );
+    expect(background.late).toBe("kept");
     expect(asked).toEqual([{ url: `${ORIGIN}/mcp`, stats: null }]);
   });
 
@@ -269,7 +329,9 @@ describe("what a recall carries", () => {
     expect(asked[0]?.stats).not.toBeNull();
     answer = () => recallAnswer(LINE);
     await prompt("And which one does the ledger use?");
-    expect(lastSent()?.runs.map((run) => run.outcome)).toEqual(["failed"]);
+    // Only the second prompt's own run: the session's start and the first prompt's went with the
+    // recall that failed.
+    expect(lastSent()?.runs.map((run) => [run.hook, run.outcome])).toEqual([["prompt", "late"]]);
   });
 
   it("each run once when two recalls take the log at the same time", () => {
@@ -381,7 +443,9 @@ describe("never blocks or fails a prompt", () => {
       const line = `- The ledger runs on Postgres ${at} [from m${at}]`;
       answer = () => recallAnswer(line);
       const out = await prompt(`${QUESTION} ${at}`);
-      expect(out).toContain(line);
+      // This prompt's line is kept for the next one; the last one's may come with it.
+      expect(out ?? "").not.toContain(line);
+      expect(background.late).toBe("kept");
       expect(readFileSync(elsewhere, "utf8")).toBe("");
     }
   });
