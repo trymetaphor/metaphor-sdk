@@ -1633,6 +1633,70 @@ export const EraseRemovedAccount = z.strictObject({
 });
 export type EraseRemovedAccount = z.infer<typeof EraseRemovedAccount>;
 
+/** The most rows each list of a usage breakdown holds: the busiest first. */
+export const USAGE_BREAKDOWN_MAX = 500;
+
+/** A count of calls or write tokens: a whole number from 0. */
+const UsageCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/** Answered calls by kind, as the console's usage page shows them. */
+const UsageKindCalls = z.strictObject({
+  remember: UsageCount,
+  recall: UsageCount,
+  next: UsageCount,
+  forget: UsageCount,
+  undo: UsageCount,
+  answer: UsageCount,
+});
+
+/** A name the business gave, or null when it has none to give. Shown, never parsed. */
+const UsageName = z.string().min(1).max(200).nullable();
+
+/**
+ * A business's calls and write tokens in one billing period by source, member and space, for
+ * its owner's usage page (GET /api/business/usage/calls, `breakdown`). It names keys, clients,
+ * members and projects by name only: no ID, and never an end user, whom it counts together as
+ * `end-users`. Not part of the API: only the console reads it, so it stays out of openapi.yaml.
+ */
+export const UsageBreakdown = z.strictObject({
+  /** Whether a list was cut to USAGE_BREAKDOWN_MAX rows. */
+  more: z.boolean(),
+  sources: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["mcp", "key", "capture", "playground"]),
+        name: UsageName,
+        calls: UsageKindCalls,
+        tokens: UsageCount,
+      }),
+    )
+    .max(USAGE_BREAKDOWN_MAX),
+  members: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["member", "end-users"]),
+        name: UsageName,
+        /** Whether the member is the owner reading it. */
+        you: z.boolean(),
+        calls: UsageKindCalls,
+        tokens: UsageCount,
+      }),
+    )
+    .max(USAGE_BREAKDOWN_MAX),
+  spaces: z
+    .array(
+      z.strictObject({
+        kind: z.enum(["own", "shared", "end-users"]),
+        /** The project's name. */
+        project: UsageName,
+        calls: UsageKindCalls,
+        tokens: UsageCount,
+      }),
+    )
+    .max(USAGE_BREAKDOWN_MAX),
+});
+export type UsageBreakdown = z.infer<typeof UsageBreakdown>;
+
 /** Every public route. The API implements each one and openapi.yaml documents them. */
 export const routes = [
   healthRoute,
