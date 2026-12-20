@@ -344,6 +344,16 @@ export interface RecallContext {
    * Unset, or false, a late recall is dropped.
    */
   readonly onLate?: (question: string) => boolean;
+  /**
+   * Called with the sign-in when the server says the person was erased, so the host clears what
+   * it kept for them (recall-late.ts, erased). Recall then adds nothing, carried lines included.
+   */
+  readonly onErased?: (grant: Grant) => void;
+  /**
+   * Whether the person forgot something, or was erased, since this prompt began, in this session
+   * or another. Then recall adds nothing: the lines carried in or just recalled may be what went.
+   */
+  readonly forgotten?: () => boolean;
   readonly trace?: Trace;
 }
 
@@ -442,8 +452,8 @@ export type LineShape = "recall" | "brief";
 
 /**
  * The lines of `raw` to add, in order: each made neutral, none already added this session
- * (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
- * within `cap` characters. `shape` says which server wrote them.
+ * (`seen`, by hash) or twice here, and whole lines only, each one that keeps the block, `note`
+ * included, within `cap` characters. `shape` says which server wrote them.
  */
 export function pick(
   raw: readonly string[],
@@ -466,7 +476,8 @@ export function pick(
     const line = neutral(shown);
     const hash = hashOf(line);
     if (seen.includes(hash) || hashes.includes(hash)) continue;
-    if (size + line.length + 1 > cap) break;
+    // A line too long for the room left is skipped, not the end: a shorter one after it may fit.
+    if (size + line.length + 1 > cap) continue;
     lines.push(line);
     hashes.push(hash);
     size += line.length + 1;
@@ -620,6 +631,68 @@ export async function stillSignedIn(context: AskContext, grant: Grant): Promise<
   }
 }
 
+/**
+ * Who recall's sign-in is now, against `grant`: `same`, `other` (another sign-in, or none), or
+ * `unknown` when the store could not be read by `deadline`. Only `other` says the lines asked
+ * for as `grant` are not its account's; `unknown` is no reason to clear what a sign-in keeps.
+ */
+export async function signInNow(
+  context: AskContext,
+  grant: Grant,
+  deadline?: AbortSignal,
+): Promise<"same" | "other" | "unknown"> {
+  try {
+    const store = context.store ?? new GrantStore(context.dataDir, { slot: "recall" });
+    const reading = store.read(context.now).then((kept) => ({ kept }));
+    const read = deadline === undefined ? await reading : await within(reading, deadline);
+    if (read === undefined) return "unknown";
+    const { kept } = read;
+    return kept !== undefined &&
+      kept.origin === grant.origin &&
+      kept.clientId === grant.clientId &&
+      kept.grantedAt === grant.grantedAt
+      ? "same"
+      : "other";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * The `_meta` key /mcp gives a refused tool call's error code under (ERROR_CODE_META in
+ * open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+ */
+export const ERROR_CODE_META = "io.metaphorlabs/error";
+/** How a server from before ERROR_CODE_META ends a tool call's `user-erased` text. */
+const ERASED_TEXT_END = " (user-erased).";
+
+/** An object's own field, or undefined when `value` is not an object or lacks it. */
+function ownField(value: unknown, name: string): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  return Object.hasOwn(value, name) ? Reflect.get(value, name) : undefined;
+}
+
+/**
+ * Whether an answer says the person was erased (`user-erased`): what was kept for them goes.
+ * /recall/brief says so as `{ error: { code } }`. /mcp says so in a tool call's result, with
+ * `isError`: under ERROR_CODE_META, or, from a server before that, at the end of its one text.
+ */
+export function erasedOf(json: unknown): boolean {
+  if (ownField(ownField(json, "error"), "code") === "user-erased") return true;
+  const result = ownField(json, "result");
+  if (ownField(result, "isError") !== true) return false;
+  // A server that sends the code is read by it alone; its text is for the model.
+  const code = ownField(ownField(result, "_meta"), ERROR_CODE_META);
+  if (typeof code === "string") return code === "user-erased";
+  const content = ownField(result, "content");
+  if (!Array.isArray(content) || content.length !== 1) return false;
+  const [part]: unknown[] = content;
+  const text = ownField(part, "text");
+  return (
+    ownField(part, "type") === "text" && typeof text === "string" && text.endsWith(ERASED_TEXT_END)
+  );
+}
+
 /** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
 function statsToSend(context: AskContext): string | undefined {
   try {
@@ -633,7 +706,7 @@ function statsToSend(context: AskContext): string | undefined {
 export type Asked =
   | { readonly kind: "answered"; readonly lines: string[]; readonly grant: Grant }
   | { readonly kind: "late" }
-  | { readonly kind: "failed" };
+  | { readonly kind: "failed"; readonly erasedUnder?: Grant };
 
 /**
  * Asks the server's recall tool `question` as the person, within `deadline`. "late" only when
@@ -686,6 +759,8 @@ export async function ask(
       (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
       return { kind: "failed" };
     }
+    // The server says the person was erased: the caller clears what it kept for them.
+    if (erasedOf(answer.json)) return { kind: "failed", erasedUnder: grant };
     if (answer.status !== 200) return { kind: "failed" };
     const text = textOf(answer.json);
     if (text === undefined) return { kind: "failed" };
@@ -730,6 +805,11 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
       const got: Asked =
         left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
       marked(context.trace, "asked");
+      if (got.kind === "failed" && got.erasedUnder !== undefined) {
+        // What was kept for the erased person goes, and the lines carried in may be theirs.
+        context.onErased?.(got.erasedUnder);
+        return nothing("failed");
+      }
       outcome = got.kind;
       if (got.kind === "answered") fresh = got.lines;
       // A question answered, or handed on to finish where no prompt waits, is not asked again
@@ -745,6 +825,7 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
       }
     }
 
+    if (context.forgotten?.() === true) return nothing(outcome);
     const carried = context.carried ?? [];
     const note = carried.length === 0 ? PROMPT_NOTE : CARRIED_NOTE;
     const picked = pick([...carried, ...fresh], cache.lines, MAX_INJECTED_CHARS, note);

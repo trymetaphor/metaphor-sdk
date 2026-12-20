@@ -4,7 +4,9 @@
 //
 //   recall-cache/grant-id                    which sign-in the files below were fetched with
 //   recall-cache/carry/<session>.json        {gid, at, lines}: read once, then deleted
-//   recall-cache/brief/<gid>/<project>.json  {at, lines}
+//   recall-cache/brief/<gid>.json            {at, lines}: the sign-in's brief, for every project
+//   recall-cache/brief/failed                {at}: when the last brief fetch failed
+//   recall-cache/says-why                    the server reads why a session start added nothing
 //   recall-cache/late/<session>              the token of the session's one late recall
 //   recall-cache/late/<session>.turn         the prompt hook's word on the session's last prompt
 //   recall-cache/forgot-at                   when the person last forgot something here
@@ -16,20 +18,21 @@
 // the data folder sits in the person's profile, which its ACL keeps to them, so only the link,
 // size, date and shape checks apply there.
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
   fstatSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
-import { type Grant, remotesRootOf, type SessionId } from "./core.ts";
+import type { Grant, SessionId } from "./core.ts";
 import { RECALL_CACHE_DIR, writeWhole } from "./recall.ts";
 
 export const GRANT_ID_FILE = "grant-id";
@@ -38,6 +41,8 @@ export const BRIEF_DIR = "brief";
 export const LATE_DIR = "late";
 export const FORGOT_FILE = "forgot-at";
 export const HOOKS_DIR = "hooks";
+export const BRIEF_FAILED_FILE = "failed";
+export const SAYS_WHY_FILE = "says-why";
 
 /** How long a late recall's lines wait for the next prompt. Older ones no longer bear on it. */
 export const CARRY_TTL_MS = 10 * 60 * 1000;
@@ -64,17 +69,6 @@ const digest = (text: string): string =>
  */
 export function grantIdOf(grant: Pick<Grant, "origin" | "clientId" | "grantedAt">): string {
   return digest(`${grant.origin}\n${grant.clientId}\n${grant.grantedAt}`);
-}
-
-/** The ID of the project `cwd` is in: its repository's root, or the folder itself. */
-export function projectIdOf(cwd: string): string {
-  let path = cwd;
-  try {
-    path = remotesRootOf(cwd) ?? realpathSync(cwd);
-  } catch {
-    // A folder that can't be resolved is its own project.
-  }
-  return digest(path);
 }
 
 // --- Reading and writing safely ------------------------------------------------------------
@@ -236,14 +230,64 @@ export function useGrantId(
 }
 
 /**
- * Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
- * to.
+ * Notes `gid` as the sign-in the cache serves only when none is noted: for a sign-in a release
+ * before left un-noted, so its lines are kept again without a new `recall allow`. The caller has
+ * just read that sign-in from the store. Moving the cache from one sign-in to another stays with
+ * `recall allow` (useGrantId): the note is linked into place whole, so a sign-in noted first,
+ * even a moment before, is never replaced (EEXIST), and one noted after clears this one
+ * (useGrantId). True when the cache serves `gid` after the call.
  */
-export function clearRecallContent(dataDir: string): void {
+export function noteFirstGrantId(
+  dataDir: string,
+  gid: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (!ID.test(gid)) return false;
+  const noted = currentGrantId(dataDir, platform);
+  if (noted !== undefined) return noted === gid;
+  const dir = dirOf(dataDir, [], platform);
+  if (dir === undefined) return false;
+  const temp = `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`;
+  if (!writeCacheText(dir, temp, gid)) return false;
+  try {
+    linkSync(join(dir, temp), join(dir, GRANT_ID_FILE));
+  } catch {
+    // Noted by another process since: only a sign-in already noted stays.
+  } finally {
+    discard(join(dir, temp));
+  }
+  return currentGrantId(dataDir, platform) === gid;
+}
+
+/** The names in the folder `path`, or none when it can't be read. */
+function namesIn(path: string): string[] {
+  try {
+    return readdirSync(path);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+ * to. With `keepSignIn`, after a forget or an erase under the same sign-in, the sign-in stays
+ * noted, and what its server reads: only `recall allow` notes a sign-in, and a brief is kept only
+ * for the one noted (putBrief), so the next brief fetched is kept.
+ */
+export function clearRecallContent(dataDir: string, keepSignIn = false): void {
   const root = join(dataDir, RECALL_CACHE_DIR);
   discard(join(root, CARRY_DIR));
   discard(join(root, BRIEF_DIR));
-  discard(join(root, GRANT_ID_FILE));
+  if (!keepSignIn) {
+    discard(join(root, GRANT_ID_FILE));
+    // A note's temp file a crash left behind (noteFirstGrantId). Nothing reads one, but it names
+    // the sign-in, so it goes with the note.
+    for (const name of namesIn(root)) {
+      if (name.startsWith(`${GRANT_ID_FILE}.`) && name.endsWith(".tmp")) discard(join(root, name));
+    }
+    // Learned from this sign-in's server, which the counts go to: a new one is asked again.
+    discard(join(root, SAYS_WHY_FILE));
+  }
   // Counts, not content, but kept for one sign-in: they ride only with that sign-in's recalls.
   discard(join(root, HOOKS_DIR));
 }
@@ -332,24 +376,34 @@ export function dropCarry(dataDir: string, session: SessionId): void {
 }
 
 // --- The brief a session starts with -------------------------------------------------------
+//
+// The server gives one brief for a sign-in, whatever folder the session starts in, so one is
+// kept for the sign-in and every project starts with it. A release before kept one a project,
+// in brief/<gid>/; that folder is removed when the sign-in's brief is next kept.
 
-/** Keeps `lines` as the brief for `project` under the sign-in `gid`. */
+/**
+ * Keeps `lines` as the brief for the sign-in `gid`, and clears a failed fetch's note. Only while
+ * the cache serves `gid`: a brief never notes a sign-in, so a fetch under an earlier one never
+ * takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId).
+ */
 export function putBrief(
   dataDir: string,
   gid: string,
-  project: string,
   lines: readonly string[],
   now: number,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  if (!ID.test(gid) || !ID.test(project)) return false;
-  if (!useGrantId(dataDir, gid, platform)) return false;
+  if (!ID.test(gid)) return false;
+  if (currentGrantId(dataDir, platform) !== gid) return false;
   const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
   if (kept === undefined) return false;
-  const dir = dirOf(dataDir, [BRIEF_DIR, gid], platform);
+  const dir = dirOf(dataDir, [BRIEF_DIR], platform);
   if (dir === undefined) return false;
+  discard(join(dir, gid));
   // An empty brief is kept too: it says the server has none, so the session starts with none.
-  return writeSafe(dir, `${project}.json`, { at: now, lines: kept });
+  if (!writeSafe(dir, `${gid}.json`, { at: now, lines: kept })) return false;
+  discard(join(dir, BRIEF_FAILED_FILE));
+  return true;
 }
 
 /** A brief as kept: its lines and when they were fetched. */
@@ -358,17 +412,15 @@ export interface Brief {
   readonly at: number;
 }
 
-/** The brief for `project` under the noted sign-in, or undefined when it is missing, old or bad. */
+/** The brief under the noted sign-in, or undefined when it is missing, old or bad. */
 export function readBrief(
   dataDir: string,
-  project: string,
   now: number,
   platform: NodeJS.Platform = process.platform,
 ): Brief | undefined {
-  if (!ID.test(project)) return undefined;
   const gid = currentGrantId(dataDir, platform);
   if (gid === undefined) return undefined;
-  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, gid, `${project}.json`);
+  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, `${gid}.json`);
   const raw = objectOf(readSafe(path, platform));
   if (raw === undefined) {
     discard(path);
@@ -381,6 +433,53 @@ export function readBrief(
     return undefined;
   }
   return { lines, at };
+}
+
+/** Notes that a brief fetch failed at `now`. A later brief kept clears it (putBrief). */
+export function noteBriefFailed(
+  dataDir: string,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+  if (dir !== undefined) writeSafe(dir, BRIEF_FAILED_FILE, { at: now });
+}
+
+/** When the last brief fetch failed, if one did since a brief was last kept. */
+export function briefFailedAt(
+  dataDir: string,
+  now: number,
+  platform: NodeJS.Platform = process.platform,
+): number | undefined {
+  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, BRIEF_FAILED_FILE);
+  const at: unknown = Reflect.get(objectOf(readSafe(path, platform)) ?? {}, "at");
+  if (!inDate(at, now, BRIEF_TTL_MS)) {
+    discard(path);
+    return undefined;
+  }
+  return typeof at === "number" ? at : undefined;
+}
+
+/**
+ * Notes whether the sign-in's server reads why a session start added nothing: the `empty` and
+ * `uncached` hook outcomes, which a server from before them counts as dropped. Its brief says so.
+ */
+export function noteSaysWhy(
+  dataDir: string,
+  says: boolean,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (!says) {
+    discard(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE));
+    return;
+  }
+  const dir = dirOf(dataDir, [], platform);
+  if (dir !== undefined) writeCacheText(dir, SAYS_WHY_FILE, "1");
+}
+
+/** Whether the sign-in's server was last seen reading `empty` and `uncached` (noteSaysWhy). */
+export function saysWhy(dataDir: string, platform: NodeJS.Platform = process.platform): boolean {
+  return readSafe(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE), platform)?.trim() === "1";
 }
 
 /** The late recall folder for a session's token, made and checked, or undefined. */

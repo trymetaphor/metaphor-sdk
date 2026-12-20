@@ -20,18 +20,28 @@ import { join } from "node:path";
 import type { SessionId } from "./core.ts";
 import type { PromptId } from "./payload.ts";
 import { PROMPT_BUDGET_MS, VERDICT_ROOM_MS } from "./prompt-wait.ts";
-import { type AskContext, ask, RECALL_CACHE_DIR, recallOn, stillSignedIn } from "./recall.ts";
+import {
+  type AskContext,
+  ask,
+  RECALL_CACHE_DIR,
+  type RecallContext,
+  recallOn,
+  signInNow,
+  stillSignedIn,
+} from "./recall.ts";
 import {
   clearRecallContent,
+  currentGrantId,
   dropCarry,
   forgotSince,
   grantIdOf,
   LATE_DIR,
   lateDir,
+  noteFirstGrantId,
+  noteForget,
   putCarry,
   readCacheText,
   removeCached,
-  useGrantId,
   writeCacheText,
 } from "./recall-cache.ts";
 
@@ -94,7 +104,7 @@ export function claimLate(
 /**
  * Stops the session's late recall and drops its verdict, or every session's without `session`.
  * With its claim gone a late recall keeps nothing. Not part of clearRecallContent: a late recall
- * clears the cache itself when its grant changes (useGrantId), and would end its own claim.
+ * keeps lines only for the sign-in the cache serves, and would end its own claim.
  */
 export function dropLate(dataDir: string, session?: SessionId): void {
   const dir = join(dataDir, RECALL_CACHE_DIR, LATE_DIR);
@@ -104,6 +114,37 @@ export function dropLate(dataDir: string, session?: SessionId): void {
   }
   removeCached(join(dir, session));
   removeCached(join(dir, `${session}${TURN_SUFFIX}`));
+}
+
+/**
+ * The server said the person behind the sign-in `gid` was erased, at `at`: every line kept for
+ * them goes, every late recall stops, and a fetch that began before `at`, in this process or
+ * another, keeps nothing (forgotSince), as after a forget. Nothing is done while the cache serves
+ * another sign-in: its lines are not the erased person's. With none noted, as a release before
+ * left it, everything goes, since the lines may be theirs.
+ */
+export function erased(dataDir: string, gid: string, at: number): void {
+  const noted = currentGrantId(dataDir);
+  if (noted !== undefined && noted !== gid) return;
+  noteForget(dataDir, at);
+  dropLate(dataDir);
+  clearRecallContent(dataDir, true);
+}
+
+/**
+ * What a prompt's recall, begun at `now`, needs so an erase or forget never adds the lines that
+ * went: an erased answer clears the cache (erased), and one seen since `now`, in any session,
+ * leaves the prompt adding nothing. Every host's prompt hook passes it to recallWith or recallFor.
+ */
+export function eraseChecks(
+  dataDir: string,
+  now: number,
+): Required<Pick<RecallContext, "onErased" | "forgotten">> {
+  return {
+    // A fetch that began before the erase answered, here or in another process, keeps nothing.
+    onErased: (grant) => erased(dataDir, grantIdOf(grant), Math.max(now, Date.now())),
+    forgotten: () => forgotSince(dataDir, now),
+  };
 }
 
 /** Leaves the prompt hook's word on `turn` for its background hook. False when it couldn't. */
@@ -199,6 +240,11 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
       signal,
       late,
     );
+    // Whether or not a newer recall took over: the erase is the person's, not this recall's.
+    if (got.kind === "failed" && got.erasedUnder !== undefined) {
+      erased(dataDir, grantIdOf(got.erasedUnder), Math.max(startedAt, clock()));
+      return "failed";
+    }
     if (!mine()) return "replaced";
     if (!recallOn(dataDir)) return "off";
     if (got.kind !== "answered") return "failed";
@@ -206,7 +252,10 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
     // Signed out, or signed in as someone else, while the recall was on its way.
     if (!(await stillSignedIn(context, got.grant))) return "replaced";
     const gid = grantIdOf(got.grant);
-    if (!useGrantId(dataDir, gid)) return "failed";
+    // Kept only for the sign-in the cache serves: only `recall allow` moves the cache to another,
+    // so a recall under an earlier sign-in, whose store read came back late, never takes it
+    // back. One left un-noted by a release before is noted now, as the store has just named it.
+    if (!noteFirstGrantId(dataDir, gid)) return "replaced";
     const kept = putCarry(dataDir, request.session, gid, got.lines, clock());
     // Recall turned off while the lines were kept: what was just written goes with the rest.
     if (!recallOn(dataDir)) {
@@ -223,9 +272,11 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
       dropCarry(dataDir, request.session);
       return "replaced";
     }
-    // The sign-in changed as the lines were kept: they belong to the account that asked.
-    if (!(await stillSignedIn(context, got.grant))) {
-      clearRecallContent(dataDir);
+    // The sign-in changed as the lines were kept: they belong to the account that asked. Only
+    // a store that says so clears them, and only while the cache still serves the sign-in.
+    if ((await signInNow(context, got.grant)) === "other") {
+      if (currentGrantId(dataDir) === gid) clearRecallContent(dataDir);
+      else dropCarry(dataDir, request.session);
       return "replaced";
     }
     return kept ? "kept" : "failed";

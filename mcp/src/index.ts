@@ -239,6 +239,34 @@ export type ToolName = keyof typeof TOOLS;
 export interface ToolResult {
   readonly text: string;
   readonly isError: boolean;
+  /** The API's error code, such as `user-erased`, when it refused the call with one. */
+  readonly code?: string;
+}
+
+/**
+ * The `_meta` key a tool's answer gives the API's error code under, so a client acts on the code
+ * rather than on wording meant for the model. Clients hide `_meta` from the model.
+ */
+export const ERROR_CODE_META = "io.metaphorlabs/error";
+
+/**
+ * A tool's answer as MCP's `tools/call` result carries it. A type, not an interface, so it fits
+ * the MCP SDK's result, whose objects take any further field.
+ */
+export type ToolAnswer = {
+  content: { type: "text"; text: string }[];
+  isError: boolean;
+  _meta?: { [ERROR_CODE_META]: string };
+};
+
+/** `result` as MCP's `tools/call` result, with its error code under ERROR_CODE_META. */
+export function toolAnswerOf(result: ToolResult): ToolAnswer {
+  const answer: ToolAnswer = {
+    content: [{ type: "text", text: result.text }],
+    isError: result.isError,
+  };
+  if (result.code !== undefined) answer._meta = { [ERROR_CODE_META]: result.code };
+  return answer;
 }
 
 /** A JSON object's own field, or undefined when `value` is not an object or lacks it. */
@@ -247,13 +275,15 @@ function fieldOf(value: unknown, name: string): unknown {
   return Object.hasOwn(value, name) ? Reflect.get(value, name) : undefined;
 }
 
-/** The API's error body, `{ error: { code, message } }`, as one line. */
-function errorText(body: unknown): string {
+/** The API's error body, `{ error: { code, message } }`, as one line and its code. */
+function errorResult(body: unknown): ToolResult {
   const error = fieldOf(body, "error");
   const code = fieldOf(error, "code");
   const message = fieldOf(error, "message");
-  if (typeof code === "string" && typeof message === "string") return `${message} (${code}).`;
-  return "Something went wrong. Try again.";
+  if (typeof code === "string" && typeof message === "string") {
+    return { text: `${message} (${code}).`, isError: true, code };
+  }
+  return { text: "Something went wrong. Try again.", isError: true };
 }
 
 const parsed = <T>(schema: z.ZodType<T>, body: unknown): T | undefined => {
@@ -330,7 +360,7 @@ const ForgetBody: z.ZodType<Pick<ForgetAnswer, "id" | "undo_until">> = z.object(
  * A body that isn't the action's shape reads as a failure, never as success.
  */
 export function resultOf(tool: ToolName, status: number, body: unknown): ToolResult {
-  if (status >= 400) return { text: errorText(body), isError: true };
+  if (status >= 400) return errorResult(body);
   const failed: ToolResult = { text: "Something went wrong. Try again.", isError: true };
   switch (tool) {
     case "remember": {

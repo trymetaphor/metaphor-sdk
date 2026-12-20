@@ -15,7 +15,7 @@
 //   src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
-//   src/version.ts d663d82a1fd68c8943c5121142f5c543a7ff0fec
+//   src/version.ts 4d2bae7727093feb4d36eaca5aff36a744d1fa0c
 
 import { C as turnKey, S as isTurnKey, a as count, c as enforceCaps, d as takeCounts, f as unspoolSent, i as answeredCounts, l as spool, n as SENT_COUNTS, o as deleteSpool, p as writeAtomic, u as spooled, v as CAPTURE_ANCHOR, y as MAX_CAPTURE_COUNT } from "./spool.mjs";
 import { homedir } from "node:os";
@@ -1094,7 +1094,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.5";
+const PLUGIN_VERSION = "0.1.6";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */

@@ -50,6 +50,14 @@ export const HOOK_OUTCOMES = [
 export type HookOutcome = (typeof HOOK_OUTCOMES)[number];
 
 /**
+ * The field of a session brief's answer (POST /recall/brief) by which the server says it reads
+ * the session-start outcomes `empty` and `uncached`, and its value. A plugin sends them only to a
+ * server whose brief said so: one from before them counts each as a dropped run.
+ */
+export const BRIEF_OUTCOMES_FIELD = "hook_outcomes";
+export const BRIEF_OUTCOMES_SET = 2;
+
+/**
  * The longest header a plugin sends, in bytes. Cloudflare's limit on a request's headers is
  * shared with the bearer token and the idempotency key, and a refused request would cost the
  * recall. The server ignores a longer header.

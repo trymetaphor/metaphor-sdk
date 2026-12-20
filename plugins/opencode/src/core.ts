@@ -35,6 +35,7 @@ import {
   turnKey,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { RECALL_DEADLINE_MS, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
+import { eraseChecks } from "@metaphorlabs/plugin-core/recall-late";
 import { refreshRecall } from "@metaphorlabs/plugin-core/refresh";
 import { captureOn, sessionContextOf } from "@metaphorlabs/plugin-core/session-context";
 import { ATTENDED_ENV } from "./host.ts";
@@ -290,13 +291,15 @@ export class Core {
         }),
       );
     };
+    const now = this.#now();
     const block = await recallFor(
       { session, cwd, text: input.text },
       {
         dataDir,
         env,
         home,
-        now: this.#now(),
+        now,
+        ...eraseChecks(dataDir, now),
         store: this.#storeOf(dataDir, "recall"),
         startRefresh: refresh,
         ...(fetch === undefined ? {} : { fetch }),

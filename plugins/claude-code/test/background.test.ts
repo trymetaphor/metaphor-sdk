@@ -16,14 +16,13 @@ import {
   GRANT_ID_FILE,
   grantIdOf,
   LATE_DIR,
-  projectIdOf,
-  putBrief,
   takeCarry,
+  useGrantId,
 } from "../src/recall-cache.ts";
 import { promptRecall } from "../src/recall-hook.ts";
 import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, NOW, ORIGIN, recallAnswer, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptBrief, NOW, ORIGIN, recallAnswer, SESSION } from "./recall-fixtures.ts";
 
 const S = SESSION as SessionId;
 const TURN = "0b6f3c1e-9a52-4d0e-8f3a-2c7d5e1b9a40" as PromptId;
@@ -55,6 +54,8 @@ beforeEach(async () => {
   setRecall(dataDir, true);
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(exampleGrant());
+  // Signed in with `recall allow`, which notes the sign-in the cache serves.
+  useGrantId(dataDir, grantIdOf(exampleGrant()));
   seen = [];
   answer = () => recallAnswer(LINE);
 });
@@ -233,8 +234,6 @@ describe("on a prompt", () => {
 });
 
 describe("when a session starts", () => {
-  const project = (): string => projectIdOf(folder);
-
   it("fetches a newer brief when the cached one is old", async () => {
     signIn();
     answer = (url) =>
@@ -249,7 +248,7 @@ describe("when a session starts", () => {
 
   it("fetches none while the cached brief is fresh", async () => {
     signIn();
-    putBrief(dataDir, grantIdOf(exampleGrant()), project(), [LINE], NOW - 1000);
+    keptBrief(dataDir, grantIdOf(exampleGrant()), [LINE], NOW - 1000);
     expect(await runBackground(startInput(), env(), options())).toEqual({ brief: "fresh" });
     expect(seen).toEqual([]);
   });

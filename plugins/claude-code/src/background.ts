@@ -3,7 +3,7 @@
 // same input, and doesn't wait for it, so it does the slow work no prompt should wait on:
 //
 // - SessionStart: prunes conversations' old caches, and fetches a newer brief for the next
-//   session (brief.ts) when the cached one is old.
+//   session (brief.ts) when the sign-in's cached one is old.
 // - UserPromptSubmit: runs the late recall the prompt hook named (recall-late.ts), and renews
 //   recall's sign-in when the prompt hook asked (refresh.ts).
 //
@@ -22,7 +22,7 @@ import { takeHookStats } from "./hook-stats.ts";
 import { host } from "./host.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
 import { pruneCaches, questionOf, recallAllowed, recallOn } from "./recall.ts";
-import { projectIdOf, readBrief } from "./recall-cache.ts";
+import { readBrief } from "./recall-cache.ts";
 import { awaitVerdict, type LateOutcome, runLate, type VerdictWait } from "./recall-late.ts";
 import { type RefreshOutcome, refreshRecall } from "./refresh.ts";
 import { parsed, readStdin } from "./stdin.ts";
@@ -137,11 +137,10 @@ class Work {
     if (!recallAllowed({ dataDir: this.dataDir, env: this.env, home, now }, session, cwd)) {
       return {};
     }
-    const project = projectIdOf(cwd);
-    const cached = readBrief(this.dataDir, project, now);
+    const cached = readBrief(this.dataDir, now);
     if (cached !== undefined && now - cached.at < BRIEF_FRESH_MS) return { brief: "fresh" };
     const { briefMaxMs } = this.options;
-    const brief = await refreshBrief(project, {
+    const brief = await refreshBrief({
       ...this.#ask(),
       ...(briefMaxMs === undefined ? {} : { maxMs: briefMaxMs }),
     });

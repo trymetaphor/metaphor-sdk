@@ -1,22 +1,22 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/hooks.ts e13b9a9d477acff6fcceaa7d23d840f7864b6c05
+//   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
 //   src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
-//   src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
+//   src/recall-cache.ts cb567c0457998a4191f1beb4d1e6ee276d6b1ba1
+//   src/recall-late.ts 4eaef6d51d87cb55199f5714d2ceb129b1623f7b
+//   src/recall.ts ea77dac68bd445eefe189f07ec49b2cff9fcd90b
 
 import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
-import { B as host, C as setCapture, D as retryAfterOf, E as heldKeys, F as readControls, G as recentKeys, H as countKeys, J as stripImagePlaceholders, K as takeKeys, M as OFF_FILE, O as CaptureError, P as excluded, R as remotesRootOf, U as deleteLedgers, W as forgotten, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as CONFIG_FILE, k as request, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as clean, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as signedIn } from "./sender.mjs";
+import { B as host, C as setCapture, D as retryAfterOf, E as heldKeys, F as readControls, G as recentKeys, H as countKeys, J as stripImagePlaceholders, K as takeKeys, M as OFF_FILE, O as CaptureError, P as excluded, U as deleteLedgers, W as forgotten, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as CONFIG_FILE, k as request, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as clean, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as signedIn } from "./sender.mjs";
 import { t as MAX_TYPED_CHARS } from "./typed.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,12 @@ const HOOK_OUTCOMES = [
 	"empty",
 	"uncached"
 ];
+/**
+* The field of a session brief's answer (POST /recall/brief) by which the server says it reads
+* the session-start outcomes `empty` and `uncached`, and its value. A plugin sends them only to a
+* server whose brief said so: one from before them counts each as a dropped run.
+*/
+const BRIEF_OUTCOMES_FIELD = "hook_outcomes";
 /**
 * The longest header a plugin sends, in bytes. Cloudflare's limit on a request's headers is
 * shared with the bearer token and the idempotency key, and a refused request would cost the
@@ -1216,8 +1222,8 @@ function linesOf(text) {
 }
 /**
 * The lines of `raw` to add, in order: each made neutral, none already added this session
-* (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
-* within `cap` characters. `shape` says which server wrote them.
+* (`seen`, by hash) or twice here, and whole lines only, each one that keeps the block, `note`
+* included, within `cap` characters. `shape` says which server wrote them.
 */
 function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "recall") {
 	const lines = [];
@@ -1231,7 +1237,7 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "
 		const line = neutral(shown);
 		const hash = hashOf(line);
 		if (seen.includes(hash) || hashes.includes(hash)) continue;
-		if (size + line.length + 1 > cap) break;
+		if (size + line.length + 1 > cap) continue;
 		lines.push(line);
 		hashes.push(hash);
 		size += line.length + 1;
@@ -1350,6 +1356,51 @@ async function stillSignedIn(context, grant) {
 		return false;
 	}
 }
+/**
+* Who recall's sign-in is now, against `grant`: `same`, `other` (another sign-in, or none), or
+* `unknown` when the store could not be read by `deadline`. Only `other` says the lines asked
+* for as `grant` are not its account's; `unknown` is no reason to clear what a sign-in keeps.
+*/
+async function signInNow(context, grant, deadline) {
+	try {
+		const reading = (context.store ?? new GrantStore(context.dataDir, { slot: "recall" })).read(context.now).then((kept) => ({ kept }));
+		const read = deadline === void 0 ? await reading : await within(reading, deadline);
+		if (read === void 0) return "unknown";
+		const { kept } = read;
+		return kept !== void 0 && kept.origin === grant.origin && kept.clientId === grant.clientId && kept.grantedAt === grant.grantedAt ? "same" : "other";
+	} catch {
+		return "unknown";
+	}
+}
+/**
+* The `_meta` key /mcp gives a refused tool call's error code under (ERROR_CODE_META in
+* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+*/
+const ERROR_CODE_META = "io.metaphorlabs/error";
+/** How a server from before ERROR_CODE_META ends a tool call's `user-erased` text. */
+const ERASED_TEXT_END = " (user-erased).";
+/** An object's own field, or undefined when `value` is not an object or lacks it. */
+function ownField(value, name) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
+	return Object.hasOwn(value, name) ? Reflect.get(value, name) : void 0;
+}
+/**
+* Whether an answer says the person was erased (`user-erased`): what was kept for them goes.
+* /recall/brief says so as `{ error: { code } }`. /mcp says so in a tool call's result, with
+* `isError`: under ERROR_CODE_META, or, from a server before that, at the end of its one text.
+*/
+function erasedOf(json) {
+	if (ownField(ownField(json, "error"), "code") === "user-erased") return true;
+	const result = ownField(json, "result");
+	if (ownField(result, "isError") !== true) return false;
+	const code = ownField(ownField(result, "_meta"), ERROR_CODE_META);
+	if (typeof code === "string") return code === "user-erased";
+	const content = ownField(result, "content");
+	if (!Array.isArray(content) || content.length !== 1) return false;
+	const [part] = content;
+	const text = ownField(part, "text");
+	return ownField(part, "type") === "text" && typeof text === "string" && text.endsWith(ERASED_TEXT_END);
+}
 /** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
 function statsToSend(context) {
 	try {
@@ -1402,6 +1453,10 @@ async function ask(question, context, deadline, late) {
 			(context.startRefresh ?? startRefresh)(context.dataDir, context.env);
 			return { kind: "failed" };
 		}
+		if (erasedOf(answer.json)) return {
+			kind: "failed",
+			erasedUnder: grant
+		};
 		if (answer.status !== 200) return { kind: "failed" };
 		const text = textOf(answer.json);
 		if (text === void 0) return { kind: "failed" };
@@ -1443,6 +1498,10 @@ async function recallWith(prompt, context) {
 			const deadline = context.deadline === void 0 ? late : AbortSignal.any([context.deadline, late]);
 			const got = left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
 			marked(context.trace, "asked");
+			if (got.kind === "failed" && got.erasedUnder !== void 0) {
+				context.onErased?.(got.erasedUnder);
+				return nothing("failed");
+			}
 			outcome = got.kind;
 			if (got.kind === "answered") fresh = got.lines;
 			if (got.kind === "answered") asked = hashOf(question);
@@ -1451,6 +1510,7 @@ async function recallWith(prompt, context) {
 				marked(context.trace, "claimed");
 			} catch {}
 		}
+		if (context.forgotten?.() === true) return nothing(outcome);
 		const carried = context.carried ?? [];
 		const note = carried.length === 0 ? PROMPT_NOTE : CARRIED_NOTE;
 		const picked = pick([...carried, ...fresh], cache.lines, MAX_INJECTED_CHARS, note);
@@ -1478,6 +1538,8 @@ const BRIEF_DIR = "brief";
 const LATE_DIR = "late";
 const FORGOT_FILE = "forgot-at";
 const HOOKS_DIR = "hooks";
+const BRIEF_FAILED_FILE = "failed";
+const SAYS_WHY_FILE = "says-why";
 /** How long a late recall's lines wait for the next prompt. Older ones no longer bear on it. */
 const CARRY_TTL_MS = 6e5;
 /** How long a brief is shown without a newer one. The refresher replaces it each session. */
@@ -1498,14 +1560,6 @@ const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex")
 */
 function grantIdOf(grant) {
 	return digest(`${grant.origin}\n${grant.clientId}\n${grant.grantedAt}`);
-}
-/** The ID of the project `cwd` is in: its repository's root, or the folder itself. */
-function projectIdOf(cwd) {
-	let path = cwd;
-	try {
-		path = remotesRootOf(cwd) ?? realpathSync(cwd);
-	} catch {}
-	return digest(path);
 }
 /** Removes `path` whatever it is, link or folder, and never throws. */
 function discard(path) {
@@ -1623,14 +1677,51 @@ function useGrantId(dataDir, gid, platform = process.platform) {
 	return dir !== void 0 && writeCacheText(dir, "grant-id", gid);
 }
 /**
-* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
-* to.
+* Notes `gid` as the sign-in the cache serves only when none is noted: for a sign-in a release
+* before left un-noted, so its lines are kept again without a new `recall allow`. The caller has
+* just read that sign-in from the store. Moving the cache from one sign-in to another stays with
+* `recall allow` (useGrantId): the note is linked into place whole, so a sign-in noted first,
+* even a moment before, is never replaced (EEXIST), and one noted after clears this one
+* (useGrantId). True when the cache serves `gid` after the call.
 */
-function clearRecallContent(dataDir) {
+function noteFirstGrantId(dataDir, gid, platform = process.platform) {
+	if (!ID.test(gid)) return false;
+	const noted = currentGrantId(dataDir, platform);
+	if (noted !== void 0) return noted === gid;
+	const dir = dirOf(dataDir, [], platform);
+	if (dir === void 0) return false;
+	const temp = `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`;
+	if (!writeCacheText(dir, temp, gid)) return false;
+	try {
+		linkSync(join(dir, temp), join(dir, GRANT_ID_FILE));
+	} catch {} finally {
+		discard(join(dir, temp));
+	}
+	return currentGrantId(dataDir, platform) === gid;
+}
+/** The names in the folder `path`, or none when it can't be read. */
+function namesIn(path) {
+	try {
+		return readdirSync(path);
+	} catch {
+		return [];
+	}
+}
+/**
+* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+* to. With `keepSignIn`, after a forget or an erase under the same sign-in, the sign-in stays
+* noted, and what its server reads: only `recall allow` notes a sign-in, and a brief is kept only
+* for the one noted (putBrief), so the next brief fetched is kept.
+*/
+function clearRecallContent(dataDir, keepSignIn = false) {
 	const root = join(dataDir, RECALL_CACHE_DIR);
 	discard(join(root, CARRY_DIR));
 	discard(join(root, BRIEF_DIR));
-	discard(join(root, GRANT_ID_FILE));
+	if (!keepSignIn) {
+		discard(join(root, GRANT_ID_FILE));
+		for (const name of namesIn(root)) if (name.startsWith(`${"grant-id"}.`) && name.endsWith(".tmp")) discard(join(root, name));
+		discard(join(root, SAYS_WHY_FILE));
+	}
 	discard(join(root, HOOKS_DIR));
 }
 /**
@@ -1691,25 +1782,31 @@ function dropCarry(dataDir, session) {
 	if (!SESSION$1.test(session)) return;
 	discard(join(dataDir, RECALL_CACHE_DIR, CARRY_DIR, `${session}.json`));
 }
-/** Keeps `lines` as the brief for `project` under the sign-in `gid`. */
-function putBrief(dataDir, gid, project, lines, now, platform = process.platform) {
-	if (!ID.test(gid) || !ID.test(project)) return false;
-	if (!useGrantId(dataDir, gid, platform)) return false;
+/**
+* Keeps `lines` as the brief for the sign-in `gid`, and clears a failed fetch's note. Only while
+* the cache serves `gid`: a brief never notes a sign-in, so a fetch under an earlier one never
+* takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId).
+*/
+function putBrief(dataDir, gid, lines, now, platform = process.platform) {
+	if (!ID.test(gid)) return false;
+	if (currentGrantId(dataDir, platform) !== gid) return false;
 	const kept = linesIn(lines.slice(0, 40).filter((l) => l.length <= MAX_LINE_CHARS));
 	if (kept === void 0) return false;
-	const dir = dirOf(dataDir, [BRIEF_DIR, gid], platform);
+	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
 	if (dir === void 0) return false;
-	return writeSafe(dir, `${project}.json`, {
+	discard(join(dir, gid));
+	if (!writeSafe(dir, `${gid}.json`, {
 		at: now,
 		lines: kept
-	});
+	})) return false;
+	discard(join(dir, BRIEF_FAILED_FILE));
+	return true;
 }
-/** The brief for `project` under the noted sign-in, or undefined when it is missing, old or bad. */
-function readBrief(dataDir, project, now, platform = process.platform) {
-	if (!ID.test(project)) return void 0;
+/** The brief under the noted sign-in, or undefined when it is missing, old or bad. */
+function readBrief(dataDir, now, platform = process.platform) {
 	const gid = currentGrantId(dataDir, platform);
 	if (gid === void 0) return void 0;
-	const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, gid, `${project}.json`);
+	const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, `${gid}.json`);
 	const raw = objectOf(readSafe(path, platform));
 	if (raw === void 0) {
 		discard(path);
@@ -1725,6 +1822,37 @@ function readBrief(dataDir, project, now, platform = process.platform) {
 		lines,
 		at
 	};
+}
+/** Notes that a brief fetch failed at `now`. A later brief kept clears it (putBrief). */
+function noteBriefFailed(dataDir, now, platform = process.platform) {
+	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+	if (dir !== void 0) writeSafe(dir, BRIEF_FAILED_FILE, { at: now });
+}
+/** When the last brief fetch failed, if one did since a brief was last kept. */
+function briefFailedAt(dataDir, now, platform = process.platform) {
+	const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, BRIEF_FAILED_FILE);
+	const at = Reflect.get(objectOf(readSafe(path, platform)) ?? {}, "at");
+	if (!inDate(at, now, 6048e5)) {
+		discard(path);
+		return;
+	}
+	return typeof at === "number" ? at : void 0;
+}
+/**
+* Notes whether the sign-in's server reads why a session start added nothing: the `empty` and
+* `uncached` hook outcomes, which a server from before them counts as dropped. Its brief says so.
+*/
+function noteSaysWhy(dataDir, says, platform = process.platform) {
+	if (!says) {
+		discard(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE));
+		return;
+	}
+	const dir = dirOf(dataDir, [], platform);
+	if (dir !== void 0) writeCacheText(dir, SAYS_WHY_FILE, "1");
+}
+/** Whether the sign-in's server was last seen reading `empty` and `uncached` (noteSaysWhy). */
+function saysWhy(dataDir, platform = process.platform) {
+	return readSafe(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE), platform)?.trim() === "1";
 }
 /** The late recall folder for a session's token, made and checked, or undefined. */
 function lateDir(dataDir, platform = process.platform) {
@@ -1805,7 +1933,7 @@ function claimLate(dataDir, session, token = newLateToken()) {
 /**
 * Stops the session's late recall and drops its verdict, or every session's without `session`.
 * With its claim gone a late recall keeps nothing. Not part of clearRecallContent: a late recall
-* clears the cache itself when its grant changes (useGrantId), and would end its own claim.
+* keeps lines only for the sign-in the cache serves, and would end its own claim.
 */
 function dropLate(dataDir, session) {
 	const dir = join(dataDir, RECALL_CACHE_DIR, LATE_DIR);
@@ -1815,6 +1943,31 @@ function dropLate(dataDir, session) {
 	}
 	removeCached(join(dir, session));
 	removeCached(join(dir, `${session}${TURN_SUFFIX}`));
+}
+/**
+* The server said the person behind the sign-in `gid` was erased, at `at`: every line kept for
+* them goes, every late recall stops, and a fetch that began before `at`, in this process or
+* another, keeps nothing (forgotSince), as after a forget. Nothing is done while the cache serves
+* another sign-in: its lines are not the erased person's. With none noted, as a release before
+* left it, everything goes, since the lines may be theirs.
+*/
+function erased(dataDir, gid, at) {
+	const noted = currentGrantId(dataDir);
+	if (noted !== void 0 && noted !== gid) return;
+	noteForget(dataDir, at);
+	dropLate(dataDir);
+	clearRecallContent(dataDir, true);
+}
+/**
+* What a prompt's recall, begun at `now`, needs so an erase or forget never adds the lines that
+* went: an erased answer clears the cache (erased), and one seen since `now`, in any session,
+* leaves the prompt adding nothing. Every host's prompt hook passes it to recallWith or recallFor.
+*/
+function eraseChecks(dataDir, now) {
+	return {
+		onErased: (grant) => erased(dataDir, grantIdOf(grant), Math.max(now, Date.now())),
+		forgotten: () => forgotSince(dataDir, now)
+	};
 }
 /** Leaves the prompt hook's word on `turn` for its background hook. False when it couldn't. */
 function noteTurn(dataDir, session, turn, verdict) {
@@ -1881,13 +2034,17 @@ async function runLate(request, context) {
 			now: clock(),
 			requestKey: request.token
 		}, signal, late);
+		if (got.kind === "failed" && got.erasedUnder !== void 0) {
+			erased(dataDir, grantIdOf(got.erasedUnder), Math.max(startedAt, clock()));
+			return "failed";
+		}
 		if (!mine()) return "replaced";
 		if (!recallOn(dataDir)) return "off";
 		if (got.kind !== "answered") return "failed";
 		if (got.lines.length === 0) return "nothing";
 		if (!await stillSignedIn(context, got.grant)) return "replaced";
 		const gid = grantIdOf(got.grant);
-		if (!useGrantId(dataDir, gid)) return "failed";
+		if (!noteFirstGrantId(dataDir, gid)) return "replaced";
 		const kept = putCarry(dataDir, request.session, gid, got.lines, clock());
 		if (!recallOn(dataDir)) {
 			clearRecallContent(dataDir);
@@ -1901,8 +2058,9 @@ async function runLate(request, context) {
 			dropCarry(dataDir, request.session);
 			return "replaced";
 		}
-		if (!await stillSignedIn(context, got.grant)) {
-			clearRecallContent(dataDir);
+		if (await signInNow(context, got.grant) === "other") {
+			if (currentGrantId(dataDir) === gid) clearRecallContent(dataDir);
+			else dropCarry(dataDir, request.session);
 			return "replaced";
 		}
 		return kept ? "kept" : "failed";
@@ -1914,5 +2072,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { offTargets as $, dropCache as A, setRecall as B, RECALL_DEADLINE_MS as C, blockOf as D, addedBefore as E, pruneCaches as F, within as G, stillSignedIn as H, questionOf as I, failedText as J, argsOf as K, recallAllowed as L, marked as M, noteAdded as N, bounded as O, pick as P, notKnownText as Q, recallOn as R, RECALL_CACHE_DIR as S, REFRESH_MARGIN_MS as T, usableGrant as U, startRefresh as V, wasRefused as W, holdsOff as X, heldText as Y, noDataText as Z, readBrief as _, noteTurn as a, turnCaptureOff as at, takeCarry as b, LATE_DIR as c, hookRunOf as ct, forgotSince as d, runCommand as et, grantIdOf as f, putBrief as g, projectIdOf as h, newLateToken as i, tooLongText as it, markRefused as j, clearRefused as k, clearRecallContent as l, hookStatsHeader as lt, noteForget as m, claimLate as n, standing as nt, runLate as o, unreadText as ot, hooksDir as p, exitCodeOf as q, dropLate as r, tooLong as rt, HOOKS_DIR as s, unreadableText as st, awaitVerdict as t, runOff as tt, dropCarry as u, readCacheText as v, RECALL_LOCK as w, RECALLED_TAG as x, removeCached as y, recallWith as z };
+export { wasRefused as $, RECALL_CACHE_DIR as A, markRefused as B, readBrief as C, takeCarry as D, saysWhy as E, blockOf as F, questionOf as G, noteAdded as H, bounded as I, recallWith as J, recallAllowed as K, clearRefused as L, RECALL_LOCK as M, REFRESH_MARGIN_MS as N, useGrantId as O, addedBefore as P, usableGrant as Q, dropCache as R, putBrief as S, removeCached as T, pick as U, marked as V, pruneCaches as W, signInNow as X, setRecall as Y, startRefresh as Z, hooksDir as _, BRIEF_OUTCOMES_FIELD as _t, erased as a, holdsOff as at, noteForget as b, runLate as c, offTargets as ct, briefFailedAt as d, standing as dt, within as et, clearRecallContent as f, tooLong as ft, grantIdOf as g, unreadableText as gt, forgotSince as h, unreadText as ht, eraseChecks as i, heldText as it, RECALL_DEADLINE_MS as j, RECALLED_TAG as k, HOOKS_DIR as l, runCommand as lt, dropCarry as m, turnCaptureOff as mt, claimLate as n, exitCodeOf as nt, newLateToken as o, noDataText as ot, currentGrantId as p, tooLongText as pt, recallOn as q, dropLate as r, failedText as rt, noteTurn as s, notKnownText as st, awaitVerdict as t, argsOf as tt, LATE_DIR as u, runOff as ut, noteBriefFailed as v, hookRunOf as vt, readCacheText as w, noteSaysWhy as x, noteFirstGrantId as y, hookStatsHeader as yt, erasedOf as z };
 //# sourceMappingURL=recall-late.mjs.map

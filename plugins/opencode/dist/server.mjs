@@ -3,13 +3,14 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
+//   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
-//   src/core.ts 39a5903583e5c2b10ac3e49709829a481a149975
+//   src/core.ts 16f2e929e693f1f58a1e4fd348752d0f1f293259
 //   src/plugin.ts b00d7ea84eef37db4f3f6b492294b43b0d4028cd
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { $ as signedIn, F as takeLock, G as handle, H as refresh, I as GrantStore, J as captureEnvOff, N as claimSpend, P as runSender, Q as remotesRootOf, R as recallSignedIn, U as revoke, V as RECALL_SCOPE, X as readRemotes, Y as readControls, Z as remotesNeeded, a as MAX_INJECTED_CHARS, at as sessionIdOf, c as RECALL_DEADLINE_MS, d as clearRefused, f as recallFor, g as pluginDataDir, h as wasRefused, i as clearRecallContent, it as promptIdOf, l as RECALL_LOCK, n as OPENCODE, nt as SPOOL_DIR, o as RECALLED_TAG, ot as turnKey, p as recallOn, q as CAPTURE_ENV, r as dropLate, rt as count, t as ATTENDED_ENV, tt as useHost, u as REFRESH_MARGIN_MS } from "./host.mjs";
+import { $ as runSender, C as clearRefused, Ct as count, D as recallOn, E as recallFor, Et as turnKey, F as pluginDataDir, M as wasRefused, Q as claimSpend, St as SPOOL_DIR, Tt as sessionIdOf, _ as RECALLED_TAG, _t as remotesNeeded, b as RECALL_LOCK, ct as revoke, et as takeLock, g as MAX_INJECTED_CHARS, gt as readRemotes, ht as readControls, i as eraseChecks, mt as captureEnvOff, n as OPENCODE, o as clearRecallContent, ot as RECALL_SCOPE, pt as CAPTURE_ENV, r as dropLate, rt as recallSignedIn, st as refresh, t as ATTENDED_ENV, tt as GrantStore, ut as handle, vt as remotesRootOf, wt as promptIdOf, x as REFRESH_MARGIN_MS, xt as useHost, y as RECALL_DEADLINE_MS, yt as signedIn } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -260,6 +261,7 @@ var Core = class {
 				now: () => this.#now()
 			}));
 		};
+		const now = this.#now();
 		const block = await recallFor({
 			session,
 			cwd,
@@ -268,7 +270,8 @@ var Core = class {
 			dataDir,
 			env,
 			home,
-			now: this.#now(),
+			now,
+			...eraseChecks(dataDir, now),
 			store: this.#storeOf(dataDir, "recall"),
 			startRefresh: refresh,
 			...fetch === void 0 ? {} : { fetch },

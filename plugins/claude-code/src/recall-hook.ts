@@ -34,16 +34,17 @@ import {
   type Trace,
 } from "./recall.ts";
 import {
+  type Brief,
+  briefFailedAt,
   clearRecallContent,
   dropCarry,
   LATE_DIR,
   noteForget,
-  projectIdOf,
   readBrief,
   removeCached,
   takeCarry,
 } from "./recall-cache.ts";
-import { claimLate, dropLate, newLateToken, noteTurn } from "./recall-late.ts";
+import { claimLate, dropLate, eraseChecks, newLateToken, noteTurn } from "./recall-late.ts";
 import { sessionContextOf } from "./session-context.ts";
 import { isSmallTalk } from "./small-talk.ts";
 import { PLUGIN_VERSION } from "./version.ts";
@@ -95,7 +96,7 @@ export function sessionStart(
   if (!recallAllowed(context, input.session, input.cwd) || input.cwd === undefined) {
     return undefined;
   }
-  const brief = readBrief(dataDir, projectIdOf(input.cwd), now);
+  const brief = readBrief(dataDir, now);
   const parts: string[] = [];
   const said = sessionContextOf(dataDir, context.env);
   if (said !== undefined) parts.push(said);
@@ -115,8 +116,28 @@ export function sessionStart(
     }
   }
   const text = parts.length === 0 ? undefined : parts.join("\n\n");
-  countRun(context, "session-start", lines > 0 ? "cached" : "nothing", lines, text);
+  countRun(context, "session-start", startOutcomeOf(dataDir, brief, lines, now), lines, text);
   return text;
+}
+
+/**
+ * What a session start that added `lines` brief lines came to. With none, it says why: the last
+ * fetch failed since the brief was kept (`failed`), the server's brief had no lines (`empty`),
+ * or none was kept yet (`uncached`). Lines all added earlier in the session are `nothing`. The
+ * log keeps `empty` and `uncached` as they are; takeHookStats sends them only to a server that
+ * reads them.
+ */
+export function startOutcomeOf(
+  dataDir: string,
+  brief: Brief | undefined,
+  lines: number,
+  now: number,
+): HookOutcome {
+  if (lines > 0) return "cached";
+  if (brief !== undefined && brief.lines.length > 0) return "nothing";
+  const failedAt = briefFailedAt(dataDir, now);
+  if (failedAt !== undefined && (brief === undefined || failedAt >= brief.at)) return "failed";
+  return brief === undefined ? "uncached" : "empty";
 }
 
 /**
@@ -184,6 +205,7 @@ export async function promptRecall(
       token = claimLate(dataDir, prompt.session, key);
       return token !== undefined;
     },
+    ...eraseChecks(dataDir, now),
     ...(key === undefined ? {} : { requestKey: key }),
     hookStats: () => takeHookStats(dataDir, host().client, PLUGIN_VERSION),
     // With a turn ID, the background hook renews the sign-in; without one, the refresher starts.
@@ -230,10 +252,11 @@ export function endSession(dataDir: string, session: SessionId): void {
 
 /**
  * Clears every cached memory line after the person forgot something, and stops every late recall
- * and brief fetch under way, so nothing forgotten is added again from the cache.
+ * and brief fetch under way, so nothing forgotten is added again from the cache. The sign-in stays
+ * noted, so the next brief fetched is kept (putBrief).
  */
 export function forgotten(dataDir: string, now: number): void {
   noteForget(dataDir, now);
   dropLate(dataDir);
-  clearRecallContent(dataDir);
+  clearRecallContent(dataDir, true);
 }

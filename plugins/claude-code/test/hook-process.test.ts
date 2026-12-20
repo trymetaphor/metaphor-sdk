@@ -11,10 +11,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRIEF_NOTE } from "../src/brief.ts";
 import { CARRIED_NOTE, setRecall } from "../src/recall.ts";
-import { grantIdOf, projectIdOf, putBrief, putCarry, useGrantId } from "../src/recall-cache.ts";
+import { grantIdOf, putCarry, useGrantId } from "../src/recall-cache.ts";
 import { RECALL_SIGNED_IN_FILE } from "../src/token-store.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptBrief, SESSION } from "./recall-fixtures.ts";
 
 const dist = (name: string): string => fileURLToPath(new URL(`../dist/${name}`, import.meta.url));
 const GID = grantIdOf(exampleGrant());
@@ -69,7 +69,7 @@ describe("dist/hook.mjs", () => {
 
   it("adds the cached brief on SessionStart as hidden context, and exits", () => {
     signIn();
-    putBrief(dataDir, GID, projectIdOf(folder), [LINE], Date.now());
+    keptBrief(dataDir, GID, [LINE], Date.now());
     const result = hook({
       session_id: SESSION,
       cwd: folder,

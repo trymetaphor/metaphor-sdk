@@ -2,15 +2,15 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/recall-command.ts 4535273a34bb8dac60f219f4734260f965d9e4c9
+//   ../claude-code/src/brief.ts decf98e68d07d9ce987da1340ed1b5f55f1e064c
+//   ../claude-code/src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
 //   src/controls.ts f5bf8cdd6d7e6c2356a4e4b8852a26e3a355fa46
 
-import { A as signIn, B as useHost, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, L as readControls, N as CaptureError, S as GrantStore, T as PRODUCTION_ORIGIN, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as exitCodeOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as argsOf, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock, z as host } from "./host.mjs";
+import { A as signIn, B as useHost, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, L as readControls, N as CaptureError, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as exitCodeOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as argsOf, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock, z as host } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
-import { i as RECALL_LOCK, l as recallOn, n as RECALL_CACHE_DIR, r as RECALL_DEADLINE_MS, u as setRecall } from "./recall.mjs";
-import { n as clearRecallContent, t as dropLate } from "./recall-late.mjs";
+import { C as markRefused, D as signInNow, E as setRecall, M as BRIEF_OUTCOMES_FIELD, O as startRefresh, S as erasedOf, T as recallOn, _ as RECALL_LOCK, a as currentGrantId, c as noteBriefFailed, d as putBrief, f as readBrief, g as RECALL_DEADLINE_MS, h as RECALL_CACHE_DIR, i as clearRecallContent, j as within, k as usableGrant, l as noteFirstGrantId, o as forgotSince, p as useGrantId, r as erased, s as grantIdOf, t as dropLate, u as noteSaysWhy, y as bounded } from "./recall-late.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -35,6 +35,117 @@ function wordsLast(argv) {
 	];
 }
 
+// ../claude-code/src/brief.ts
+/** Where the server serves the brief, on the MCP host. */
+const BRIEF_PATH = "/recall/brief";
+/** The longest a brief fetch runs. */
+const BRIEF_MAX_MS = 6e4;
+/** The memory lines of a brief answer, or undefined when it is not one. */
+function briefLinesOf(json) {
+	if (typeof json !== "object" || json === null || Array.isArray(json)) return void 0;
+	const lines = Reflect.get(json, "lines");
+	if (!Array.isArray(lines)) return void 0;
+	const kept = [];
+	for (const line of lines) {
+		if (typeof line !== "string") return void 0;
+		if (line.startsWith("- ")) kept.push(line);
+	}
+	return kept;
+}
+/** Whether the cache serves `grant`'s sign-in: only then is anything kept or cleared for it. */
+function serves(dataDir, grant) {
+	return currentGrantId(dataDir) === grantIdOf(grant);
+}
+/** Whether a brief answer says its server reads the `empty` and `uncached` outcomes. */
+function saysWhyOf(json) {
+	if (typeof json !== "object" || json === null || Array.isArray(json)) return false;
+	const set = Reflect.get(json, BRIEF_OUTCOMES_FIELD);
+	return typeof set === "number" && Number.isSafeInteger(set) && set >= 2;
+}
+/**
+* Fetches the sign-in's brief and keeps it, while recall is on. A 404 is kept as an empty brief.
+* A fetch that fails (no usable sign-in, no answer in time, a refusal or an answer that is not a
+* brief) is noted while recall is on (noteBriefFailed). Never throws.
+*/
+async function refreshBrief(context) {
+	const { dataDir } = context;
+	const startedAt = context.now;
+	const deadline = AbortSignal.timeout(context.maxMs ?? 6e4);
+	const now = (grant) => signInNow(context, grant, deadline);
+	/**
+	* The fetch under `grant` failed: noted, so a session start that added nothing can say why.
+	* Only while that sign-in is still the one the cache serves and nothing was forgotten since the
+	* fetch began: a note outlives neither a sign-out nor a forget.
+	*/
+	const failed = async (grant) => {
+		try {
+			if (recallOn(dataDir) && !forgotSince(dataDir, startedAt) && serves(dataDir, grant) && await now(grant) !== "other" && serves(dataDir, grant)) noteBriefFailed(dataDir, startedAt);
+		} catch {}
+		return "failed";
+	};
+	try {
+		if (!recallOn(dataDir)) return "off";
+		const origin = new URL(context.origin ?? "https://mcp.metaphorlabs.io").origin;
+		const store = context.store ?? new GrantStore(dataDir, { slot: "recall" });
+		const grant = await usableGrant(context, store, origin, deadline);
+		if (grant === void 0) return "failed";
+		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL(BRIEF_PATH, origin), {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${grant.accessToken}`,
+				"content-type": "application/json"
+			},
+			body: "{}"
+		}), deadline);
+		if (answer === void 0) return await failed(grant);
+		if (answer.status === 401) {
+			try {
+				markRefused(dataDir, grant.accessToken);
+			} catch {}
+			(context.startRefresh ?? startRefresh)(dataDir, context.env);
+			return await failed(grant);
+		}
+		if (erasedOf(answer.json)) {
+			erased(dataDir, grantIdOf(grant), Math.max(startedAt, Date.now()));
+			return "failed";
+		}
+		let lines;
+		if (answer.status === 404) lines = [];
+		else if (answer.status === 200) lines = briefLinesOf(answer.json);
+		if (lines === void 0) return await failed(grant);
+		const says = answer.status === 200 && saysWhyOf(answer.json);
+		if (!says && serves(dataDir, grant)) noteSaysWhy(dataDir, false);
+		if (!recallOn(dataDir)) return "off";
+		if (await now(grant) !== "same") return "failed";
+		noteFirstGrantId(dataDir, grantIdOf(grant));
+		const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now);
+		if (kept) noteSaysWhy(dataDir, says);
+		if (!recallOn(dataDir)) {
+			clearRecallContent(dataDir);
+			dropLate(dataDir);
+			return "off";
+		}
+		if (forgotSince(dataDir, startedAt)) {
+			if (serves(dataDir, grant)) {
+				clearRecallContent(dataDir, true);
+				dropLate(dataDir);
+			}
+			return "failed";
+		}
+		if (await now(grant) === "other") {
+			if (serves(dataDir, grant)) {
+				clearRecallContent(dataDir);
+				dropLate(dataDir);
+			}
+			return "failed";
+		}
+		if (!kept) return "failed";
+		return lines.length === 0 ? "none" : "kept";
+	} catch {
+		return "failed";
+	}
+}
+
 // ../claude-code/src/recall-command.ts
 /** The name recall's sign-in registers for the host in use. */
 function recallClientName() {
@@ -42,6 +153,8 @@ function recallClientName() {
 }
 /** How long `recall allow` waits for the browser. */
 const RECALL_ALLOW_TIMEOUT_MS = 1e5;
+/** How long `recall allow` waits for the sign-in's first brief before it answers. */
+const ALLOW_BRIEF_MS = 5e3;
 /** How long `recall off` waits for a refresher that holds recall's lock. */
 const OFF_WAIT_MS = 2e4;
 const command = () => `${host().command} recall`;
@@ -140,17 +253,28 @@ async function allow(context) {
 			return "The sign-in failed, so recall stays off.";
 		}
 		if (kept !== void 0) await revoke(fetchFn, kept);
+		clearRecallContent(dataDir);
+		dropLate(dataDir);
+		useGrantId(dataDir, grantIdOf(grant));
 		try {
 			await store.write(grant);
 		} catch {
 			await revoke(fetchFn, grant);
 			return signInFailed()["keychain-refused"] ?? "";
 		}
-		clearRecallContent(dataDir);
-		dropLate(dataDir);
 		lines.push("Signed in for recall.");
-	}
+	} else useGrantId(dataDir, grantIdOf(kept));
 	setRecall(dataDir, true);
+	if (readBrief(dataDir, now()) === void 0) await refreshBrief({
+		dataDir,
+		env: context.env ?? process.env,
+		now: now(),
+		store,
+		origin: origin.origin,
+		maxMs: ALLOW_BRIEF_MS,
+		...context.fetch === void 0 ? {} : { fetch: context.fetch },
+		...context.startRefresh === void 0 ? {} : { startRefresh: context.startRefresh }
+	});
 	const held = heldText(dataDir, void 0, now());
 	lines.push(held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
 	return lines.join("\n");

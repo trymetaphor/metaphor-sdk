@@ -6,7 +6,7 @@
 
 import { B as host, F as readControls, I as readRemotes, L as remotesNeeded, R as remotesRootOf, S as handle, V as useHost, x as dataDirOf } from "./sender.mjs";
 import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
-import { M as marked } from "./recall-late.mjs";
+import { V as marked } from "./recall-late.mjs";
 import { i as sessionStart, n as forgotten, r as promptRecall, t as endSession } from "./recall-hook.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";

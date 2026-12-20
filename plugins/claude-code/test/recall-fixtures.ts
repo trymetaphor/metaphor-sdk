@@ -1,7 +1,9 @@
 // A synthetic host and values for recall's tests. None of it came from a real session: the IDs,
 // paths and text are made up.
 
+import { resultOf, toolAnswerOf } from "@metaphorlabs/mcp";
 import type { Grant, Host } from "../src/core.ts";
+import { putBrief, useGrantId } from "../src/recall-cache.ts";
 
 export const SESSION = "6f1c2b9a-3d4e-4f5a-8b7c-9d0e1f2a3b4c";
 
@@ -76,4 +78,37 @@ export function fakeFetch(
     }
     return got;
   }) as typeof fetch;
+}
+
+/**
+ * Keeps `lines` as the brief for `gid`, noting the sign-in first as `recall allow` does: a brief
+ * is kept only for the sign-in the cache serves (putBrief).
+ */
+export function keptBrief(
+  dataDir: string,
+  gid: string,
+  lines: readonly string[],
+  now: number,
+): boolean {
+  useGrantId(dataDir, gid);
+  return putBrief(dataDir, gid, lines, now);
+}
+
+/** api's own 409 for a person erased while the request ran (apps/api/src/caller.ts). */
+export const API_ERASED = {
+  error: {
+    code: "user-erased",
+    message: "The user was erased after this request was let in. Nothing was done",
+  },
+};
+
+/**
+ * /mcp's answer to a recall for an erased person, built as apps/mcp-core builds it: a JSON-RPC
+ * result, sent with 200, with the code under _meta (mcp-core's tests hold the two the same).
+ * `old` leaves the code out, as a server from before it sends.
+ */
+export function mcpErased(old = false): Response {
+  const { _meta, ...plain } = toolAnswerOf(resultOf("recall", 409, API_ERASED));
+  if (_meta === undefined) throw new Error("resultOf gave user-erased no code");
+  return Response.json({ jsonrpc: "2.0", id: 1, result: old ? plain : { ...plain, _meta } });
 }

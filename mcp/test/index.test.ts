@@ -3,7 +3,15 @@
 import { SHARED_SPACE_LABEL, undoForgetRoute } from "@metaphorlabs/contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { BOUND_TOOLS, LOG_LABEL, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";
+import {
+  BOUND_TOOLS,
+  ERROR_CODE_META,
+  LOG_LABEL,
+  resultOf,
+  TEAM_TOOLS,
+  TOOLS,
+  toolAnswerOf,
+} from "../src/index.ts";
 
 /** `key` with only its group `group` (0 to 4) in uppercase, so each group's case is tested alone. */
 const upperIn = (key: string, group: number) =>
@@ -181,6 +189,7 @@ describe("resultOf", () => {
       expect(resultOf(tool, 404, body)).toEqual({
         text: "No such memory (not-found).",
         isError: true,
+        code: "not-found",
       });
       // A body that is not the API's error says only that something went wrong.
       for (const odd of [undefined, null, "text", [], { error: "x" }, { error: { code: 1 } }]) {
@@ -190,6 +199,26 @@ describe("resultOf", () => {
         });
       }
     }
+  });
+
+  it("gives the API's error code under _meta, and none where there is no code", () => {
+    const erased = resultOf("recall", 409, {
+      error: { code: "user-erased", message: "The user was erased" },
+    });
+    expect(ERROR_CODE_META).toBe("io.metaphorlabs/error");
+    expect(toolAnswerOf(erased)).toEqual({
+      content: [{ type: "text", text: "The user was erased (user-erased)." }],
+      isError: true,
+      _meta: { [ERROR_CODE_META]: "user-erased" },
+    });
+    expect(toolAnswerOf(resultOf("recall", 500, { error: "x" }))).toEqual({
+      content: [{ type: "text", text: "Something went wrong. Try again." }],
+      isError: true,
+    });
+    expect(toolAnswerOf(resultOf("recall", 200, { items: [] }))).toEqual({
+      content: [{ type: "text", text: "Nothing remembered bears on that." }],
+      isError: false,
+    });
   });
 
   it("never reads a body of the wrong shape as success", () => {

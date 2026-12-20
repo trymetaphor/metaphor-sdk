@@ -29,7 +29,7 @@ import { join } from "node:path";
 import type { CaptureClient } from "@metaphorlabs/contract/capture";
 import { type HookRun, hookRunOf, hookStatsHeader } from "@metaphorlabs/contract/hooks";
 import { RECALL_CACHE_DIR } from "./recall.ts";
-import { HOOKS_DIR, hooksDir, readCacheText, removeCached } from "./recall-cache.ts";
+import { HOOKS_DIR, hooksDir, readCacheText, removeCached, saysWhy } from "./recall-cache.ts";
 
 export const RUNS_FILE = "runs.log";
 const SENDING = ".sending";
@@ -153,10 +153,24 @@ export function takeHookStats(
     removeCached(taken);
     if (text === undefined) return undefined;
     const { runs, dropped } = runsIn(text);
-    return hookStatsHeader({ client, version, dropped, runs });
+    // Decided as the header goes, not as the run was logged: the server may have changed since.
+    const says = saysWhy(dataDir, platform);
+    const sent = says ? runs : runs.map(toldNothing);
+    return hookStatsHeader({ client, version, dropped, runs: sent });
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A run as a server from before `empty` and `uncached` reads it: either one is `nothing`, which
+ * it has always read, where it would otherwise count the run as dropped. Only a server whose last
+ * brief said it reads them (saysWhy, brief.ts) is sent them.
+ */
+function toldNothing(run: HookRun): HookRun {
+  return run.outcome === "empty" || run.outcome === "uncached"
+    ? { ...run, outcome: "nothing" }
+    : run;
 }
 
 /** Removes logs taken aside by hooks that died before sending them. Never throws. */

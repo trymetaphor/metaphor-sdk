@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts d20dd4999702af708d4ef14a873b258406c2ffc9
-//   ../../contract/src/hooks.ts e13b9a9d477acff6fcceaa7d23d840f7864b6c05
+//   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
@@ -21,16 +21,16 @@
 //   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
 //   ../claude-code/src/policy.ts 10431e1fc7af7babeed5994f76747f79d5095da2
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
-//   ../claude-code/src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   ../claude-code/src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
+//   ../claude-code/src/recall-cache.ts cb567c0457998a4191f1beb4d1e6ee276d6b1ba1
+//   ../claude-code/src/recall-late.ts 4eaef6d51d87cb55199f5714d2ceb129b1623f7b
+//   ../claude-code/src/recall.ts ea77dac68bd445eefe189f07ec49b2cff9fcd90b
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts d663d82a1fd68c8943c5121142f5c543a7ff0fec
+//   ../claude-code/src/version.ts 4d2bae7727093feb4d36eaca5aff36a744d1fa0c
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
 
@@ -602,16 +602,16 @@ const CAPTURE_DOUBLES = [
 * An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
 * shape is refused, so an ID can't reach a path or carry text.
 */
-const ID$1 = /^[A-Za-z0-9_-]{1,128}$/;
+const ID$2 = /^[A-Za-z0-9_-]{1,128}$/;
 function isSessionId(value) {
-	return typeof value === "string" && ID$1.test(value);
+	return typeof value === "string" && ID$2.test(value);
 }
 /** `value` as a session ID, or undefined when it is not one. */
 function sessionIdOf(value) {
 	return isSessionId(value) ? value : void 0;
 }
 function isPromptId(value) {
-	return typeof value === "string" && ID$1.test(value);
+	return typeof value === "string" && ID$2.test(value);
 }
 /** `value` as a turn's ID, or undefined when it is not one. */
 function promptIdOf(value) {
@@ -1620,7 +1620,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.5";
+const PLUGIN_VERSION = "0.1.6";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -3080,7 +3080,7 @@ const CLAIM_NAME = /^(.+)\.(\d{1,9})$/;
 /** Claims made longer ago than this are pruned: far past every rule that keeps one live. */
 const CLAIM_KEPT_MS = 864e5;
 /** The names in `dir`, or none when it can't be read. */
-function namesIn(dir) {
+function namesIn$1(dir) {
 	try {
 		return readdirSync(dir);
 	} catch {
@@ -3115,7 +3115,7 @@ function drop(path) {
 * behind goes too, so the claims never pile up.
 */
 function pruneClaims(dir, prefix, now) {
-	for (const name of namesIn(dir)) {
+	for (const name of namesIn$1(dir)) {
 		if (!name.startsWith(prefix) || !CLAIM_NAME.test(name)) continue;
 		const path = join(dir, name);
 		const file = readLock(path);
@@ -3134,7 +3134,7 @@ function removeOwn(path, record) {
 */
 function claim(dir, base, record, id, stamp, dead) {
 	const liveBeside = (mine) => {
-		for (const { name } of claimsTo(namesIn(dir), base)) {
+		for (const { name } of claimsTo(namesIn$1(dir), base)) {
 			if (name === mine) continue;
 			const file = readLock(join(dir, name));
 			if (file !== void 0 && !dead(file, name)) return true;
@@ -3142,7 +3142,7 @@ function claim(dir, base, record, id, stamp, dead) {
 		return false;
 	};
 	let mine = 0;
-	for (const { name, number } of claimsTo(namesIn(dir), base)) {
+	for (const { name, number } of claimsTo(namesIn$1(dir), base)) {
 		const file = readLock(join(dir, name));
 		if (file !== void 0 && !dead(file, name)) return void 0;
 		mine = Math.max(mine, number + 1);
@@ -3175,7 +3175,7 @@ async function claimSpend(dataDir, token, now, kept) {
 	pruneClaims(dataDir, "refresh-", now);
 	const aged = (file) => Math.abs(now - file.touched) > SPEND_STALE_MS;
 	const orphans = /* @__PURE__ */ new Set();
-	for (const { name } of claimsTo(namesIn(dataDir), base)) {
+	for (const { name } of claimsTo(namesIn$1(dataDir), base)) {
 		const file = readLock(join(dataDir, name));
 		if (file === void 0 || aged(file)) continue;
 		if (!died(file)) return void 0;
@@ -4353,6 +4353,12 @@ function pluginDataDir(name, env, platform = process.platform, home = homedir())
 * it was making anyway, never on a request of its own.
 */
 const HOOK_STATS_HEADER = "metaphor-hook-stats";
+/**
+* The field of a session brief's answer (POST /recall/brief) by which the server says it reads
+* the session-start outcomes `empty` and `uncached`, and its value. A plugin sends them only to a
+* server whose brief said so: one from before them counts each as a dropped run.
+*/
+const BRIEF_OUTCOMES_FIELD = "hook_outcomes";
 
 // ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
@@ -4563,8 +4569,8 @@ function linesOf(text) {
 }
 /**
 * The lines of `raw` to add, in order: each made neutral, none already added this session
-* (`seen`, by hash) or twice here, and whole lines only while the block, `note` included, stays
-* within `cap` characters. `shape` says which server wrote them.
+* (`seen`, by hash) or twice here, and whole lines only, each one that keeps the block, `note`
+* included, within `cap` characters. `shape` says which server wrote them.
 */
 function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "recall") {
 	const lines = [];
@@ -4578,7 +4584,7 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "
 		const line = neutral(shown);
 		const hash = hashOf(line);
 		if (seen.includes(hash) || hashes.includes(hash)) continue;
-		if (size + line.length + 1 > cap) break;
+		if (size + line.length + 1 > cap) continue;
 		lines.push(line);
 		hashes.push(hash);
 		size += line.length + 1;
@@ -4589,14 +4595,14 @@ function pick(raw, seen, cap = MAX_INJECTED_CHARS, note = PROMPT_NOTE, shape = "
 	};
 }
 /** A memory's ID (MemoryId in open/contract): 32 hex digits. */
-const ID = "[0-9a-f]{32}";
+const ID$1 = "[0-9a-f]{32}";
 /**
 * The source `resultOf` puts last on a recall line: " [from <space>: <ids>]", " [from <space>]"
 * or " [from <ids>]", the spaces being TEAM_SPACES in open/mcp/src/index.ts. A line whose own
 * words end in a bracket of another shape keeps it. Nothing after " [from" can start another
 * match, so a search reads each character a bounded number of times.
 */
-const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID}(?:, ${ID})*)?|${ID}(?:, ${ID})*)\\]$`);
+const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID$1}(?:, ${ID$1})*)?|${ID$1}(?:, ${ID$1})*)\\]$`);
 /** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
 const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
@@ -4671,6 +4677,51 @@ async function usableGrant(context, store, origin, deadline) {
 	if (grant.accessExpiresAt - context.now < 6e5) (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
 	return grant.accessExpiresAt > context.now + 3e4 ? grant : void 0;
 }
+/**
+* Who recall's sign-in is now, against `grant`: `same`, `other` (another sign-in, or none), or
+* `unknown` when the store could not be read by `deadline`. Only `other` says the lines asked
+* for as `grant` are not its account's; `unknown` is no reason to clear what a sign-in keeps.
+*/
+async function signInNow(context, grant, deadline) {
+	try {
+		const reading = (context.store ?? new GrantStore(context.dataDir, { slot: "recall" })).read(context.now).then((kept) => ({ kept }));
+		const read = deadline === void 0 ? await reading : await within(reading, deadline);
+		if (read === void 0) return "unknown";
+		const { kept } = read;
+		return kept !== void 0 && kept.origin === grant.origin && kept.clientId === grant.clientId && kept.grantedAt === grant.grantedAt ? "same" : "other";
+	} catch {
+		return "unknown";
+	}
+}
+/**
+* The `_meta` key /mcp gives a refused tool call's error code under (ERROR_CODE_META in
+* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+*/
+const ERROR_CODE_META = "io.metaphorlabs/error";
+/** How a server from before ERROR_CODE_META ends a tool call's `user-erased` text. */
+const ERASED_TEXT_END = " (user-erased).";
+/** An object's own field, or undefined when `value` is not an object or lacks it. */
+function ownField(value, name) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
+	return Object.hasOwn(value, name) ? Reflect.get(value, name) : void 0;
+}
+/**
+* Whether an answer says the person was erased (`user-erased`): what was kept for them goes.
+* /recall/brief says so as `{ error: { code } }`. /mcp says so in a tool call's result, with
+* `isError`: under ERROR_CODE_META, or, from a server before that, at the end of its one text.
+*/
+function erasedOf(json) {
+	if (ownField(ownField(json, "error"), "code") === "user-erased") return true;
+	const result = ownField(json, "result");
+	if (ownField(result, "isError") !== true) return false;
+	const code = ownField(ownField(result, "_meta"), ERROR_CODE_META);
+	if (typeof code === "string") return code === "user-erased";
+	const content = ownField(result, "content");
+	if (!Array.isArray(content) || content.length !== 1) return false;
+	const [part] = content;
+	const text = ownField(part, "text");
+	return ownField(part, "type") === "text" && typeof text === "string" && text.endsWith(ERASED_TEXT_END);
+}
 /** The hooks' counts to send with this ask, if any. Never throws: a failure sends none. */
 function statsToSend(context) {
 	try {
@@ -4723,6 +4774,10 @@ async function ask(question, context, deadline, late) {
 			(context.startRefresh ?? startRefresh)(context.dataDir, context.env);
 			return { kind: "failed" };
 		}
+		if (erasedOf(answer.json)) return {
+			kind: "failed",
+			erasedUnder: grant
+		};
 		if (answer.status !== 200) return { kind: "failed" };
 		const text = textOf(answer.json);
 		if (text === void 0) return { kind: "failed" };
@@ -4764,6 +4819,10 @@ async function recallWith(prompt, context) {
 			const deadline = context.deadline === void 0 ? late : AbortSignal.any([context.deadline, late]);
 			const got = left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
 			marked(context.trace, "asked");
+			if (got.kind === "failed" && got.erasedUnder !== void 0) {
+				context.onErased?.(got.erasedUnder);
+				return nothing("failed");
+			}
 			outcome = got.kind;
 			if (got.kind === "answered") fresh = got.lines;
 			if (got.kind === "answered") asked = hashOf(question);
@@ -4772,6 +4831,7 @@ async function recallWith(prompt, context) {
 				marked(context.trace, "claimed");
 			} catch {}
 		}
+		if (context.forgotten?.() === true) return nothing(outcome);
 		const carried = context.carried ?? [];
 		const note = carried.length === 0 ? PROMPT_NOTE : CARRIED_NOTE;
 		const picked = pick([...carried, ...fresh], cache.lines, MAX_INJECTED_CHARS, note);
@@ -4799,37 +4859,6 @@ async function recallFor(prompt, context) {
 	return (await recallWith(prompt, context)).block;
 }
 
-// ../claude-code/src/recall-cache.ts
-const GRANT_ID_FILE = "grant-id";
-const CARRY_DIR = "carry";
-const BRIEF_DIR = "brief";
-const LATE_DIR = "late";
-const HOOKS_DIR = "hooks";
-/** Removes `path` whatever it is, link or folder, and never throws. */
-function discard(path) {
-	try {
-		rmSync(path, {
-			recursive: true,
-			force: true
-		});
-	} catch {}
-}
-/**
-* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
-* to.
-*/
-function clearRecallContent(dataDir) {
-	const root = join(dataDir, RECALL_CACHE_DIR);
-	discard(join(root, CARRY_DIR));
-	discard(join(root, BRIEF_DIR));
-	discard(join(root, GRANT_ID_FILE));
-	discard(join(root, HOOKS_DIR));
-}
-/** Removes a cache file or folder, never throwing. */
-function removeCached(path) {
-	discard(path);
-}
-
 // ../claude-code/src/prompt-wait.ts
 /** When a prompt's recall stops waiting, from the hook process's start: at once. */
 const PROMPT_DEADLINE_MS = 0;
@@ -4848,13 +4877,301 @@ const RESERVE_MS = 60;
 /** The most time the prompt hook may take, from its process's start to its answer. */
 const PROMPT_BUDGET_MS = Math.max(0, 240) + 60;
 
+// ../claude-code/src/recall-cache.ts
+const GRANT_ID_FILE = "grant-id";
+const CARRY_DIR = "carry";
+const BRIEF_DIR = "brief";
+const LATE_DIR = "late";
+const FORGOT_FILE = "forgot-at";
+const HOOKS_DIR = "hooks";
+const BRIEF_FAILED_FILE = "failed";
+const SAYS_WHY_FILE = "says-why";
+/** How long a brief is shown without a newer one. The refresher replaces it each session. */
+const BRIEF_TTL_MS = 6048e5;
+/** The largest cache file read. A recall block is at most 1,600 characters. */
+const MAX_CACHE_FILE_BYTES = 16384;
+/** The most lines a cache file may hold, and the longest line. */
+const MAX_CACHED_LINES = 40;
+const MAX_LINE_CHARS = 2e3;
+const ID = /^[0-9a-f]{32}$/;
+/** Whether this platform has POSIX owners and modes to check. */
+const posix$1 = (platform) => platform !== "win32";
+const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
+/**
+* The ID of the sign-in `grant` is: the same through every refresh of it, new with each sign-in.
+* It names no person; the server's account and space stand behind the sign-in.
+*/
+function grantIdOf(grant) {
+	return digest(`${grant.origin}\n${grant.clientId}\n${grant.grantedAt}`);
+}
+/** Removes `path` whatever it is, link or folder, and never throws. */
+function discard(path) {
+	try {
+		rmSync(path, {
+			recursive: true,
+			force: true
+		});
+	} catch {}
+}
+/** Whether `path` is a real folder of this user's, open to them alone. Removes anything else. */
+function safeDir(path, platform) {
+	let stat;
+	try {
+		stat = lstatSync(path);
+	} catch {
+		return false;
+	}
+	const ok = stat.isDirectory() && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0);
+	if (!ok) discard(path);
+	return ok;
+}
+/** Makes the folders from the cache's down to `parts`, each checked, or returns undefined. */
+function dirOf(dataDir, parts, platform) {
+	let path = join(dataDir, RECALL_CACHE_DIR);
+	for (const part of ["", ...parts]) {
+		if (part !== "") path = join(path, part);
+		try {
+			mkdirSync(path, { mode: 448 });
+		} catch (error) {
+			const code = error instanceof Error ? Reflect.get(error, "code") : void 0;
+			if (code === "ENOENT") mkdirSync(path, {
+				recursive: true,
+				mode: 448
+			});
+			else if (code !== "EEXIST") return void 0;
+		}
+		if (!safeDir(path, platform)) return void 0;
+	}
+	return path;
+}
+/** The text of the file at `path` when it passes every check; otherwise it is removed. */
+function readSafe(path, platform) {
+	let fd;
+	try {
+		fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
+	} catch (error) {
+		if ((error instanceof Error ? Reflect.get(error, "code") : void 0) !== "ENOENT") discard(path);
+		return;
+	}
+	let text;
+	try {
+		const stat = fstatSync(fd);
+		if (stat.isFile() && !lstatSync(path).isSymbolicLink() && stat.size <= 16384 && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0)) text = readFileSync(fd, "utf8");
+	} catch {
+		text = void 0;
+	} finally {
+		closeSync(fd);
+	}
+	if (text === void 0) discard(path);
+	return text;
+}
+/** Writes `value` to `name` in `dir` whole, owner-only. False when it could not be written. */
+function writeSafe(dir, name, value) {
+	const text = JSON.stringify(value);
+	if (Buffer.byteLength(text, "utf8") > 16384) return false;
+	try {
+		writeWhole(join(dir, name), text);
+		return true;
+	} catch {
+		return false;
+	}
+}
+/** The memory lines in `raw`, or undefined when it is not a list of them within the limits. */
+function linesIn(raw) {
+	if (!Array.isArray(raw) || raw.length > 40) return void 0;
+	const lines = [];
+	for (const each of raw) {
+		if (typeof each !== "string" || !each.startsWith("- ") || each.length > 2e3) return;
+		lines.push(each);
+	}
+	return lines;
+}
+/** Parses `text` as an object, or undefined. */
+function objectOf(text) {
+	if (text === void 0) return void 0;
+	try {
+		const raw = JSON.parse(text);
+		return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : void 0;
+	} catch {
+		return;
+	}
+}
+/** Whether `at` is a time in the last `ttl` milliseconds before `now`. */
+function inDate(at, now, ttl) {
+	return typeof at === "number" && Number.isFinite(at) && at <= now && now - at < ttl;
+}
+/** The sign-in the cached lines were fetched with, or undefined when none is noted. */
+function currentGrantId(dataDir, platform = process.platform) {
+	const path = join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE);
+	const text = readSafe(path, platform)?.trim();
+	if (text === void 0) return void 0;
+	if (ID.test(text)) return text;
+	discard(path);
+}
+/**
+* Notes `gid` as the sign-in the cache serves. A different one first removes every line kept
+* for the last, so one sign-in never sees what another fetched.
+*/
+function useGrantId(dataDir, gid, platform = process.platform) {
+	if (!ID.test(gid)) return false;
+	if (currentGrantId(dataDir, platform) === gid) return true;
+	clearRecallContent(dataDir);
+	const dir = dirOf(dataDir, [], platform);
+	return dir !== void 0 && writeCacheText(dir, "grant-id", gid);
+}
+/**
+* Notes `gid` as the sign-in the cache serves only when none is noted: for a sign-in a release
+* before left un-noted, so its lines are kept again without a new `recall allow`. The caller has
+* just read that sign-in from the store. Moving the cache from one sign-in to another stays with
+* `recall allow` (useGrantId): the note is linked into place whole, so a sign-in noted first,
+* even a moment before, is never replaced (EEXIST), and one noted after clears this one
+* (useGrantId). True when the cache serves `gid` after the call.
+*/
+function noteFirstGrantId(dataDir, gid, platform = process.platform) {
+	if (!ID.test(gid)) return false;
+	const noted = currentGrantId(dataDir, platform);
+	if (noted !== void 0) return noted === gid;
+	const dir = dirOf(dataDir, [], platform);
+	if (dir === void 0) return false;
+	const temp = `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`;
+	if (!writeCacheText(dir, temp, gid)) return false;
+	try {
+		linkSync(join(dir, temp), join(dir, GRANT_ID_FILE));
+	} catch {} finally {
+		discard(join(dir, temp));
+	}
+	return currentGrantId(dataDir, platform) === gid;
+}
+/** The names in the folder `path`, or none when it can't be read. */
+function namesIn(path) {
+	try {
+		return readdirSync(path);
+	} catch {
+		return [];
+	}
+}
+/**
+* Removes every cached line, carried or brief, the hooks' counts, and the sign-in they belong
+* to. With `keepSignIn`, after a forget or an erase under the same sign-in, the sign-in stays
+* noted, and what its server reads: only `recall allow` notes a sign-in, and a brief is kept only
+* for the one noted (putBrief), so the next brief fetched is kept.
+*/
+function clearRecallContent(dataDir, keepSignIn = false) {
+	const root = join(dataDir, RECALL_CACHE_DIR);
+	discard(join(root, CARRY_DIR));
+	discard(join(root, BRIEF_DIR));
+	if (!keepSignIn) {
+		discard(join(root, GRANT_ID_FILE));
+		for (const name of namesIn(root)) if (name.startsWith(`${"grant-id"}.`) && name.endsWith(".tmp")) discard(join(root, name));
+		discard(join(root, SAYS_WHY_FILE));
+	}
+	discard(join(root, HOOKS_DIR));
+}
+/**
+* Notes that the person forgot something at `now`. A late recall or brief fetch that started
+* before then may hold what was forgotten, so it keeps nothing (forgotSince).
+*/
+function noteForget(dataDir, now, platform = process.platform) {
+	const dir = dirOf(dataDir, [], platform);
+	if (dir !== void 0) writeCacheText(dir, FORGOT_FILE, String(now));
+}
+/**
+* Whether the person forgot something at or after `since`. An unreadable note counts as a
+* forget, so a bad file can only cost lines, never keep a forgotten one.
+*/
+function forgotSince(dataDir, since, platform = process.platform) {
+	const path = join(dataDir, RECALL_CACHE_DIR, FORGOT_FILE);
+	let exists = true;
+	try {
+		lstatSync(path);
+	} catch {
+		exists = false;
+	}
+	if (!exists) return false;
+	const text = readSafe(path, platform);
+	if (text === void 0) return true;
+	const at = Number(text);
+	return !Number.isFinite(at) || at >= since;
+}
+/**
+* Keeps `lines` as the brief for the sign-in `gid`, and clears a failed fetch's note. Only while
+* the cache serves `gid`: a brief never notes a sign-in, so a fetch under an earlier one never
+* takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId).
+*/
+function putBrief(dataDir, gid, lines, now, platform = process.platform) {
+	if (!ID.test(gid)) return false;
+	if (currentGrantId(dataDir, platform) !== gid) return false;
+	const kept = linesIn(lines.slice(0, 40).filter((l) => l.length <= MAX_LINE_CHARS));
+	if (kept === void 0) return false;
+	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+	if (dir === void 0) return false;
+	discard(join(dir, gid));
+	if (!writeSafe(dir, `${gid}.json`, {
+		at: now,
+		lines: kept
+	})) return false;
+	discard(join(dir, BRIEF_FAILED_FILE));
+	return true;
+}
+/** The brief under the noted sign-in, or undefined when it is missing, old or bad. */
+function readBrief(dataDir, now, platform = process.platform) {
+	const gid = currentGrantId(dataDir, platform);
+	if (gid === void 0) return void 0;
+	const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, `${gid}.json`);
+	const raw = objectOf(readSafe(path, platform));
+	if (raw === void 0) {
+		discard(path);
+		return;
+	}
+	const lines = linesIn(Reflect.get(raw, "lines"));
+	const at = Reflect.get(raw, "at");
+	if (lines === void 0 || typeof at !== "number" || !inDate(at, now, 6048e5)) {
+		discard(path);
+		return;
+	}
+	return {
+		lines,
+		at
+	};
+}
+/** Notes that a brief fetch failed at `now`. A later brief kept clears it (putBrief). */
+function noteBriefFailed(dataDir, now, platform = process.platform) {
+	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+	if (dir !== void 0) writeSafe(dir, BRIEF_FAILED_FILE, { at: now });
+}
+/**
+* Notes whether the sign-in's server reads why a session start added nothing: the `empty` and
+* `uncached` hook outcomes, which a server from before them counts as dropped. Its brief says so.
+*/
+function noteSaysWhy(dataDir, says, platform = process.platform) {
+	if (!says) {
+		discard(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE));
+		return;
+	}
+	const dir = dirOf(dataDir, [], platform);
+	if (dir !== void 0) writeCacheText(dir, SAYS_WHY_FILE, "1");
+}
+/** Writes a small cache file whole, owner-only. `durable` as writeWhole's. */
+function writeCacheText(dir, name, text, durable = true) {
+	try {
+		writeWhole(join(dir, name), text, durable);
+		return true;
+	} catch {
+		return false;
+	}
+}
+/** Removes a cache file or folder, never throwing. */
+function removeCached(path) {
+	discard(path);
+}
+
 // ../claude-code/src/recall-late.ts
 /** The suffix of the file holding the prompt hook's word on a session's last prompt. */
 const TURN_SUFFIX = ".turn";
 /**
 * Stops the session's late recall and drops its verdict, or every session's without `session`.
 * With its claim gone a late recall keeps nothing. Not part of clearRecallContent: a late recall
-* clears the cache itself when its grant changes (useGrantId), and would end its own claim.
+* keeps lines only for the sign-in the cache serves, and would end its own claim.
 */
 function dropLate(dataDir, session) {
 	const dir = join(dataDir, RECALL_CACHE_DIR, LATE_DIR);
@@ -4864,6 +5181,31 @@ function dropLate(dataDir, session) {
 	}
 	removeCached(join(dir, session));
 	removeCached(join(dir, `${session}${TURN_SUFFIX}`));
+}
+/**
+* The server said the person behind the sign-in `gid` was erased, at `at`: every line kept for
+* them goes, every late recall stops, and a fetch that began before `at`, in this process or
+* another, keeps nothing (forgotSince), as after a forget. Nothing is done while the cache serves
+* another sign-in: its lines are not the erased person's. With none noted, as a release before
+* left it, everything goes, since the lines may be theirs.
+*/
+function erased(dataDir, gid, at) {
+	const noted = currentGrantId(dataDir);
+	if (noted !== void 0 && noted !== gid) return;
+	noteForget(dataDir, at);
+	dropLate(dataDir);
+	clearRecallContent(dataDir, true);
+}
+/**
+* What a prompt's recall, begun at `now`, needs so an erase or forget never adds the lines that
+* went: an erased answer clears the cache (erased), and one seen since `now`, in any session,
+* leaves the prompt adding nothing. Every host's prompt hook passes it to recallWith or recallFor.
+*/
+function eraseChecks(dataDir, now) {
+	return {
+		onErased: (grant) => erased(dataDir, grantIdOf(grant), Math.max(now, Date.now())),
+		forgotten: () => forgotSince(dataDir, now)
+	};
 }
 
 // src/host.ts
@@ -4880,5 +5222,5 @@ const OPENCODE = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { signedIn as $, turnCaptureOff as A, RECALL_REQUESTED_SCOPE as B, notKnownText as C, standing as D, runOff as E, takeLock as F, handle as G, refresh as H, GrantStore as I, captureEnvOff as J, CaptureError as K, GrantUnreadableError as L, usageOf as M, claimSpend as N, tooLong as O, runSender as P, remotesRootOf as Q, recallSignedIn as R, noDataText as S, runCommand as T, revoke as U, RECALL_SCOPE as V, signIn as W, readRemotes as X, readControls as Y, remotesNeeded as Z, argsOf as _, MAX_INJECTED_CHARS as a, sessionIdOf as at, heldText as b, RECALL_DEADLINE_MS as c, clearRefused as d, host as et, recallFor as f, pluginDataDir as g, wasRefused as h, clearRecallContent as i, promptIdOf as it, unreadableText as j, tooLongText as k, RECALL_LOCK as l, setRecall as m, OPENCODE as n, SPOOL_DIR as nt, RECALLED_TAG as o, turnKey as ot, recallOn as p, CAPTURE_ENV as q, dropLate as r, count as rt, RECALL_CACHE_DIR as s, ATTENDED_ENV as t, useHost as tt, REFRESH_MARGIN_MS as u, exitCodeOf as v, offTargets as w, holdsOff as x, failedText as y, PRODUCTION_ORIGIN as z };
+export { runSender as $, startRefresh as A, holdsOff as B, clearRefused as C, count as Ct, recallOn as D, recallFor as E, turnKey as Et, pluginDataDir as F, runOff as G, notKnownText as H, argsOf as I, tooLongText as J, standing as K, exitCodeOf as L, wasRefused as M, within as N, setRecall as O, BRIEF_OUTCOMES_FIELD as P, claimSpend as Q, failedText as R, bounded as S, SPOOL_DIR as St, markRefused as T, sessionIdOf as Tt, offTargets as U, noDataText as V, runCommand as W, unreadableText as X, turnCaptureOff as Y, usageOf as Z, RECALLED_TAG as _, remotesNeeded as _t, erased as a, RECALL_REQUESTED_SCOPE as at, RECALL_LOCK as b, host as bt, forgotSince as c, revoke as ct, noteFirstGrantId as d, CaptureError as dt, takeLock as et, noteSaysWhy as f, request as ft, MAX_INJECTED_CHARS as g, readRemotes as gt, useGrantId as h, readControls as ht, eraseChecks as i, PRODUCTION_ORIGIN as it, usableGrant as j, signInNow as k, grantIdOf as l, signIn as lt, readBrief as m, captureEnvOff as mt, OPENCODE as n, GrantUnreadableError as nt, clearRecallContent as o, RECALL_SCOPE as ot, putBrief as p, CAPTURE_ENV as pt, tooLong as q, dropLate as r, recallSignedIn as rt, currentGrantId as s, refresh as st, ATTENDED_ENV as t, GrantStore as tt, noteBriefFailed as u, handle as ut, RECALL_CACHE_DIR as v, remotesRootOf as vt, erasedOf as w, promptIdOf as wt, REFRESH_MARGIN_MS as x, useHost as xt, RECALL_DEADLINE_MS as y, signedIn as yt, heldText as z };
 //# sourceMappingURL=host.mjs.map

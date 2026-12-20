@@ -32,8 +32,6 @@ import {
   forgotSince,
   grantIdOf,
   LATE_DIR,
-  projectIdOf,
-  putBrief,
   putCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
@@ -50,6 +48,7 @@ import { ATTENDED, gitRepo } from "./fixtures.ts";
 import {
   exampleGrant,
   fakeFetch,
+  keptBrief,
   NOW,
   ORIGIN,
   recallAnswer,
@@ -83,6 +82,8 @@ beforeEach(async () => {
   setRecall(dataDir, true);
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(exampleGrant());
+  // Signed in with `recall allow`, which notes the sign-in the cache serves.
+  useGrantId(dataDir, grantIdOf(exampleGrant()));
   sent = [];
   refreshes = 0;
   answer = () => recallAnswer(TWO);
@@ -180,7 +181,7 @@ describe("SessionStart", () => {
   });
 
   it("adds the cached brief at once, with no network wait", async () => {
-    putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
+    keptBrief(dataDir, GID, [ONE], NOW - 1000);
     const text = added(await start(), "SessionStart");
     expect(text).toContain(BRIEF_NOTE);
     expect(text).toContain(ONE);
@@ -188,7 +189,7 @@ describe("SessionStart", () => {
   });
 
   it("never adds a brief line twice in a session, but again after a clear or compaction", async () => {
-    putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
+    keptBrief(dataDir, GID, [ONE], NOW - 1000);
     expect(added(await start(), "SessionStart")).toContain(ONE);
     expect(added(await start("resume"), "SessionStart")).not.toContain(ONE);
     expect(added(await start("clear"), "SessionStart")).toContain(ONE);
@@ -196,7 +197,7 @@ describe("SessionStart", () => {
   });
 
   it("adds no brief from another sign-in", async () => {
-    putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
+    keptBrief(dataDir, GID, [ONE], NOW - 1000);
     useGrantId(dataDir, grantIdOf(exampleGrant({ grantedAt: 5 })));
     expect(added(await start(), "SessionStart")).not.toContain(ONE);
   });
@@ -237,7 +238,7 @@ describe("UserPromptSubmit", () => {
   });
 
   it("never adds a line twice in a session, from the brief or a carry", async () => {
-    putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
+    keptBrief(dataDir, GID, [ONE], NOW - 1000);
     await start();
     putCarry(dataDir, S, GID, [ONE, TWO], NOW);
     const text = added(await prompt(), "UserPromptSubmit");
@@ -448,7 +449,7 @@ describe("the wait", () => {
 
 describe("clearing what recall cached", () => {
   async function fill(): Promise<void> {
-    putBrief(dataDir, GID, projectIdOf(folder), [ONE], NOW - 1000);
+    keptBrief(dataDir, GID, [ONE], NOW - 1000);
     putCarry(dataDir, S, GID, [TWO], NOW);
     claimLate(dataDir, S);
     noteTurn(dataDir, S, TURN as PromptId, { token: undefined, refresh: false });

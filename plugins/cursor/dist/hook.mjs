@@ -2,14 +2,15 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
+//   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/hook.ts 80bc13c9c32114ace6996c9f2c8b22f949bbeb9f
 //   src/payload.ts a70b492c656614b161a7acb06cfbc95e85ba9e7b
-//   src/run.ts 9e10af4f938de172bf126929b769de774b9097ae
+//   src/run.ts 6148d70239adb72684a6a5ca7cead8b8df255cf2
 
 import { B as useHost, F as captureEnvOff, H as MAX_HOOK_TEXT, L as readControls, M as handle, R as signedIn, U as promptIdOf, V as count, W as sessionIdOf, n as CURSOR, t as ATTENDED_ENV, w as recallSignedIn } from "./host.mjs";
 import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";
-import { c as recallFor, l as recallOn, s as dropCache, t as RECALLED_TAG } from "./recall.mjs";
+import { T as recallOn, m as RECALLED_TAG, n as eraseChecks, w as recallFor, x as dropCache } from "./recall-late.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
@@ -209,6 +210,7 @@ async function run(stdin, env, options = {}) {
 					now,
 					startedAt,
 					clock,
+					...eraseChecks(dataDir, now),
 					...options.fetch === void 0 ? {} : { fetch: options.fetch },
 					...options.recallStore === void 0 ? {} : { store: options.recallStore },
 					...options.origin === void 0 ? {} : { origin: options.origin },

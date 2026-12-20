@@ -29,6 +29,7 @@ import {
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { dropCache, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
+import { eraseChecks } from "@metaphorlabs/plugin-core/recall-late";
 import { captureOn, sessionContextOf } from "@metaphorlabs/plugin-core/session-context";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "./host.ts";
@@ -144,6 +145,7 @@ export async function run(
             now,
             startedAt,
             clock,
+            ...eraseChecks(dataDir, now),
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             ...(options.recallStore === undefined ? {} : { store: options.recallStore }),
             ...(options.origin === undefined ? {} : { origin: options.origin }),

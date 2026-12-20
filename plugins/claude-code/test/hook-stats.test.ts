@@ -49,8 +49,7 @@ import {
   clearRecallContent,
   grantIdOf,
   HOOKS_DIR,
-  projectIdOf,
-  putBrief,
+  noteSaysWhy,
   putCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
@@ -58,7 +57,7 @@ import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
 import { PLUGIN_VERSION } from "../src/version.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, NOW, recallAnswer, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptBrief, NOW, recallAnswer, SESSION } from "./recall-fixtures.ts";
 
 // Every hook gets its own fetch and a loopback origin. The network guard every plugin test loads
 // (network-guard.setup.ts) fails any test that tries to leave this machine.
@@ -92,6 +91,8 @@ beforeEach(async () => {
   setRecall(dataDir, true);
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(exampleGrant({ origin: ORIGIN }));
+  // Signed in with `recall allow`, which notes the sign-in the cache serves.
+  useGrantId(dataDir, grantIdOf(exampleGrant({ origin: ORIGIN })));
   writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
   asked = [];
   background = {};
@@ -207,14 +208,20 @@ describe("what a hook counts", () => {
     expect(run?.chars).toBe(Array.from(added(out)).length);
   });
 
-  it("a session's start, with no brief cached", async () => {
+  it("a session's start, with no brief cached: `uncached`, sent only to a server that reads it", async () => {
     await start();
-    expect(runs()).toMatchObject([{ hook: "session-start", outcome: "nothing", lines: 0 }]);
+    expect(runs()).toMatchObject([{ hook: "session-start", outcome: "uncached", lines: 0 }]);
+    const before = takeHookStats(dataDir, "claude-code", PLUGIN_VERSION);
+    expect(hookStatsOf(before)?.runs).toMatchObject([{ outcome: "nothing" }]);
+    noteSaysWhy(dataDir, true);
+    await start();
+    const after = takeHookStats(dataDir, "claude-code", PLUGIN_VERSION);
+    expect(hookStatsOf(after)?.runs).toMatchObject([{ outcome: "uncached" }]);
   });
 
   it("a session's start that added brief lines from the cache", async () => {
     const gid = grantIdOf(exampleGrant({ origin: ORIGIN }));
-    expect(putBrief(dataDir, gid, projectIdOf(folder), [LINE], NOW - 1000)).toBe(true);
+    expect(keptBrief(dataDir, gid, [LINE], NOW - 1000)).toBe(true);
     const out = await start();
     expect(runs()).toEqual([
       {
@@ -230,7 +237,7 @@ describe("what a hook counts", () => {
   it("a session's start that drops brief lines that are only image placeholders", async () => {
     const gid = grantIdOf(exampleGrant({ origin: ORIGIN }));
     const brief = ["- (due 2026-12-20) [Image #4]", "- [Image #5]", LINE];
-    expect(putBrief(dataDir, gid, projectIdOf(folder), brief, NOW - 1000)).toBe(true);
+    expect(keptBrief(dataDir, gid, brief, NOW - 1000)).toBe(true);
     const out = await start();
     expect(added(out)).toContain(LINE);
     expect(added(out)).not.toContain("due 2026-12-20");

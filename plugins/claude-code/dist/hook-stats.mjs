@@ -1,11 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/brief.ts 4e1e5ebe87e5b5a7202f0f3ec14fac02ac9b8aed
-//   src/hook-stats.ts 63b1102f7ef32e74a939ddf6f11f7208a60f7ee0
+//   src/brief.ts decf98e68d07d9ce987da1340ed1b5f55f1e064c
+//   src/hook-stats.ts 71d0d10ae731ce883b5f256fa6cf17805fdb9a71
 
 import { k as request, p as PRODUCTION_ORIGIN, u as GrantStore } from "./sender.mjs";
-import { G as within, H as stillSignedIn, O as bounded, R as recallOn, S as RECALL_CACHE_DIR, U as usableGrant, V as startRefresh, ct as hookRunOf, d as forgotSince, f as grantIdOf, g as putBrief, j as markRefused, l as clearRecallContent, lt as hookStatsHeader, p as hooksDir, r as dropLate, s as HOOKS_DIR, v as readCacheText, y as removeCached } from "./recall-late.mjs";
+import { A as RECALL_CACHE_DIR, B as markRefused, E as saysWhy, I as bounded, Q as usableGrant, S as putBrief, T as removeCached, X as signInNow, Z as startRefresh, _ as hooksDir, _t as BRIEF_OUTCOMES_FIELD, a as erased, et as within, f as clearRecallContent, g as grantIdOf, h as forgotSince, l as HOOKS_DIR, p as currentGrantId, q as recallOn, r as dropLate, v as noteBriefFailed, vt as hookRunOf, w as readCacheText, x as noteSaysWhy, y as noteFirstGrantId, yt as hookStatsHeader, z as erasedOf } from "./recall-late.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -31,18 +31,41 @@ function briefLinesOf(json) {
 	}
 	return kept;
 }
+/** Whether the cache serves `grant`'s sign-in: only then is anything kept or cleared for it. */
+function serves(dataDir, grant) {
+	return currentGrantId(dataDir) === grantIdOf(grant);
+}
+/** Whether a brief answer says its server reads the `empty` and `uncached` outcomes. */
+function saysWhyOf(json) {
+	if (typeof json !== "object" || json === null || Array.isArray(json)) return false;
+	const set = Reflect.get(json, BRIEF_OUTCOMES_FIELD);
+	return typeof set === "number" && Number.isSafeInteger(set) && set >= 2;
+}
 /**
-* Fetches the brief for `project` and keeps it, while recall is on. A 404 is kept as an empty
-* brief. Never throws.
+* Fetches the sign-in's brief and keeps it, while recall is on. A 404 is kept as an empty brief.
+* A fetch that fails (no usable sign-in, no answer in time, a refusal or an answer that is not a
+* brief) is noted while recall is on (noteBriefFailed). Never throws.
 */
-async function refreshBrief(project, context) {
+async function refreshBrief(context) {
 	const { dataDir } = context;
+	const startedAt = context.now;
+	const deadline = AbortSignal.timeout(context.maxMs ?? 6e4);
+	const now = (grant) => signInNow(context, grant, deadline);
+	/**
+	* The fetch under `grant` failed: noted, so a session start that added nothing can say why.
+	* Only while that sign-in is still the one the cache serves and nothing was forgotten since the
+	* fetch began: a note outlives neither a sign-out nor a forget.
+	*/
+	const failed = async (grant) => {
+		try {
+			if (recallOn(dataDir) && !forgotSince(dataDir, startedAt) && serves(dataDir, grant) && await now(grant) !== "other" && serves(dataDir, grant)) noteBriefFailed(dataDir, startedAt);
+		} catch {}
+		return "failed";
+	};
 	try {
 		if (!recallOn(dataDir)) return "off";
-		const startedAt = context.now;
 		const origin = new URL(context.origin ?? "https://mcp.metaphorlabs.io").origin;
 		const store = context.store ?? new GrantStore(dataDir, { slot: "recall" });
-		const deadline = AbortSignal.timeout(context.maxMs ?? 6e4);
 		const grant = await usableGrant(context, store, origin, deadline);
 		if (grant === void 0) return "failed";
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL(BRIEF_PATH, origin), {
@@ -53,34 +76,46 @@ async function refreshBrief(project, context) {
 			},
 			body: "{}"
 		}), deadline);
-		if (answer === void 0) return "failed";
+		if (answer === void 0) return await failed(grant);
 		if (answer.status === 401) {
 			try {
 				markRefused(dataDir, grant.accessToken);
 			} catch {}
 			(context.startRefresh ?? startRefresh)(dataDir, context.env);
+			return await failed(grant);
+		}
+		if (erasedOf(answer.json)) {
+			erased(dataDir, grantIdOf(grant), Math.max(startedAt, Date.now()));
 			return "failed";
 		}
 		let lines;
 		if (answer.status === 404) lines = [];
 		else if (answer.status === 200) lines = briefLinesOf(answer.json);
-		if (lines === void 0) return "failed";
+		if (lines === void 0) return await failed(grant);
+		const says = answer.status === 200 && saysWhyOf(answer.json);
+		if (!says && serves(dataDir, grant)) noteSaysWhy(dataDir, false);
 		if (!recallOn(dataDir)) return "off";
-		if (!await stillSignedIn(context, grant)) return "failed";
-		const kept = putBrief(dataDir, grantIdOf(grant), project, lines, context.now);
+		if (await now(grant) !== "same") return "failed";
+		noteFirstGrantId(dataDir, grantIdOf(grant));
+		const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now);
+		if (kept) noteSaysWhy(dataDir, says);
 		if (!recallOn(dataDir)) {
 			clearRecallContent(dataDir);
 			dropLate(dataDir);
 			return "off";
 		}
 		if (forgotSince(dataDir, startedAt)) {
-			clearRecallContent(dataDir);
-			dropLate(dataDir);
+			if (serves(dataDir, grant)) {
+				clearRecallContent(dataDir, true);
+				dropLate(dataDir);
+			}
 			return "failed";
 		}
-		if (!await stillSignedIn(context, grant)) {
-			clearRecallContent(dataDir);
-			dropLate(dataDir);
+		if (await now(grant) === "other") {
+			if (serves(dataDir, grant)) {
+				clearRecallContent(dataDir);
+				dropLate(dataDir);
+			}
 			return "failed";
 		}
 		if (!kept) return "failed";
@@ -189,15 +224,27 @@ function takeHookStats(dataDir, client, version, platform = process.platform) {
 		removeCached(taken);
 		if (text === void 0) return void 0;
 		const { runs, dropped } = runsIn(text);
+		const sent = saysWhy(dataDir, platform) ? runs : runs.map(toldNothing);
 		return hookStatsHeader({
 			client,
 			version,
 			dropped,
-			runs
+			runs: sent
 		});
 	} catch {
 		return;
 	}
+}
+/**
+* A run as a server from before `empty` and `uncached` reads it: either one is `nothing`, which
+* it has always read, where it would otherwise count the run as dropped. Only a server whose last
+* brief said it reads them (saysWhy, brief.ts) is sent them.
+*/
+function toldNothing(run) {
+	return run.outcome === "empty" || run.outcome === "uncached" ? {
+		...run,
+		outcome: "nothing"
+	} : run;
 }
 /** Removes logs taken aside by hooks that died before sending them. Never throws. */
 function dropStale(dir) {

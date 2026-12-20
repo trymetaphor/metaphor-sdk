@@ -10,21 +10,14 @@ import { BRIEF_PATH, refreshBrief } from "../src/brief.ts";
 import { CLAUDE_CODE, GrantStore, type SessionId, useHost } from "../src/core.ts";
 import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
-import {
-  grantIdOf,
-  LATE_DIR,
-  projectIdOf,
-  putBrief,
-  readBrief,
-  useGrantId,
-} from "../src/recall-cache.ts";
+import { currentGrantId, grantIdOf, LATE_DIR, readBrief, useGrantId } from "../src/recall-cache.ts";
 import { runRecallCommand } from "../src/recall-command.ts";
 import { promptRecall, sessionStart } from "../src/recall-hook.ts";
 import { claimLate, noteTurn, runLate } from "../src/recall-late.ts";
 import { refreshRecall } from "../src/refresh.ts";
 import { browser, type FakeServer, fakeServer } from "./fake-server.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, recallAnswer, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptBrief, recallAnswer, SESSION } from "./recall-fixtures.ts";
 
 const S = SESSION as SessionId;
 const QUESTION = "Which test runner does the billing repo use?";
@@ -149,7 +142,6 @@ it("keeps no late lines when the refresher signs recall out while the recall is 
 });
 
 it("keeps no brief when the refresher signs recall out while the fetch is on its way", async () => {
-  const project = projectIdOf(folder);
   const asked = gate();
   const answer = gate();
   const briefFetch = (async (input: string | URL | Request) => {
@@ -158,7 +150,7 @@ it("keeps no brief when the refresher signs recall out while the fetch is on its
     await answer.wait;
     return Response.json({ lines: [LINE_A] });
   }) as unknown as typeof fetch;
-  const running = refreshBrief(project, {
+  const running = refreshBrief({
     dataDir,
     env: env(),
     now: Date.now(),
@@ -265,10 +257,9 @@ it("drops a late recall's lines once a newer prompt was answered", async () => {
 });
 
 it("clears the last sign-in's cached lines when `recall allow` signs in anew", async () => {
-  const project = projectIdOf(folder);
   const kept = await store.read(Date.now());
   if (kept === undefined) throw new Error("no grant");
-  putBrief(dataDir, grantIdOf(kept), project, [LINE_A], Date.now() - 1000);
+  keptBrief(dataDir, grantIdOf(kept), [LINE_A], Date.now() - 1000);
   const token = claimLate(dataDir, S);
   noteTurn(dataDir, S, "10000000-0000-4000-8000-000000000009" as PromptId, {
     token,
@@ -277,7 +268,8 @@ it("clears the last sign-in's cached lines when `recall allow` signs in anew", a
   // A grant for another server, so `allow` signs in afresh.
   await store.write(exampleGrant({ origin: "https://other.example" }));
   await signInAsB();
-  expect(readBrief(dataDir, project, Date.now())).toBeUndefined();
+  // `allow` fetched the new sign-in's own brief; nothing of the last one's is left.
+  expect(readBrief(dataDir, Date.now())?.lines ?? []).not.toContain(LINE_A);
   // The late recall asking under the last sign-in is stopped too.
   expect(existsSync(join(dataDir, RECALL_CACHE_DIR, LATE_DIR))).toBe(false);
 });
@@ -341,4 +333,31 @@ it("keeps no late lines when `recall allow` signs in as someone else while the r
     },
   );
   expect(next.block ?? "").not.toContain("Initech");
+});
+
+it("notes the new sign-in as `recall allow` signs in, even when its brief can't be fetched", async () => {
+  // A grant for another server, so `allow` signs in afresh.
+  await store.write(exampleGrant({ origin: "https://other.example" }));
+  const noBrief = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+      throw new Error(`A test asked ${url.hostname}: only localhost may be reached`);
+    }
+    if (url.pathname === BRIEF_PATH) return new Response("", { status: 503 });
+    return fetch(input, init);
+  }) as typeof fetch;
+  await runRecallCommand(["allow"], {
+    dataDir,
+    store,
+    origin: server.origin,
+    open: browser(),
+    fetch: noBrief,
+    startRefresh: () => {},
+  });
+  const kept = await store.read(Date.now());
+  if (kept === undefined) throw new Error("no grant");
+  expect(readBrief(dataDir, Date.now())).toBeUndefined();
+  // So a brief fetch still running under the last sign-in finds the cache taken, and keeps
+  // nothing (brief.ts), even before this sign-in's own brief is kept.
+  expect(currentGrantId(dataDir)).toBe(grantIdOf(kept));
 });

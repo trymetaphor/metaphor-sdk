@@ -11,15 +11,14 @@ import type { SessionId } from "../src/core.ts";
 import { claimSpend, type Grant, GrantStore, takeLock } from "../src/core.ts";
 import type { PromptId } from "../src/payload.ts";
 import { markRefused, RECALL_CACHE_DIR, RECALL_LOCK, setRecall } from "../src/recall.ts";
-import { BRIEF_DIR, grantIdOf, LATE_DIR, putBrief } from "../src/recall-cache.ts";
+import { BRIEF_DIR, grantIdOf, LATE_DIR } from "../src/recall-cache.ts";
 import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { refreshRecall } from "../src/refresh.ts";
-import { j, SESSION } from "./recall-fixtures.ts";
+import { j, keptBrief, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";
 const GID = grantIdOf({ origin: ORIGIN, clientId: "client-1", grantedAt: 1 });
-const PROJECT = "0".repeat(32);
 
 let dataDir: string;
 let store: GrantStore;
@@ -102,7 +101,7 @@ describe("the refresher", () => {
   });
 
   it("signs recall out where the grant lost its memory scope, or was refused", async () => {
-    putBrief(dataDir, GID, PROJECT, ["- Ana prefers short answers"], NOW);
+    keptBrief(dataDir, GID, ["- Ana prefers short answers"], NOW);
     lateUnderWay();
     expect(await run(tokens("capture offline_access"))).toBe("signed-out");
     expect(await store.read(NOW)).toBeUndefined();
@@ -219,7 +218,7 @@ describe("the refresher", () => {
         throw new Error("not kept");
       },
     } as unknown as GrantStore;
-    putBrief(dataDir, GID, PROJECT, ["- Ana prefers short answers"], NOW);
+    keptBrief(dataDir, GID, ["- Ana prefers short answers"], NOW);
     lateUnderWay();
     const outcome = await refreshRecall({
       dataDir,

@@ -5,6 +5,7 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { refreshBrief } from "./brief.ts";
 import { heldText, holdsOff, notKnownText, unreadableText } from "./command.ts";
 import {
   CaptureError,
@@ -27,9 +28,10 @@ import {
   RECALL_DEADLINE_MS,
   RECALL_LOCK,
   recallOn,
+  type StartRefresh,
   setRecall,
 } from "./recall.ts";
-import { clearRecallContent } from "./recall-cache.ts";
+import { clearRecallContent, grantIdOf, readBrief, useGrantId } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
 
 /** The name recall's sign-in registers for the host in use. */
@@ -39,6 +41,9 @@ export function recallClientName(): string {
 
 /** How long `recall allow` waits for the browser. */
 export const RECALL_ALLOW_TIMEOUT_MS = 100_000;
+
+/** How long `recall allow` waits for the sign-in's first brief before it answers. */
+export const ALLOW_BRIEF_MS = 5_000;
 
 /** How long `recall off` waits for a refresher that holds recall's lock. */
 export const OFF_WAIT_MS = 20_000;
@@ -52,6 +57,10 @@ export interface RecallCommandContext {
   readonly origin?: string;
   readonly open?: SignInOptions["open"];
   readonly listen?: SignInOptions["listen"];
+  /** The command's environment, which a refresher it starts is given. process.env by default. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Starts the refresher when the brief's fetch finds the sign-in near its end or refused. */
+  readonly startRefresh?: StartRefresh;
   /**
    * The prompt's own wait, when the host carries a late recall to the next prompt: 0 when the
    * prompt waits for none, and every recall goes to the next prompt.
@@ -184,18 +193,39 @@ async function allow(context: RecallCommandContext): Promise<string> {
       return "The sign-in failed, so recall stays off.";
     }
     if (kept !== undefined) await revoke(fetchFn, kept);
+    // Before the store names the new sign-in: lines cached for the last one, or still being asked
+    // for under it, never reach this one, not even in a session that starts during the write.
+    clearRecallContent(dataDir);
+    dropLate(dataDir);
+    // The cache serves this sign-in from now: a brief fetch still running under the last one
+    // keeps nothing (brief.ts). A write that fails leaves it noted with nothing kept.
+    useGrantId(dataDir, grantIdOf(grant));
     try {
       await store.write(grant);
     } catch {
       await revoke(fetchFn, grant);
       return signInFailed()["keychain-refused"] ?? "";
     }
-    // Lines cached for the last sign-in, or still being asked for under it, never reach this one.
-    clearRecallContent(dataDir);
-    dropLate(dataDir);
     lines.push("Signed in for recall.");
+  } else {
+    // Already signed in: noted, as only `recall allow` notes a sign-in, so its brief is kept.
+    useGrantId(dataDir, grantIdOf(kept));
   }
   setRecall(dataDir, true);
+  // The sign-in's brief, so the first session after it starts with lines, not the second. A
+  // fetch that fails is noted for the session start to say, and the next session fetches again.
+  if (readBrief(dataDir, now()) === undefined) {
+    await refreshBrief({
+      dataDir,
+      env: context.env ?? process.env,
+      now: now(),
+      store,
+      origin: origin.origin,
+      maxMs: ALLOW_BRIEF_MS,
+      ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
+      ...(context.startRefresh === undefined ? {} : { startRefresh: context.startRefresh }),
+    });
+  }
   const held = heldText(dataDir, undefined, now());
   lines.push(
     held === undefined

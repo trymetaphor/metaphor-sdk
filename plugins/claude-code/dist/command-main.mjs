@@ -3,9 +3,10 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts 61c07d0d99cd4988b10dce53276d0a723ab7c41b
 //   src/controls.ts a2ed03a2362a354784569bf28eb8834fb46eff47
-//   src/recall-command.ts 4535273a34bb8dac60f219f4734260f965d9e4c9
+//   src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 
-import { $ as offTargets, B as setRecall, C as RECALL_DEADLINE_MS, J as failedText, K as argsOf, Q as notKnownText, R as recallOn, S as RECALL_CACHE_DIR, X as holdsOff, Y as heldText, Z as noDataText, at as turnCaptureOff, et as runCommand, it as tooLongText, l as clearRecallContent, nt as standing, ot as unreadText, q as exitCodeOf, r as dropLate, rt as tooLong, st as unreadableText, tt as runOff, w as RECALL_LOCK } from "./recall-late.mjs";
+import { A as RECALL_CACHE_DIR, C as readBrief, M as RECALL_LOCK, O as useGrantId, Y as setRecall, at as holdsOff, ct as offTargets, dt as standing, f as clearRecallContent, ft as tooLong, g as grantIdOf, gt as unreadableText, ht as unreadText, it as heldText, j as RECALL_DEADLINE_MS, lt as runCommand, mt as turnCaptureOff, nt as exitCodeOf, ot as noDataText, pt as tooLongText, q as recallOn, r as dropLate, rt as failedText, st as notKnownText, tt as argsOf, ut as runOff } from "./recall-late.mjs";
+import { o as refreshBrief } from "./hook-stats.mjs";
 import { B as host, F as readControls, O as CaptureError, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
 import { n as forgotten } from "./recall-hook.mjs";
 import { a as takeTyped } from "./typed.mjs";
@@ -19,6 +20,8 @@ function recallClientName() {
 }
 /** How long `recall allow` waits for the browser. */
 const RECALL_ALLOW_TIMEOUT_MS = 1e5;
+/** How long `recall allow` waits for the sign-in's first brief before it answers. */
+const ALLOW_BRIEF_MS = 5e3;
 /** How long `recall off` waits for a refresher that holds recall's lock. */
 const OFF_WAIT_MS = 2e4;
 const command = () => `${host().command} recall`;
@@ -117,17 +120,28 @@ async function allow(context) {
 			return "The sign-in failed, so recall stays off.";
 		}
 		if (kept !== void 0) await revoke(fetchFn, kept);
+		clearRecallContent(dataDir);
+		dropLate(dataDir);
+		useGrantId(dataDir, grantIdOf(grant));
 		try {
 			await store.write(grant);
 		} catch {
 			await revoke(fetchFn, grant);
 			return signInFailed()["keychain-refused"] ?? "";
 		}
-		clearRecallContent(dataDir);
-		dropLate(dataDir);
 		lines.push("Signed in for recall.");
-	}
+	} else useGrantId(dataDir, grantIdOf(kept));
 	setRecall(dataDir, true);
+	if (readBrief(dataDir, now()) === void 0) await refreshBrief({
+		dataDir,
+		env: context.env ?? process.env,
+		now: now(),
+		store,
+		origin: origin.origin,
+		maxMs: ALLOW_BRIEF_MS,
+		...context.fetch === void 0 ? {} : { fetch: context.fetch },
+		...context.startRefresh === void 0 ? {} : { startRefresh: context.startRefresh }
+	});
 	const held = heldText(dataDir, void 0, now());
 	lines.push(held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
 	return lines.join("\n");

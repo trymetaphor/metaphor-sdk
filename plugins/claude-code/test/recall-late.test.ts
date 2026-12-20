@@ -9,7 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GrantStore, type SessionId } from "../src/core.ts";
 import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, RECALL_CONFIG_FILE, setRecall } from "../src/recall.ts";
-import { CARRY_DIR, LATE_DIR, noteForget, takeCarry } from "../src/recall-cache.ts";
+import {
+  CARRY_DIR,
+  grantIdOf,
+  LATE_DIR,
+  noteForget,
+  takeCarry,
+  useGrantId,
+} from "../src/recall-cache.ts";
 import { forgotten, PROMPT_BUDGET_MS } from "../src/recall-hook.ts";
 import {
   awaitVerdict,
@@ -49,6 +56,8 @@ beforeEach(async () => {
   setRecall(dataDir, true);
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   await store.write(exampleGrant());
+  // Signed in with `recall allow`, which notes the sign-in the cache serves.
+  useGrantId(dataDir, grantIdOf(exampleGrant()));
   sent = [];
   refreshes = 0;
   time = NOW;

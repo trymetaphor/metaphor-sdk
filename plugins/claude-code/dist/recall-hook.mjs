@@ -1,12 +1,12 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/recall-hook.ts b6e9b907d914292897d6c26f92b01adfeeabda0f
+//   src/recall-hook.ts 031267b6ec6ca09177433237de80c9d3732c6541
 //   src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 
 import { a as BRIEF_NOTE, n as takeHookStats, r as wholeOf, t as recordHookRun } from "./hook-stats.mjs";
 import { A as PLUGIN_VERSION, B as host, F as readControls, N as captureEnvOff, T as isSmallTalk, f as recallSignedIn, z as signedIn } from "./sender.mjs";
-import { A as dropCache, D as blockOf, E as addedBefore, L as recallAllowed, M as marked, N as noteAdded, P as pick, R as recallOn, S as RECALL_CACHE_DIR, _ as readBrief, a as noteTurn, b as takeCarry, c as LATE_DIR, h as projectIdOf, i as newLateToken, l as clearRecallContent, m as noteForget, n as claimLate, r as dropLate, u as dropCarry, x as RECALLED_TAG, y as removeCached, z as recallWith } from "./recall-late.mjs";
+import { A as RECALL_CACHE_DIR, C as readBrief, D as takeCarry, F as blockOf, H as noteAdded, J as recallWith, K as recallAllowed, P as addedBefore, R as dropCache, T as removeCached, U as pick, V as marked, b as noteForget, d as briefFailedAt, f as clearRecallContent, i as eraseChecks, k as RECALLED_TAG, m as dropCarry, n as claimLate, o as newLateToken, q as recallOn, r as dropLate, s as noteTurn, u as LATE_DIR } from "./recall-late.mjs";
 import { join } from "node:path";
 
 // src/session-context.ts
@@ -35,7 +35,7 @@ function sessionStart(input, context) {
 	const { dataDir, now } = context;
 	if (input.source === "clear" || input.source === "compact") dropCache(dataDir, input.session);
 	if (!recallAllowed(context, input.session, input.cwd) || input.cwd === void 0) return;
-	const brief = readBrief(dataDir, projectIdOf(input.cwd), now);
+	const brief = readBrief(dataDir, now);
 	const parts = [];
 	const said = sessionContextOf(dataDir, context.env);
 	if (said !== void 0) parts.push(said);
@@ -49,8 +49,22 @@ function sessionStart(input, context) {
 		}
 	}
 	const text = parts.length === 0 ? void 0 : parts.join("\n\n");
-	countRun(context, "session-start", lines > 0 ? "cached" : "nothing", lines, text);
+	countRun(context, "session-start", startOutcomeOf(dataDir, brief, lines, now), lines, text);
 	return text;
+}
+/**
+* What a session start that added `lines` brief lines came to. With none, it says why: the last
+* fetch failed since the brief was kept (`failed`), the server's brief had no lines (`empty`),
+* or none was kept yet (`uncached`). Lines all added earlier in the session are `nothing`. The
+* log keeps `empty` and `uncached` as they are; takeHookStats sends them only to a server that
+* reads them.
+*/
+function startOutcomeOf(dataDir, brief, lines, now) {
+	if (lines > 0) return "cached";
+	if (brief !== void 0 && brief.lines.length > 0) return "nothing";
+	const failedAt = briefFailedAt(dataDir, now);
+	if (failedAt !== void 0 && (brief === void 0 || failedAt >= brief.at)) return "failed";
+	return brief === void 0 ? "uncached" : "empty";
 }
 /**
 * Counts one run of a recall hook in the machine's log (hook-stats.ts): its time from the hook
@@ -98,6 +112,7 @@ async function promptRecall(prompt, context) {
 			token = claimLate(dataDir, prompt.session, key);
 			return token !== void 0;
 		},
+		...eraseChecks(dataDir, now),
 		...key === void 0 ? {} : { requestKey: key },
 		hookStats: () => takeHookStats(dataDir, host().client, PLUGIN_VERSION),
 		...turn !== void 0 ? { startRefresh: () => {
@@ -135,12 +150,13 @@ function endSession(dataDir, session) {
 }
 /**
 * Clears every cached memory line after the person forgot something, and stops every late recall
-* and brief fetch under way, so nothing forgotten is added again from the cache.
+* and brief fetch under way, so nothing forgotten is added again from the cache. The sign-in stays
+* noted, so the next brief fetched is kept (putBrief).
 */
 function forgotten(dataDir, now) {
 	noteForget(dataDir, now);
 	dropLate(dataDir);
-	clearRecallContent(dataDir);
+	clearRecallContent(dataDir, true);
 }
 
 export { sessionStart as i, forgotten as n, promptRecall as r, endSession as t };

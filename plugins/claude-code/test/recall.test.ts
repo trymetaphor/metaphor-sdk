@@ -4,10 +4,17 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOG_LABEL, resultOf } from "@metaphorlabs/mcp";
+import {
+  LOG_LABEL,
+  ERROR_CODE_META as MCP_ERROR_CODE_META,
+  resultOf,
+  toolAnswerOf,
+} from "@metaphorlabs/mcp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLAUDE_CODE, type Grant, GrantStore, REPO_OPT_OUT, useHost } from "../src/core.ts";
 import {
+  ERROR_CODE_META,
+  erasedOf,
   type LineShape,
   MAX_INJECTED_CHARS,
   type Prompt,
@@ -23,7 +30,7 @@ import {
   setRecall,
   wasRefused,
 } from "../src/recall.ts";
-import { ATTENDED_ENV, EXAMPLE_HOST, j, SESSION } from "./recall-fixtures.ts";
+import { API_ERASED, ATTENDED_ENV, EXAMPLE_HOST, j, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const ORIGIN = "https://mcp.example";
@@ -104,6 +111,47 @@ const prompt = (part: Partial<Prompt> = {}): Prompt => ({
   cwd: folder,
   text: "Rename the parse helper to readConfig.",
   ...part,
+});
+
+describe("an erased person's answer", () => {
+  const result = (answer: object) => ({ jsonrpc: "2.0", id: 1, result: answer });
+  const mcp = toolAnswerOf(resultOf("recall", 409, API_ERASED));
+
+  it("is read from /recall/brief's error, /mcp's code and an older /mcp's text", () => {
+    expect(ERROR_CODE_META).toBe(MCP_ERROR_CODE_META);
+    const { _meta, ...older } = mcp;
+    expect(_meta).toEqual({ [ERROR_CODE_META]: "user-erased" });
+    expect(erasedOf({ error: { code: "user-erased" } })).toBe(true);
+    expect(erasedOf(result(mcp))).toBe(true);
+    expect(erasedOf(result(older))).toBe(true);
+  });
+
+  it("is not read from anything else", () => {
+    const text = (said: string, isError = true) => ({
+      content: [{ type: "text", text: said }],
+      isError,
+    });
+    for (const json of [
+      undefined,
+      null,
+      "user-erased",
+      [],
+      { error: { code: "not-found" } },
+      { error: "user-erased" },
+      // Another refusal's code, or the code where the answer is no error.
+      result({ ...mcp, _meta: { [ERROR_CODE_META]: "not-found" } }),
+      result({ ...mcp, isError: false }),
+      result({ ...mcp, isError: "true" }),
+      // A memory line that happens to end so is a recall's answer, not a refusal.
+      result(text("- The test checks it ends with (user-erased).", false)),
+      result(text("No such memory (not-found).")),
+      result({ content: [mcp.content[0], mcp.content[0]], isError: true }),
+      result({ content: [{ type: "image", text: mcp.content[0]?.text }], isError: true }),
+      { result: { content: [], isError: true } },
+    ]) {
+      expect(erasedOf(json), JSON.stringify(json)).toBe(false);
+    }
+  });
 });
 
 describe("what recall adds", () => {

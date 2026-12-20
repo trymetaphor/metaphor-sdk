@@ -2,7 +2,15 @@
 // reply ends a turn, what capture keeps, what recall adds, and what the session is told.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,7 +22,9 @@ import {
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
-import { setRecall } from "@metaphorlabs/plugin-core/recall";
+import { resultOf, toolAnswerOf } from "@metaphorlabs/mcp";
+import { RECALL_CACHE_DIR, setRecall } from "@metaphorlabs/plugin-core/recall";
+import { runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   attendedSession,
@@ -330,6 +340,56 @@ describe("capture", () => {
 });
 
 describe("recall", () => {
+  it("clears the brief recall allow kept when /mcp answers the prompt's recall user-erased", async () => {
+    const BRIEF = "- Erased person's plan: acquire Initech";
+    const LOCAL = "http://127.0.0.1:9";
+    const store = fileStore(dataDir, "recall");
+    captureOn();
+    await store.write({
+      ...grant(),
+      origin: LOCAL,
+      accessExpiresAt: Date.now() + HOUR,
+      grantedAt: Date.now() - 1000,
+    });
+    const asked: string[] = [];
+    // A server on localhost: the brief for recall allow, then /mcp's erased answer, built as
+    // apps/mcp-core builds it.
+    const local = (async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url.pathname);
+      if (url.hostname !== "127.0.0.1") {
+        throw new Error(`A test asked ${url.hostname}: only localhost may be reached`);
+      }
+      if (url.pathname === "/recall/brief") return Response.json({ lines: [BRIEF] });
+      const erased = resultOf("recall", 409, {
+        error: {
+          code: "user-erased",
+          message: "The user was erased after this request was let in. Nothing was done",
+        },
+      });
+      return Response.json({ jsonrpc: "2.0", id: 1, result: toolAnswerOf(erased) });
+    }) as typeof fetch;
+    await runRecallCommand(["allow"], {
+      dataDir,
+      store,
+      fetch: local,
+      origin: LOCAL,
+      startRefresh: () => {},
+    });
+    const briefDir = join(dataDir, RECALL_CACHE_DIR, "brief");
+    const briefs = () =>
+      existsSync(briefDir) ? readdirSync(briefDir).filter((name) => name.endsWith(".json")) : [];
+    expect(briefs()).toHaveLength(1);
+    const part = await core({ fetch: local, origin: LOCAL, now: () => Date.now() }).onPrompt({
+      session: session(),
+      messageID: MESSAGE,
+      text: PROMPT,
+    });
+    expect(asked).toEqual(["/recall/brief", "/mcp"]);
+    expect(part).toBeUndefined();
+    expect(briefs()).toEqual([]);
+  });
+
   it("answers the recalled block as a new part of the prompt, after a blank line", async () => {
     await recallOn();
     const part = await core().onPrompt({ session: session(), messageID: MESSAGE, text: PROMPT });
