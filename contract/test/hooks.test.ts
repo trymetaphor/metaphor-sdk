@@ -72,6 +72,21 @@ describe("the header a plugin sends", () => {
     expect(header([], 1)).toBeDefined();
   });
 
+  it("reads each reason a session start added nothing as a run, never as dropped", () => {
+    const outcomes = ["cached", "empty", "uncached", "failed", "nothing"] as const;
+    const runs = outcomes.map((outcome) => run({ hook: "session-start", outcome, lines: 0 }));
+    const read = hookStatsOf(
+      JSON.stringify({
+        c: "claude-code",
+        v: "0.1.0",
+        d: 0,
+        r: runs.map((each) => [each.hook, each.outcome, each.ms, each.lines, each.chars]),
+      }),
+    );
+    expect(read?.runs.map((each) => each.outcome)).toEqual([...outcomes]);
+    expect(read?.dropped).toBe(0);
+  });
+
   it("keeps the newest MAX_HOOK_RUNS runs and counts the rest as dropped", () => {
     const runs = Array.from({ length: MAX_HOOK_RUNS + 7 }, (_, at) => run({ ms: at }));
     const read = hookStatsOf(header(runs, 1));

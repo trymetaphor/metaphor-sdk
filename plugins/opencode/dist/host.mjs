@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts d20dd4999702af708d4ef14a873b258406c2ffc9
-//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
+//   ../../contract/src/hooks.ts e13b9a9d477acff6fcceaa7d23d840f7864b6c05
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45

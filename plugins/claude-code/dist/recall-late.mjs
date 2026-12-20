@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
+//   ../../contract/src/hooks.ts e13b9a9d477acff6fcceaa7d23d840f7864b6c05
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
 //   src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
@@ -36,7 +36,12 @@ const HOOK_NAMES = ["session-start", "prompt"];
 * What a run came to. A prompt's recall is `answered`, `late` (it ran out of its time),
 * `failed`, `skipped` (small talk, never asked) or `asked-before` (asked earlier in the session,
 * not asked again). A session's start is `cached` when it added brief lines from the machine's
-* cache, else `nothing`.
+* cache. When it added none, it says why: `empty` (the server's last brief had no lines),
+* `uncached` (no brief was kept yet), `failed` (the last fetch of one failed) or `nothing` (a
+* plugin from before these, or lines all added earlier in the session).
+*
+* The server reads an outcome it doesn't know as a dropped run, so a new one is added here, and
+* deployed, before any plugin sends it.
 */
 const HOOK_OUTCOMES = [
 	"answered",
@@ -45,7 +50,9 @@ const HOOK_OUTCOMES = [
 	"skipped",
 	"asked-before",
 	"cached",
-	"nothing"
+	"nothing",
+	"empty",
+	"uncached"
 ];
 /**
 * The longest header a plugin sends, in bytes. Cloudflare's limit on a request's headers is

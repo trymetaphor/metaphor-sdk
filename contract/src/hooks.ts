@@ -29,7 +29,12 @@ export type HookName = (typeof HOOK_NAMES)[number];
  * What a run came to. A prompt's recall is `answered`, `late` (it ran out of its time),
  * `failed`, `skipped` (small talk, never asked) or `asked-before` (asked earlier in the session,
  * not asked again). A session's start is `cached` when it added brief lines from the machine's
- * cache, else `nothing`.
+ * cache. When it added none, it says why: `empty` (the server's last brief had no lines),
+ * `uncached` (no brief was kept yet), `failed` (the last fetch of one failed) or `nothing` (a
+ * plugin from before these, or lines all added earlier in the session).
+ *
+ * The server reads an outcome it doesn't know as a dropped run, so a new one is added here, and
+ * deployed, before any plugin sends it.
  */
 export const HOOK_OUTCOMES = [
   "answered",
@@ -39,6 +44,8 @@ export const HOOK_OUTCOMES = [
   "asked-before",
   "cached",
   "nothing",
+  "empty",
+  "uncached",
 ] as const;
 export type HookOutcome = (typeof HOOK_OUTCOMES)[number];
 

@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
+//   ../../contract/src/hooks.ts e13b9a9d477acff6fcceaa7d23d840f7864b6c05
 //   ../claude-code/src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
 
 import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
