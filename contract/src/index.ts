@@ -1758,3 +1758,88 @@ export function openApiDocument(
     servers: [{ url: "https://api.metaphorlabs.io" }],
   });
 }
+
+/**
+ * The most an operator's plan override may raise each limit to: hosted tokens a month (50 times
+ * Builder's), tokens a month on the business's own keys (20 times that, the plans' own ratio), and
+ * writes a minute (the counter's own ceiling, an API key's request rate). Not part of the API.
+ */
+export const PLAN_OVERRIDE_MOST = {
+  hosted_tokens: 1_000_000_000,
+  own_key_tokens: 20_000_000_000,
+  writes_per_minute: 600,
+} as const;
+
+/** How many days from the time it is written an override may last, at most. */
+export const PLAN_OVERRIDE_MOST_DAYS = 90;
+
+/** The most characters an override's reason holds, as a discount's reason does. */
+export const PLAN_OVERRIDE_REASON_MAX = 200;
+
+/** An override's ID: a version 4 UUID the operator's page makes once for each override. */
+const PlanOverrideId = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+
+/** A UTC day, as "2027-01-31". The api checks it is a real day within the allowed range. */
+const PlanOverrideDay = z.string().regex(/^2[0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/);
+
+const PlanOverrideTenant = {
+  /** The business's tenant ID. The api holds it to the IDs an operator may name. */
+  tenant_id: z.string().min(1).max(128),
+  jurisdiction: z.enum(["eu", "us"]),
+};
+
+/**
+ * An operator's reason, one line the trail keeps for good: trimmed, spaced with the plain space
+ * alone, and with no at sign in any form, so it holds no address. The api holds it to the
+ * discount reason's whole rule as well, which refuses text that hides or reorders itself.
+ */
+const PlanOverrideReason = z
+  .string()
+  .min(1)
+  .max(PLAN_OVERRIDE_REASON_MAX)
+  .refine((reason) => reason.trim() === reason && !/[^\S ]|[@＠﹫]/u.test(reason), {
+    message: "A reason is one trimmed line, with no at sign",
+  });
+
+const overrideLimit = (most: number) => z.number().int().min(1).max(most).optional();
+
+/**
+ * What an operator sends to set or replace a business's plan override (POST /ops/plan-override,
+ * docs/admin.md#overrides): the limits it raises, each optional but at least one, its end day and
+ * why. `override_id` names this override, so the same request sent again changes nothing;
+ * `replaces` names the live override it replaces, or null where none is live, so two operators
+ * can't replace each other's unseen. Any other field is refused. Not part of the API: only
+ * Metaphor's operators can call the path, so it stays out of openapi.yaml.
+ */
+export const SetPlanOverride = z
+  .strictObject({
+    ...PlanOverrideTenant,
+    override_id: PlanOverrideId,
+    replaces: PlanOverrideId.nullable(),
+    hosted_tokens: overrideLimit(PLAN_OVERRIDE_MOST.hosted_tokens),
+    own_key_tokens: overrideLimit(PLAN_OVERRIDE_MOST.own_key_tokens),
+    writes_per_minute: overrideLimit(PLAN_OVERRIDE_MOST.writes_per_minute),
+    ends_on: PlanOverrideDay,
+    reason: PlanOverrideReason,
+  })
+  .refine(
+    (ask) =>
+      ask.hosted_tokens !== undefined ||
+      ask.own_key_tokens !== undefined ||
+      ask.writes_per_minute !== undefined,
+    { message: "An override raises at least one limit" },
+  );
+export type SetPlanOverride = z.infer<typeof SetPlanOverride>;
+
+/**
+ * What an operator sends to end a business's plan override before its end day
+ * (POST /ops/plan-override-end): the override's ID and why. Not part of the API.
+ */
+export const EndPlanOverride = z.strictObject({
+  ...PlanOverrideTenant,
+  override_id: PlanOverrideId,
+  reason: PlanOverrideReason,
+});
+export type EndPlanOverride = z.infer<typeof EndPlanOverride>;
