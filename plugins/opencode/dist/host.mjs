@@ -1,15 +1,15 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts 175706be6b4e629b28e0c871b2d1188e784f7097
+//   ../../contract/src/capture.ts d20dd4999702af708d4ef14a873b258406c2ffc9
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 18d74554fa4516ce61c215bbe66f9b8e9db70388
+//   ../claude-code/src/capture.ts 74435cd578b5f8595caf8aa4d8288601d80be45e
 //   ../claude-code/src/clean.ts 368175c1033df672761c983af0585c52592e0115
 //   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   ../claude-code/src/core.ts 03be1e346a388d0a3f977c496ae9d215996aa090
+//   ../claude-code/src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
@@ -26,6 +26,7 @@
 //   ../claude-code/src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
+//   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
@@ -550,6 +551,8 @@ function turnKey(session, turn, role) {
 *   the Claude Code plugin's hooks.
 * - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
 *   added, such as a message from another session or a background task's notice, or nothing.
+* - `skipped_small_talk`: the person's prompts that only acknowledged, agreed or greeted, such as
+*   "ok" or "thanks", which hold no fact to keep. Their replies are still sent.
 */
 const CAPTURE_COUNTS = [
 	"skipped_headless",
@@ -561,7 +564,8 @@ const CAPTURE_COUNTS = [
 	"spool_dropped",
 	"retries",
 	"skipped_unreadable",
-	"skipped_empty"
+	"skipped_empty",
+	"skipped_small_talk"
 ];
 /** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
 const MAX_CAPTURE_COUNT = 1e5;
@@ -1956,6 +1960,74 @@ function startSend(dataDir, options = {}) {
 	(options.launch ?? launchDetached)(entry, env);
 }
 
+// ../claude-code/src/small-talk.ts
+/** The most words a prompt of acknowledgements alone may have. */
+const MAX_WORDS = 4;
+/** A prompt shorter than this, once trimmed, holds no question. */
+const MIN_CHARS = 3;
+/** Words that, alone or together, only acknowledge, agree or greet. */
+const ACKNOWLEDGEMENTS = /* @__PURE__ */ new Set([
+	"ack",
+	"agreed",
+	"ahead",
+	"alright",
+	"awesome",
+	"carry",
+	"cheers",
+	"continue",
+	"cool",
+	"correct",
+	"do",
+	"done",
+	"fine",
+	"go",
+	"going",
+	"good",
+	"got",
+	"great",
+	"hello",
+	"hey",
+	"hi",
+	"it",
+	"k",
+	"keep",
+	"kk",
+	"lgtm",
+	"looks",
+	"makes",
+	"next",
+	"nice",
+	"no",
+	"nope",
+	"ok",
+	"okay",
+	"on",
+	"perfect",
+	"please",
+	"pls",
+	"proceed",
+	"right",
+	"sense",
+	"sounds",
+	"sure",
+	"thank",
+	"thanks",
+	"thx",
+	"ty",
+	"y",
+	"yeah",
+	"yep",
+	"yes",
+	"you",
+	"yup"
+]);
+/** Whether `question`, a prompt cleaned for sending, is small talk. */
+function isSmallTalk(question) {
+	const words = question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
+	if (words.join("").length < MIN_CHARS) return true;
+	return words.length <= MAX_WORDS && words.every((word) => ACKNOWLEDGEMENTS.has(word));
+}
+
 // ../claude-code/src/capture.ts
 /** The plugin's data directory, which Claude Code names in CLAUDE_PLUGIN_DATA. */
 function dataDirOf(env) {
@@ -1971,39 +2043,43 @@ const SKIP_COUNT = {
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
 function handle(input, context) {
 	const dataDir = dataDirOf(context.env);
-	if (dataDir === void 0) return;
+	if (dataDir === void 0) return "done";
 	const controls = readControls(dataDir);
 	if (!controls.on || !signedIn(dataDir)) {
 		if (existsSync(dataDir)) deleteSpool(dataDir);
-		return;
+		return "done";
 	}
 	switch (input.kind) {
 		case "subagent-reply":
 			count(dataDir, "skipped_subagent");
-			return;
+			return "done";
 		case "other-agent":
 			count(dataDir, "skipped_unreadable");
-			return;
+			return "done";
 		case "session-end":
 			startSend(dataDir);
-			return;
+			return "done";
 		case "prompt":
 		case "reply": {
 			const verdict = decide(input, controls, context.env, context.home, context.now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
-				return;
+				return "done";
 			}
 			if (input.turn === void 0) {
 				count(dataDir, "skipped_no_turn");
-				return;
+				return "done";
 			}
 			const role = input.kind === "prompt" ? "user" : "assistant";
 			const cleaned = clean(input.text, role);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
 			if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
 			if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
-			if (cleaned.kind !== "keep") return;
+			if (cleaned.kind !== "keep") return "done";
+			if (role === "user" && isSmallTalk(cleaned.text)) {
+				count(dataDir, "skipped_small_talk");
+				return "small-talk";
+			}
 			if (cleaned.truncated) count(dataDir, "truncated");
 			const key = turnKey(input.session, input.turn, role);
 			spool(dataDir, {
@@ -2017,7 +2093,7 @@ function handle(input, context) {
 			});
 			record(dataDir, input.session, key);
 			if (input.kind === "reply") startSend(dataDir);
-			return;
+			return "done";
 		}
 	}
 }

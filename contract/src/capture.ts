@@ -40,6 +40,8 @@ export const CAPTURE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)(
  *   the Claude Code plugin's hooks.
  * - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
  *   added, such as a message from another session or a background task's notice, or nothing.
+ * - `skipped_small_talk`: the person's prompts that only acknowledged, agreed or greeted, such as
+ *   "ok" or "thanks", which hold no fact to keep. Their replies are still sent.
  */
 export const CAPTURE_COUNTS = [
   "skipped_headless",
@@ -52,6 +54,7 @@ export const CAPTURE_COUNTS = [
   "retries",
   "skipped_unreadable",
   "skipped_empty",
+  "skipped_small_talk",
 ] as const;
 export type CaptureCount = (typeof CAPTURE_COUNTS)[number];
 
@@ -123,6 +126,7 @@ export function captureCountsOf(value: unknown): Record<CaptureCount, number> {
     retries: read("retries"),
     skipped_unreadable: read("skipped_unreadable"),
     skipped_empty: read("skipped_empty"),
+    skipped_small_talk: read("skipped_small_talk"),
   };
 }
 

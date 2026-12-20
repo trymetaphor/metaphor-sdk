@@ -207,6 +207,73 @@ describe("a captured turn", () => {
     expect(takeCounts(dataDir)).toEqual({ skipped_empty: 1, skipped_injected: 1 });
   });
 
+  it("skips and counts a prompt that is only small talk", () => {
+    turnOn();
+    for (const [at, text] of ["ok", "thanks!", "continue"].entries()) {
+      prompt(text, { prompt_id: `1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3${at}` });
+    }
+    expect(spooled(dataDir)).toEqual([]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 3 });
+  });
+
+  it("tests the cleaned prompt for small talk, so an acknowledgement with an image is skipped", () => {
+    turnOn();
+    prompt("thanks [Image #1]");
+    expect(spooled(dataDir)).toEqual([]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
+  });
+
+  it("keeps a short prompt that says anything more than an acknowledgement", () => {
+    turnOn();
+    const texts = ["I'm vegan", "use pnpm", "yes, use port 4200"];
+    for (const [at, text] of texts.entries()) {
+      prompt(text, { prompt_id: `1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c4${at}` });
+    }
+    // The spool lists turns by key, not in the order they came.
+    expect(
+      spooled(dataDir)
+        .map((t) => [t.role, t.text])
+        .sort(),
+    ).toEqual(texts.map((t) => ["user", t]).sort());
+    expect(takeCounts(dataDir)).toEqual({});
+  });
+
+  it("keeps a short fact given in answer to the agent's question", () => {
+    turnOn();
+    reply("Which port should the dev server use?");
+    prompt("Port 4200", { prompt_id: "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c51" });
+    expect(
+      spooled(dataDir)
+        .map((t) => [t.role, t.text])
+        .sort(),
+    ).toEqual([
+      ["assistant", "Which port should the dev server use?"],
+      ["user", "Port 4200"],
+    ]);
+    expect(takeCounts(dataDir)).toEqual({});
+  });
+
+  it("keeps a reply however short: only the person's prompts are tested for small talk", () => {
+    turnOn();
+    reply("Done.");
+    expect(spooled(dataDir).map((t) => [t.role, t.text])).toEqual([["assistant", "Done."]]);
+    expect(takeCounts(dataDir)).toEqual({});
+  });
+
+  it("still captures and sends the reply to a skipped small-talk prompt", async () => {
+    turnOn();
+    prompt("go ahead");
+    reply("Renamed parseConfig to readConfig in three files.");
+    expect(spooled(dataDir).map((t) => [t.key, t.role])).toEqual([[keys().assistant, "assistant"]]);
+    const { bodies, sender } = recording(acceptAll);
+    expect(await flush(dataDir, sender, none)).toBe("answered");
+    expect(bodies.map((b) => b.turns.map((t) => [t.role, t.text]))).toEqual([
+      [["assistant", "Renamed parseConfig to readConfig in three files."]],
+    ]);
+    expect(bodies[0]?.counts).toMatchObject({ skipped_small_talk: 1 });
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
   it("skips a background job that reports the cli entry point", () => {
     turnOn();
     hook(promptPayload("hi there", { cwd: repo }), {
@@ -220,14 +287,14 @@ describe("a captured turn", () => {
 
   it("skips a turn with no prompt_id, since it has no key", () => {
     turnOn();
-    prompt("hello", { prompt_id: undefined });
+    prompt("Fix the build.", { prompt_id: undefined });
     expect(spooled(dataDir)).toEqual([]);
     expect(takeCounts(dataDir)).toEqual({ skipped_no_turn: 1 });
   });
 
   it("does nothing on SessionEnd but leave the spool for the sender", () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     hook(sessionEndPayload());
     expect(spooled(dataDir)).toHaveLength(1);
   });
@@ -236,7 +303,7 @@ describe("a captured turn", () => {
 describe("turning capture off", () => {
   it("spools nothing while signed out, even with the controls on", () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     rmSync(join(dataDir, SIGNED_IN_FILE));
     prompt("signed out");
     reply("hi");
@@ -247,7 +314,7 @@ describe("turning capture off", () => {
 
   it("deletes the spool at the next hook when the controls say off", () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     reply("hi");
     hook(subagentStopPayload());
     writeFileSync(join(dataDir, "capture.json"), JSON.stringify({ on: false }));
@@ -269,7 +336,7 @@ describe("turning capture off", () => {
 
   it("deletes the spool and counts, and keeps them off", () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     hook(subagentStopPayload());
     turnOff(dataDir);
     // The session ledger stays, so the person can still forget; only their off deletes it. The
@@ -281,7 +348,7 @@ describe("turning capture off", () => {
 
   it("deletes the spool when the server answers capture-off", async () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     hook(subagentStopPayload());
     const { sender } = recording(() => ({ kind: "capture-off" }));
     expect(await flush(dataDir, sender, none)).toBe("capture-off");
@@ -323,7 +390,7 @@ describe("sending", () => {
 
   it("keeps the batch on a retry, sends the same counts again, and the retry with the next", async () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     hook(subagentStopPayload());
     const retry = recording(() => ({ kind: "retry" }));
     await flush(dataDir, retry.sender, none);
@@ -344,13 +411,13 @@ describe("sending", () => {
 
   it("drops a batch the server refuses for good, and a conflict", async () => {
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     const { sender } = recording(() => ({ kind: "refused" }));
     await flush(dataDir, sender, none);
     expect(spooled(dataDir)).toEqual([]);
     expect(takeCounts(dataDir).spool_dropped).toBe(1);
 
-    prompt("hello");
+    prompt("Fix the build.");
     const conflict = recording((body) => ({
       kind: "answered",
       turns: body.turns.map((t) => ({ key: t.key, status: "conflict" })),
@@ -386,7 +453,7 @@ describe("the hook process", () => {
     const log = vi.spyOn(console, "log");
     const error = vi.spyOn(console, "error");
     turnOn();
-    prompt("hello");
+    prompt("Fix the build.");
     run("not json", env);
     run(undefined, env);
     // The spool's place is a file, so writing the turn fails.

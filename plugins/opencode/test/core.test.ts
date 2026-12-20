@@ -221,6 +221,19 @@ describe("capture", () => {
     expect(plugin.idleTurn(SESSION, [])).toBeUndefined();
   });
 
+  it("skips a small-talk prompt as Claude Code does, and keeps its reply", async () => {
+    captureOn();
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: "go ahead" });
+    expect(spooled(dataDir)).toEqual([]);
+    expect(plugin.idleTurn(SESSION, [])).toBe(MESSAGE);
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir).map((entry) => [entry.role, entry.text])).toEqual([
+      ["assistant", REPLY],
+    ]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
+  });
+
   it("keeps a turn once, however often it is handed over", async () => {
     captureOn();
     const plugin = core();

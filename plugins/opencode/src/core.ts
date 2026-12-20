@@ -254,7 +254,7 @@ export class Core {
       this.countError();
     }
     try {
-      handle(
+      const handled = handle(
         {
           kind: "prompt",
           session,
@@ -265,13 +265,15 @@ export class Core {
         },
         { env, home, now: this.#now() },
       );
-      // Only a prompt capture kept has a reply to wait for, so a reply is never kept alone: not
-      // when capture was off at the prompt and turned on before the reply, nor when the prompt
-      // was denied or empty. The check runs before any await, so no sender can take the file first.
+      // Only a prompt capture kept, or skipped as small talk, has a reply to wait for. So a reply
+      // is never kept alone when capture was off at the prompt and turned on before the reply, nor
+      // when the prompt was denied or empty. The reply to "ok" is kept, as on the other hosts. The
+      // check runs before any await, so no sender can take the file first.
       if (
         turn !== undefined &&
         attended &&
-        existsSync(join(dataDir, SPOOL_DIR, `${turnKey(session, turn, "user")}.json`))
+        (handled === "small-talk" ||
+          existsSync(join(dataDir, SPOOL_DIR, `${turnKey(session, turn, "user")}.json`)))
       ) {
         remember(this.#waiting, session, turn, this.maxSessions);
       } else this.#waiting.delete(session);

@@ -5,7 +5,7 @@
 //   src/background.ts 1be6bdca622a11c79f8f909c306e1469e6f0403c
 
 import { i as BRIEF_FRESH_MS, n as takeHookStats, o as refreshBrief } from "./hook-stats.mjs";
-import { f as recallSignedIn, k as PLUGIN_VERSION, u as GrantStore, x as dataDirOf, z as host } from "./sender.mjs";
+import { A as PLUGIN_VERSION, B as host, f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
 import { F as pruneCaches, I as questionOf, L as recallAllowed, R as recallOn, _ as readBrief, h as projectIdOf, o as runLate, t as awaitVerdict } from "./recall-late.mjs";
 import { g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
 import { t as refreshRecall } from "./refresh.mjs";

@@ -1,6 +1,7 @@
-// Whether a prompt is small talk, so recall doesn't ask about it: "ok", "thanks", "go ahead".
-// Such a prompt carries no request a memory could bear on, and asking costs the person a server
-// call and the deadline's wait. It decides only whether to ask, never what the server returns.
+// Whether a prompt is small talk: "ok", "thanks", "go ahead". Recall doesn't ask about one, since
+// it carries no request a memory could bear on, and asking costs the person a server call and the
+// deadline's wait. Capture doesn't keep one, since it holds no fact (capture.ts). It decides only
+// whether to ask or keep, never what the server returns.
 
 /** The most words a prompt of acknowledgements alone may have. */
 const MAX_WORDS = 4;

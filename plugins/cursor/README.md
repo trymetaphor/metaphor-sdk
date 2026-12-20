@@ -53,6 +53,8 @@ Capture saves each message you type and the agent's last reply of each turn into
 
 To keep a session out of capture, start Cursor with `METAPHOR_CAPTURE=off` in its environment. Nothing that session's turns say is captured, while recall keeps working. Any other value leaves capture as `on` and `off` set it.
 
+Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
+
 The agent's reply is held on disk until Cursor says the turn completed, so a reply from a turn you stopped is never kept.
 
 ## What it runs and stores

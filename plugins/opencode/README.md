@@ -61,6 +61,8 @@ Capture saves each message you type and the agent's last reply of each turn into
 
 To keep a run out of capture, start OpenCode with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off opencode`. OpenCode serves every session from one process, so no session of that run is captured, while recall keeps working. Any other value leaves capture as `on` and `off` set it.
 
+Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
+
 The reply is read once the session is idle and its background work, such as a shell or a subagent, has finished. Only a reply that finished on its own is kept, so a turn you stopped keeps your prompt and no reply.
 
 ## What it runs and stores

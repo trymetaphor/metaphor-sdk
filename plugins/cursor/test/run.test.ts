@@ -160,6 +160,17 @@ describe("capture through a turn", () => {
     expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([]);
   });
 
+  it("skips a small-talk prompt as Claude Code does, and keeps the turn's reply", async () => {
+    captureOn();
+    await hook(beforeSubmitPrompt({ prompt: "thanks!" }));
+    await hook(afterAgentResponse());
+    await hook(stop());
+    expect(spooled(dataDir).map((turn) => [turn.role, turn.text])).toEqual([
+      ["assistant", "Renamed it in three files."],
+    ]);
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
+  });
+
   it("keeps no reply of a turn that was aborted or failed, or of another turn", async () => {
     captureOn();
     for (const status of ["aborted", "error"]) {

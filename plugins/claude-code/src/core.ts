@@ -8,7 +8,7 @@
 // It refreshes its own grant under a lock of its own name (takeLock), since the server rotates
 // refresh tokens and two refreshes of one token revoke the grant.
 
-export { dataDirOf, handle } from "./capture.ts";
+export { dataDirOf, type Handled, handle } from "./capture.ts";
 export { type Cleaned, clean, stripImagePlaceholders } from "./clean.ts";
 export {
   argsOf,

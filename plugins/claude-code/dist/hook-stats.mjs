@@ -4,7 +4,7 @@
 //   src/brief.ts 4e1e5ebe87e5b5a7202f0f3ec14fac02ac9b8aed
 //   src/hook-stats.ts 63b1102f7ef32e74a939ddf6f11f7208a60f7ee0
 
-import { O as request, p as PRODUCTION_ORIGIN, u as GrantStore } from "./sender.mjs";
+import { k as request, p as PRODUCTION_ORIGIN, u as GrantStore } from "./sender.mjs";
 import { G as within, H as stillSignedIn, O as bounded, R as recallOn, S as RECALL_CACHE_DIR, U as usableGrant, V as startRefresh, ct as hookRunOf, d as forgotSince, f as grantIdOf, g as putBrief, j as markRefused, l as clearRecallContent, lt as hookStatsHeader, p as hooksDir, r as dropLate, s as HOOKS_DIR, v as readCacheText, y as removeCached } from "./recall-late.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";

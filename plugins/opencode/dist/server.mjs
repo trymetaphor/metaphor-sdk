@@ -5,7 +5,7 @@
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
-//   src/core.ts 5b2798ab808a33354c0240a8bcba7fef990c6a7b
+//   src/core.ts 39a5903583e5c2b10ac3e49709829a481a149975
 //   src/plugin.ts b00d7ea84eef37db4f3f6b492294b43b0d4028cd
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
@@ -235,7 +235,7 @@ var Core = class {
 			this.countError();
 		}
 		try {
-			handle({
+			const handled = handle({
 				kind: "prompt",
 				session,
 				turn,
@@ -247,7 +247,7 @@ var Core = class {
 				home,
 				now: this.#now()
 			});
-			if (turn !== void 0 && attended && existsSync(join(dataDir, "spool", `${turnKey(session, turn, "user")}.json`))) remember(this.#waiting, session, turn, this.maxSessions);
+			if (turn !== void 0 && attended && (handled === "small-talk" || existsSync(join(dataDir, "spool", `${turnKey(session, turn, "user")}.json`)))) remember(this.#waiting, session, turn, this.maxSessions);
 			else this.#waiting.delete(session);
 		} catch {
 			this.countError();

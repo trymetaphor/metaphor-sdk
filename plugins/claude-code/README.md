@@ -65,6 +65,8 @@ To keep one session out of capture, start Claude Code with `METAPHOR_CAPTURE=off
 
 Capture also skips a message from another Claude session, which Claude Code submits as a prompt you never typed.
 
+Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. Claude's reply to a skipped prompt is still captured, and `remember` works as before.
+
 Claude Code writes `[Image #1]` in a prompt where you pasted an image, and the image itself never reaches the plugin. Capture and recall drop these placeholders, so a prompt that holds nothing else is skipped, and a recalled line that holds nothing else is not added.
 
 ## Recall before each prompt

@@ -1,6 +1,6 @@
 // What each hook does with its input (docs/auto-capture-design.md, sections 1 to 3).
 //
-// - UserPromptSubmit: clean the prompt and spool it. Never the network.
+// - UserPromptSubmit: clean the prompt and spool it, unless it is small talk. Never the network.
 // - Stop: clean the final reply, spool it under the same turn, and start a send.
 // - SubagentStop: count the skip; a subagent's reply is never captured.
 // - SessionEnd: start a send.
@@ -19,6 +19,7 @@ import { record } from "./ledger.ts";
 import type { HookInput } from "./payload.ts";
 import { CONFIG_FILE, decide, OFF_FILE, readControls, type Skip, signedIn } from "./policy.ts";
 import { startSend } from "./send.ts";
+import { isSmallTalk } from "./small-talk.ts";
 import { type Count, count, deleteSpool, spool, writeAtomic } from "./spool.ts";
 
 export interface Context {
@@ -41,45 +42,58 @@ const SKIP_COUNT: Record<Exclude<Skip, "off">, Count> = {
   denied: "skipped_denied",
 };
 
+/**
+ * What became of a hook's turn: `small-talk` for a prompt skipped as small talk, whose reply is
+ * still kept, else `done`. A host that waits for a reply only when its prompt was spooled
+ * (OpenCode) reads it, so the reply to "ok" is kept there too.
+ */
+export type Handled = "done" | "small-talk";
+
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
-export function handle(input: HookInput, context: Context): void {
+export function handle(input: HookInput, context: Context): Handled {
   const dataDir = dataDirOf(context.env);
   // Nowhere to read the controls from, so capture is off.
-  if (dataDir === undefined) return;
+  if (dataDir === undefined) return "done";
   const controls = readControls(dataDir);
   // Signed out is off too: a turn spooled with no grant would go to whoever signs in next.
   if (!controls.on || !signedIn(dataDir)) {
     // Removes the spool and every count, including counts left with no spool beside them.
     if (existsSync(dataDir)) deleteSpool(dataDir);
-    return;
+    return "done";
   }
   switch (input.kind) {
     case "subagent-reply":
       count(dataDir, "skipped_subagent");
-      return;
+      return "done";
     case "other-agent":
       count(dataDir, "skipped_unreadable");
-      return;
+      return "done";
     case "session-end":
       startSend(dataDir);
-      return;
+      return "done";
     case "prompt":
     case "reply": {
       const verdict = decide(input, controls, context.env, context.home, context.now);
       if (!verdict.capture) {
         if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
-        return;
+        return "done";
       }
       if (input.turn === undefined) {
         count(dataDir, "skipped_no_turn");
-        return;
+        return "done";
       }
       const role = input.kind === "prompt" ? "user" : "assistant";
       const cleaned = clean(input.text, role);
       if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
       if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
       if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
-      if (cleaned.kind !== "keep") return;
+      if (cleaned.kind !== "keep") return "done";
+      // "ok" or "thanks" holds no fact to keep. Its reply is still spooled, and is sent alone,
+      // since only a spooled prompt holds its reply back (send.ts heldKeys).
+      if (role === "user" && isSmallTalk(cleaned.text)) {
+        count(dataDir, "skipped_small_talk");
+        return "small-talk";
+      }
       if (cleaned.truncated) count(dataDir, "truncated");
       const key = turnKey(input.session, input.turn, role);
       spool(dataDir, {
@@ -95,7 +109,7 @@ export function handle(input: HookInput, context: Context): void {
       // After the spool, so a key is in the ledger only once its turn could be sent.
       record(dataDir, input.session, key);
       if (input.kind === "reply") startSend(dataDir);
-      return;
+      return "done";
     }
   }
 }

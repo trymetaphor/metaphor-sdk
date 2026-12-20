@@ -4,7 +4,7 @@
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
-//   src/core.ts 03be1e346a388d0a3f977c496ae9d215996aa090
+//   src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
 //   src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
@@ -12,7 +12,7 @@
 //   src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
 
 import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
-import { A as CONFIG_FILE, C as setCapture, D as CaptureError, E as retryAfterOf, G as takeKeys, H as deleteLedgers, K as clean, L as remotesRootOf, N as excluded, O as request, P as readControls, R as signedIn, T as heldKeys, U as forgotten, V as countKeys, W as recentKeys, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as OFF_FILE, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as stripImagePlaceholders, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as host } from "./sender.mjs";
+import { B as host, C as setCapture, D as retryAfterOf, E as heldKeys, F as readControls, G as recentKeys, H as countKeys, J as stripImagePlaceholders, K as takeKeys, M as OFF_FILE, O as CaptureError, P as excluded, R as remotesRootOf, U as deleteLedgers, W as forgotten, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as CONFIG_FILE, k as request, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as clean, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as signedIn } from "./sender.mjs";
 import { t as MAX_TYPED_CHARS } from "./typed.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
