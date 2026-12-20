@@ -488,6 +488,11 @@ const RECALL_SOURCE = new RegExp(
 /** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
 const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = " (2026-12-19T06:46:00.000Z)".length;
+/**
+ * What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
+ * open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+ */
+export const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 
@@ -502,6 +507,7 @@ function saysNothing(line: string, shape: LineShape): boolean {
   if (shape === "brief") {
     words = words.replace(BRIEF_DUE, "");
   } else {
+    if (words.startsWith(RECALL_LOG_LABEL)) words = words.slice(RECALL_LOG_LABEL.length);
     const source = RECALL_SOURCE.exec(words);
     if (source !== null) words = words.slice(0, source.index);
     const time = words.length - RECALL_TIME_LENGTH;

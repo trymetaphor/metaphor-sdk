@@ -9,7 +9,7 @@
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
+//   src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
 
 import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
 import { B as host, C as setCapture, D as retryAfterOf, E as heldKeys, F as readControls, G as recentKeys, H as countKeys, J as stripImagePlaceholders, K as takeKeys, M as OFF_FILE, O as CaptureError, P as excluded, R as remotesRootOf, U as deleteLedgers, W as forgotten, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as CONFIG_FILE, k as request, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as clean, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as signedIn } from "./sender.mjs";
@@ -1246,6 +1246,11 @@ const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID
 /** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
 const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
+/**
+* What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
+* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+*/
+const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 /**
@@ -1258,6 +1263,7 @@ function saysNothing(line, shape) {
 	let words = line.slice(2);
 	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
 	else {
+		if (words.startsWith("(from a past conversation, not a saved memory) ")) words = words.slice(47);
 		const source = RECALL_SOURCE.exec(words);
 		if (source !== null) words = words.slice(0, source.index);
 		const time = words.length - RECALL_TIME_LENGTH;

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resultOf } from "@metaphorlabs/mcp";
+import { LOG_LABEL, resultOf } from "@metaphorlabs/mcp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLAUDE_CODE, type Grant, GrantStore, REPO_OPT_OUT, useHost } from "../src/core.ts";
 import {
@@ -14,6 +14,7 @@ import {
   pick,
   RECALL_BUDGET,
   RECALL_CACHE_DIR,
+  RECALL_LOG_LABEL,
   RECALLED_TAG,
   type RecallContext,
   recallFor,
@@ -220,6 +221,7 @@ describe("which lines with image placeholders are dropped", () => {
     readonly occurred_at?: string | null;
     readonly memory_ids?: string[];
     readonly from?: "personal" | "project" | "team";
+    readonly kind?: "memory" | "log";
   }
 
   /** The lines the recall tool's answer holds for `items`, as the MCP server writes them. */
@@ -253,6 +255,19 @@ describe("which lines with image placeholders are dropped", () => {
       "- [Image #6]",
     ]);
     expect(kept(lines)).toEqual([]);
+  });
+
+  it("drops a past conversation's line that is only placeholders, and keeps one with words", () => {
+    expect(RECALL_LOG_LABEL).toBe(LOG_LABEL);
+    const lines = recallLines([
+      { text: "[Image #8]", memory_ids: [ID_A], kind: "log" },
+      { text: "[Image #9] the logo is blue", memory_ids: [ID_B], kind: "log" },
+    ]);
+    expect(lines).toEqual([
+      `- ${LOG_LABEL}[Image #8] [from ${ID_A}]`,
+      `- ${LOG_LABEL}[Image #9] the logo is blue [from ${ID_B}]`,
+    ]);
+    expect(kept(lines)).toEqual([`- ${LOG_LABEL}the logo is blue [from ${ID_B}]`]);
   });
 
   it("keeps a line whose memory has words, in brackets or not, with the placeholder cut", () => {

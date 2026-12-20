@@ -23,7 +23,7 @@
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts aa50efe2498d7e0a2ec5a1b569fc0f52c9c0e0f3
 //   ../claude-code/src/recall-late.ts 974ee10b98bea45c9d61edc4858993c3ffdb1a76
-//   ../claude-code/src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
+//   ../claude-code/src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
@@ -4600,6 +4600,11 @@ const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID
 /** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
 const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
+/**
+* What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
+* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+*/
+const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 /**
@@ -4612,6 +4617,7 @@ function saysNothing(line, shape) {
 	let words = line.slice(2);
 	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
 	else {
+		if (words.startsWith("(from a past conversation, not a saved memory) ")) words = words.slice(47);
 		const source = RECALL_SOURCE.exec(words);
 		if (source !== null) words = words.slice(0, source.index);
 		const time = words.length - RECALL_TIME_LENGTH;

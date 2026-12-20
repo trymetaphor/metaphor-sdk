@@ -124,9 +124,13 @@ export interface ListMemoriesQuery {
    * not make took, such as the business's retention period. An `after` goes with the `include`
    * it was given for.
    *
-   * Only the `personal` space serves it. `team` refuses it with `invalid-request`.
+   * `log` lists the conversation log instead: the turns automatic capture kept that have not
+   * been kept as memories, each with `kind` `log`. A space that doesn't tell them apart refuses
+   * it with `invalid-request`.
+   *
+   * Only the `personal` space serves either. `team` refuses them with `invalid-request`.
    */
-  include?: "forgotten";
+  include?: "forgotten" | "log";
 }
 
 export interface MemoryVersionsQuery {

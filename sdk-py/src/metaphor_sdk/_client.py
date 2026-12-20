@@ -563,7 +563,7 @@ class Memories:
         after: str | None = None,
         limit: int | None = None,
         agent: str | None = None,
-        include: Literal["forgotten"] | None = None,
+        include: Literal["forgotten", "log"] | None = None,
         space: str | None = None,
         user: str | None = None,
     ) -> MemoryList:
@@ -575,8 +575,13 @@ class Memories:
         the same order, with `status` `forgotten`. Each gives its forget's `forget_id`, to undo,
         and `undo_until`. Both are None for a memory no forget took, and for one a forget the
         user did not make took, such as the business's retention period. An `after` goes with
-        the `include` it was given for. Only the `personal` space serves it: `team` refuses it
-        with `invalid-request`.
+        the `include` it was given for.
+
+        `include="log"` lists the conversation log instead: the turns automatic capture kept that
+        have not been kept as memories, each with `kind` `log`. A space that doesn't tell them
+        apart refuses it with `invalid-request`.
+
+        Only the `personal` space serves either: `team` refuses them with `invalid-request`.
         """
         query: dict[str, str] = {}
         if after is not None:

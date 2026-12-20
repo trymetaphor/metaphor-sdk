@@ -10,6 +10,7 @@ import {
   CHECK_RULE,
   DONT_REMEMBER_RULE,
   FORGET_RULE,
+  LOG_LABEL,
   RECALL_RULE,
   REMEMBER_RULE,
   TOOLS,
@@ -116,6 +117,8 @@ export interface RecalledLine {
   heading: Recall["items"][number]["heading"];
   occurred_at: Recall["items"][number]["occurred_at"];
   memory_ids: string[];
+  /** `log`: what was said in a past conversation, not a saved memory. Other values may be added. */
+  kind?: string;
 }
 
 /**
@@ -205,6 +208,7 @@ function lineOf(item: Recall["items"][number]): RecalledLine {
     heading: item.heading,
     occurred_at: item.occurred_at,
     memory_ids: item.memory_ids,
+    ...(item.kind === undefined ? {} : { kind: item.kind }),
   };
 }
 
@@ -214,7 +218,8 @@ export function contextOf(recall: Recall): string {
     const when = item.occurred_at === null ? "" : ` (${item.occurred_at})`;
     const heading = item.heading === null ? "" : `${item.heading}: `;
     const ids = item.memory_ids.length === 0 ? "" : ` [${item.memory_ids.join(", ")}]`;
-    return `- ${heading}${item.text}${when}${ids}`;
+    const said = item.kind === "log" ? LOG_LABEL : "";
+    return `- ${said}${heading}${item.text}${when}${ids}`;
   });
   return `${CONTEXT_HEADING}\n\n${lines.join("\n")}`;
 }

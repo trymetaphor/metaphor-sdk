@@ -399,6 +399,15 @@ describe("the write inbox", () => {
     );
   });
 
+  it("lists the conversation log, each turn with kind log, when asked to include it", async () => {
+    const turn = { ...MEMORY, kind: "log" };
+    server.answer({ body: { data: [turn], next: null } });
+    const page = await client().memories.list({ include: "log" });
+    expect(page).toEqual({ data: [turn], next: null });
+    expectTypeOf<Memory["kind"]>().toEqualTypeOf<string | undefined>();
+    expect(server.seen[0]?.path).toBe("/v1/spaces/personal/memories?include=log");
+  });
+
   it("lists forgotten memories with the forget to undo, when asked to include them", async () => {
     const forgotten = {
       ...MEMORY,

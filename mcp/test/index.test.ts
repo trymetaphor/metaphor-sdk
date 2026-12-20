@@ -3,7 +3,7 @@
 import { SHARED_SPACE_LABEL, undoForgetRoute } from "@metaphorlabs/contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { BOUND_TOOLS, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";
+import { BOUND_TOOLS, LOG_LABEL, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";
 
 /** `key` with only its group `group` (0 to 4) in uppercase, so each group's case is tested alone. */
 const upperIn = (key: string, group: number) =>
@@ -126,6 +126,36 @@ describe("resultOf", () => {
     };
     expect(SHARED_SPACE_LABEL).toBe("team");
     expect(resultOf("recall", 200, body).text).toBe(`- Ships on Thursdays [from team: ${ID}]`);
+  });
+
+  it("marks a line made from a past conversation alone, and no other", () => {
+    const body = {
+      items: [
+        {
+          text: "Prefers small PRs",
+          heading: null,
+          occurred_at: null,
+          memory_ids: [ID],
+          kind: "memory",
+        },
+        {
+          text: "continue the loop",
+          heading: "Session",
+          occurred_at: null,
+          memory_ids: [ID],
+          kind: "log",
+        },
+      ],
+    };
+    expect(resultOf("recall", 200, body).text).toBe(
+      `- Prefers small PRs [from ${ID}]\n- ${LOG_LABEL}Session: continue the loop [from ${ID}]`,
+    );
+    // A kind added later is read as a memory's line, not as a failure.
+    const other = { items: [{ ...body.items[0], kind: "draft" }] };
+    expect(resultOf("recall", 200, other)).toEqual({
+      text: `- Prefers small PRs [from ${ID}]`,
+      isError: false,
+    });
   });
 
   it("reads a recall whose line has a relevance it can't be as a failure", () => {

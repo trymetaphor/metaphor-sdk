@@ -291,6 +291,13 @@ function keptText({ id, held }: Pick<WrittenAnswer, "id" | "held">): string {
   return `Kept, as ${id}, but not saved yet. ${wait} It can't be recalled until it is saved. Tell the user, and don't send it again.`;
 }
 
+/**
+ * What a recall line made from captured turns alone starts with, so the model reads it as what
+ * was said, not as what is known. The Claude Code plugin cuts it when it checks whether a line
+ * holds any words (open/plugins/claude-code/src/recall.ts).
+ */
+export const LOG_LABEL = "(from a past conversation, not a saved memory) ";
+
 /** A recall's line, and for a client bound to a project, the space it came from. */
 type RecalledLine = Recall["items"][number] & { from?: (typeof TEAM_SPACES)[number] | undefined };
 const RecallBody: z.ZodType<{ items: RecalledLine[] }> = z.object({
@@ -307,6 +314,9 @@ const RecallBody: z.ZodType<{ items: RecalledLine[] }> = z.object({
       // Read but not shown: the lines already come in the order to read them. An API from
       // before relevance sends none.
       relevance: z.number().min(0).max(1).nullable().default(null),
+      // `log`: the line is what was said in a past conversation, not a saved memory. An API
+      // that doesn't tell them apart sends none, and a value added later reads as a memory's.
+      kind: z.string().optional(),
     }),
   ),
 });
@@ -343,7 +353,8 @@ export function resultOf(tool: ToolName, status: number, body: unknown): ToolRes
             : ids === ""
               ? ""
               : ` [from ${ids}]`;
-        return `- ${heading}${item.text}${when}${from}`;
+        const said = item.kind === "log" ? LOG_LABEL : "";
+        return `- ${said}${heading}${item.text}${when}${from}`;
       });
       return { text: lines.join("\n"), isError: false };
     }

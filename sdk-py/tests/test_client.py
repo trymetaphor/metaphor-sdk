@@ -236,7 +236,7 @@ class TestRecall:
         ]
         server.answer(Answer(body={"items": items}))
         recalled = client().recall("How do they like reviews?")
-        assert recalled.model_dump(mode="json") == {"items": items}
+        assert recalled.model_dump(mode="json") == {"items": [{**items[0], "kind": None}]}
         assert server.seen[0].path == "/v1/spaces/personal/recall"
         assert server.seen[0].body == {"question": "How do they like reviews?"}
 
@@ -421,6 +421,12 @@ class TestTheWriteInbox:
         assert server.seen[0].path == (
             "/v1/spaces/personal/memories?after=c1&include=forgotten"
         )
+
+    def test_lists_the_conversation_log_each_turn_with_kind_log(self, server, client):
+        server.answer(Answer(body={"data": [{**MEMORY, "kind": "log"}], "next": None}))
+        page = client().memories.list(include="log")
+        assert [item.kind for item in page.data] == ["log"]
+        assert server.seen[0].path == "/v1/spaces/personal/memories?include=log"
 
     def test_raises_the_apis_refusal_when_the_team_list_is_asked_for_forgotten_memories(
         self, server, client

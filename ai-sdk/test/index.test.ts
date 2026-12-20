@@ -1,8 +1,8 @@
-import { CHECK_RULE, FORGET_RULE, RECALL_RULE, REMEMBER_RULE } from "@metaphorlabs/mcp";
+import { CHECK_RULE, FORGET_RULE, LOG_LABEL, RECALL_RULE, REMEMBER_RULE } from "@metaphorlabs/mcp";
 import { generateText, isStepCount, wrapLanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { CONTEXT_HEADING, metaphorMemory, metaphorTools } from "../src/index.ts";
+import { CONTEXT_HEADING, contextOf, metaphorMemory, metaphorTools } from "../src/index.ts";
 import { FORGET_ID, fakeApi, MEMORY_ID, oneLine } from "./fake-api.ts";
 
 const usage = {
@@ -73,6 +73,16 @@ describe("metaphorMemory", () => {
       role: "system",
       content: `${CONTEXT_HEADING}\n\n- Preferences: Ana prefers short answers (2026-12-01T09:00:00Z) [${MEMORY_ID}]`,
     });
+  });
+
+  it("marks a line made from a past conversation alone, and no other", () => {
+    const memory = oneLine("Ana prefers short answers");
+    const [line] = memory.items;
+    if (line === undefined) throw new Error("No line.");
+    const recall = { items: [line, { ...line, text: "continue the loop", kind: "log" as const }] };
+    expect(contextOf(recall)).toBe(
+      `${CONTEXT_HEADING}\n\n- Preferences: Ana prefers short answers (2026-12-01T09:00:00Z) [${MEMORY_ID}]\n- ${LOG_LABEL}Preferences: continue the loop (2026-12-01T09:00:00Z) [${MEMORY_ID}]`,
+    );
   });
 
   it("sends the prompt as it came when recall finds nothing", async () => {

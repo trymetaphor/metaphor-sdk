@@ -2,7 +2,7 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/hooks.ts 4d21b21dfa08ab71dec0dfab983f530b7d5f0e0e
-//   ../claude-code/src/recall.ts 27d8ff31d179d7954243a591cdbbec6b5a8b2af1
+//   ../claude-code/src/recall.ts fba67195cb747b73fb45b011a2484b214e47f4a7
 
 import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
@@ -268,6 +268,11 @@ const RECALL_SOURCE = new RegExp(` \\[from (?:(?:personal|project|team)(?:: ${ID
 /** The time `resultOf` puts before the source: " (<occurred_at>)", as `toISOString` writes it. */
 const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
+/**
+* What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
+* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+*/
+const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 /**
@@ -280,6 +285,7 @@ function saysNothing(line, shape) {
 	let words = line.slice(2);
 	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
 	else {
+		if (words.startsWith("(from a past conversation, not a saved memory) ")) words = words.slice(47);
 		const source = RECALL_SOURCE.exec(words);
 		if (source !== null) words = words.slice(0, source.index);
 		const time = words.length - RECALL_TIME_LENGTH;
