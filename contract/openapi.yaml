@@ -1726,12 +1726,13 @@ paths:
   /v1/spaces/{space_id}/forget:
     post:
       summary: Forget
-      description: "Needs `memories:forget`, which reaches only what the acting user
-        wrote. `memories:forget-others` reaches what others wrote too, in `team`
-        alone and by `memory_ids` alone, and needs an `Idempotency-Key`; each
-        such forget is recorded in the business's audit log, and one that could
-        not be recorded takes nothing and answers 503. `what` always reaches
-        only the acting user's own writing. In `team`, a member's key held to a
+      description: >-
+        Needs `memories:forget`, which reaches only what the acting user wrote.
+        `memories:forget-others` reaches what others wrote too, in `team` alone
+        and by `memory_ids` alone, and needs an `Idempotency-Key`; each such
+        forget is recorded in the business's audit log, and one that could not
+        be recorded takes nothing and answers 503. `what` always reaches only
+        the acting user's own writing. In `team`, a member's key held to a
         project that has a shared space forgets what its member wrote, by
         `memory_ids` or `source`; another member's memory is passed over as one
         that does not exist. A source names every version a `replace` made of
@@ -1755,7 +1756,18 @@ paths:
         `Idempotency-Key` already honoured is answered as before and is not
         counted. One whose forget was undone answers 409 `forget-undone` with
         that forget, and takes nothing. Reading or undoing a forget is never
-        refused for it. The body may be up to 16,384 bytes."
+        refused for it. The body may be up to 16,384 bytes.
+
+
+        Billing records stay. For each memory written, Metaphor keeps the
+        memory's ID, a random key for its space, its token count and when it was
+        written and counted, never its text, until 400 days after the end of the
+        calendar month (UTC) it was counted in. The ID is a hash of the memory's
+        source ID. If it was made without a key of the space's own, whoever
+        holds the record can confirm a guess at the source ID. Deleting the
+        account of the person who wrote the memory does not remove them sooner.
+        Erasing the whole business deletes them, and Cloudflare's history of
+        them is gone 30 days later.
       security: *a1
       parameters:
         - schema:
