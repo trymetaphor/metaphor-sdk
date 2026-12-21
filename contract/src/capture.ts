@@ -11,6 +11,42 @@
 //
 // This file imports nothing, so a plugin can bundle it without the rest of the contract.
 
+/** The most pasted parts a turn may name. A plugin with more joins the nearest ones first. */
+export const MAX_PASTED_PARTS = 50;
+
+/**
+ * A part of a user turn's `text` that was pasted, not typed: from character `from` up to, not
+ * including, `to`. A character is a code point, as the longest turn is counted, and the text is
+ * the one the body sends, after the plugin's cleaning.
+ */
+export interface PastedPart {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * Whether `value` is the pasted parts of a text of `characters` characters: at most
+ * MAX_PASTED_PARTS, each holding something, in order, and none over another. An empty list says
+ * the client marks pastes and marked none in this turn. It doesn't promise that nothing was
+ * pasted: a client can leave a short paste unmarked. A turn with no list comes from a client that
+ * doesn't mark pastes, or from a plugin that can't tell.
+ */
+export function isPastedParts(value: unknown, characters: number): value is PastedPart[] {
+  if (!Array.isArray(value) || value.length > MAX_PASTED_PARTS) return false;
+  const parts: readonly unknown[] = value;
+  let end = 0;
+  for (const part of parts) {
+    if (typeof part !== "object" || part === null || Object.keys(part).length !== 2) return false;
+    const from: unknown = Object.hasOwn(part, "from") ? Reflect.get(part, "from") : undefined;
+    const to: unknown = Object.hasOwn(part, "to") ? Reflect.get(part, "to") : undefined;
+    if (!isPlace(from) || !isPlace(to) || from < end || to <= from) return false;
+    end = to;
+  }
+  return end <= characters;
+}
+
+const isPlace = (value: unknown): value is number => Number.isSafeInteger(value);
+
 /** The clients a capture may name. Any other is written as `unknown`. */
 export const CAPTURE_CLIENTS = ["claude-code", "cursor", "codex", "opencode"] as const;
 export type CaptureClient = (typeof CAPTURE_CLIENTS)[number];

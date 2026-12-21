@@ -13,7 +13,9 @@ import {
   captureCountsOf,
   captureEdgePoint,
   captureVersionOf,
+  isPastedParts,
   MAX_CAPTURE_COUNT,
+  MAX_PASTED_PARTS,
 } from "../src/capture.ts";
 
 describe("what a capture's body names, as telemetry reads it", () => {
@@ -120,6 +122,60 @@ describe("what a capture's body names, as telemetry reads it", () => {
   it("reads no count from a body's prototype", () => {
     const counts = captureCountsOf(JSON.parse('{"__proto__": {"retries": 9}}'));
     expect(counts.retries).toBe(0);
+  });
+});
+
+describe("the pasted parts of a turn", () => {
+  it("are parts in order, apart and inside the text", () => {
+    for (const pasted of [
+      [],
+      [{ from: 0, to: 10 }],
+      [
+        { from: 0, to: 1 },
+        { from: 1, to: 4 },
+        { from: 9, to: 10 },
+      ],
+    ]) {
+      expect(isPastedParts(pasted, 10), JSON.stringify(pasted)).toBe(true);
+    }
+  });
+
+  it.each([
+    ["no list", undefined],
+    ["a list that is not one", { length: 0 }],
+    ["an empty part", [{ from: 2, to: 2 }]],
+    ["a part back to front", [{ from: 5, to: 2 }]],
+    ["a part before the text", [{ from: -1, to: 2 }]],
+    ["a part past the text", [{ from: 8, to: 11 }]],
+    ["a start that is not whole", [{ from: 0.5, to: 2 }]],
+    ["an end that is not whole", [{ from: 0, to: 1.5 }]],
+    ["a place that is not a number", [{ from: "0", to: 2 }]],
+    ["a place missing", [{ from: 0 }]],
+    ["a field that is not one", [{ from: 0, to: 2, text: "x" }]],
+    ["a part that is null", [null]],
+    [
+      "parts that overlap",
+      [
+        { from: 0, to: 3 },
+        { from: 2, to: 4 },
+      ],
+    ],
+    [
+      "parts out of order",
+      [
+        { from: 5, to: 6 },
+        { from: 0, to: 1 },
+      ],
+    ],
+  ])("are not %s", (_what, pasted) => {
+    expect(isPastedParts(pasted, 10)).toBe(false);
+  });
+
+  it("are at most MAX_PASTED_PARTS", () => {
+    const parts = (count: number) =>
+      Array.from({ length: count }, (_, at) => ({ from: at, to: at + 1 }));
+    expect(isPastedParts(parts(MAX_PASTED_PARTS), 1_000)).toBe(true);
+    expect(isPastedParts(parts(MAX_PASTED_PARTS + 1), 1_000)).toBe(false);
   });
 });
 
