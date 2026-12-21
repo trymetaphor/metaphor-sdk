@@ -25,7 +25,7 @@ This repository is a read-only copy of the `open/` directory in Metaphor's main 
 
 ## Development
 
-You need Node.js 26.13 or later with Corepack. The Python SDK also needs [uv](https://docs.astral.sh/uv/).
+You need Node.js 26.15.1 or later with Corepack. The Python SDK also needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
 corepack enable
