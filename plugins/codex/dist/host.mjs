@@ -7,9 +7,9 @@
 //   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
 //   ../claude-code/src/capture.ts 74435cd578b5f8595caf8aa4d8288601d80be45e
 //   ../claude-code/src/clean.ts 368175c1033df672761c983af0585c52592e0115
-//   ../claude-code/src/command.ts 74963685f83a9cf9944726b0674e7d404852d72d
+//   ../claude-code/src/command.ts 3b08309cec992b2d2384be952fcc452296b7c2cf
 //   ../claude-code/src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
-//   ../claude-code/src/forget.ts b2df4e25d629d7649ab991c739d90938268ea88e
+//   ../claude-code/src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
 //   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   ../claude-code/src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
@@ -24,7 +24,7 @@
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts 4d2bae7727093feb4d36eaca5aff36a744d1fa0c
+//   ../claude-code/src/version.ts 47b7eee3ec4c14cd0d37e99fb081aad89d051372
 //   src/host.ts 8cc188e6ed39b5a4a512ce87e2fc12f14d8fcb05
 
 import { homedir } from "node:os";
@@ -1564,7 +1564,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.6";
+const PLUGIN_VERSION = "0.1.7";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -3656,6 +3656,7 @@ async function forgetSession(options) {
 			const answer = await forgetBatch(fetchFn, origin, grant.accessToken, batch, now());
 			switch (answer.kind) {
 				case "forgotten":
+					options.onForgot?.();
 					forgotten(dataDir, session, batch);
 					done += batch.length;
 					taken += answer.taken;
@@ -3978,7 +3979,8 @@ async function forget(context, origin, named) {
 		origin: origin.origin,
 		...context.fetch ? { fetch: context.fetch } : {},
 		...context.now ? { now: context.now } : {},
-		...context.sleep ? { sleep: context.sleep } : {}
+		...context.sleep ? { sleep: context.sleep } : {},
+		...context.onForgot ? { onForgot: context.onForgot } : {}
 	}));
 }
 /** Whether `words` are too long for the controls to read, counted in characters (code points). */

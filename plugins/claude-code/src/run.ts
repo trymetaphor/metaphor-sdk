@@ -18,12 +18,12 @@ import { readControls, readRemotes, remotesNeeded, remotesRootOf } from "./polic
 import { marked, type StartRefresh, type Trace } from "./recall.ts";
 import {
   endSession,
-  forgotten,
   type HookContext,
   PROMPT_REMOTES_MS,
   promptRecall,
   sessionStart,
 } from "./recall-hook.ts";
+import { forgotten } from "./recall-late.ts";
 import { count } from "./spool.ts";
 import { parsed, readStdin } from "./stdin.ts";
 import { dropTyped, pruneStale } from "./typed.ts";
@@ -171,7 +171,7 @@ export async function runHook(
     if (recallInput !== undefined) {
       if (dataDir === undefined) return undefined;
       if (recallInput.kind === "forget-tool") {
-        forgotten(dataDir, now);
+        forgotten(dataDir);
         return undefined;
       }
       const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);

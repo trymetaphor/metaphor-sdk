@@ -41,6 +41,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_STATS_HEADER } from "@metaphorlabs/contract/hooks";
 import {
+  cacheDir,
+  discardCached,
+  madeCacheDir,
+  RECALL_CACHE_DIR,
+  readChecked,
+} from "./cache-dir.ts";
+import {
   clean,
   excluded,
   type Fetch,
@@ -56,7 +63,7 @@ import {
 } from "./core.ts";
 
 export const RECALL_CONFIG_FILE = "recall.json";
-export const RECALL_CACHE_DIR = "recall-cache";
+export { RECALL_CACHE_DIR };
 /** The lock the refresher holds, apart from the sender's (the core's takeLock). */
 export const RECALL_LOCK = "recall.lock";
 /** Holds a hash of the access token the server last refused, so the refresher renews it early. */
@@ -76,6 +83,8 @@ export const REFRESH_MARGIN_MS = 10 * 60 * 1000;
 export const EXPIRY_MARGIN_MS = 30 * 1000;
 /** How many hashes a conversation's cache keeps of each kind; the oldest go first. */
 export const MAX_CACHED = 500;
+/** The largest conversation cache read: twice MAX_CACHED hashes come to about 35 KB. */
+const MAX_CONVERSATION_BYTES = 128 * 1024;
 /** How long a conversation's cache lasts with no session end. */
 export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The MCP version the request names (apps/mcp-core answers it statelessly, as JSON). */
@@ -159,9 +168,7 @@ export const hashOf = (text: string): string =>
 
 const HASH = /^[0-9a-f]{32}$/;
 
-function cachePath(dataDir: string, session: SessionId): string {
-  return join(dataDir, RECALL_CACHE_DIR, `${session}.json`);
-}
+const cacheName = (session: SessionId): string => `${session}.json`;
 
 function hashesOf(raw: unknown): string[] {
   return Array.isArray(raw)
@@ -171,7 +178,11 @@ function hashesOf(raw: unknown): string[] {
 
 function readCache(dataDir: string, session: SessionId): Cache {
   try {
-    const raw: unknown = JSON.parse(readFileSync(cachePath(dataDir, session), "utf8"));
+    const dir = cacheDir(dataDir);
+    if (dir === undefined) return { asked: [], lines: [] };
+    const text = readChecked(join(dir, cacheName(session)), MAX_CONVERSATION_BYTES);
+    if (text === undefined) return { asked: [], lines: [] };
+    const raw: unknown = JSON.parse(text);
     if (typeof raw !== "object" || raw === null) return { asked: [], lines: [] };
     return {
       asked: hashesOf(Reflect.get(raw, "asked")),
@@ -183,12 +194,13 @@ function readCache(dataDir: string, session: SessionId): Cache {
 }
 
 function writeCache(dataDir: string, session: SessionId, cache: Cache): void {
-  mkdirSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true, mode: 0o700 });
+  const dir = madeCacheDir(dataDir);
+  if (dir === undefined) throw new Error("Recall's cache folder could not be used");
   const kept = {
     asked: cache.asked.slice(-MAX_CACHED),
     lines: cache.lines.slice(-MAX_CACHED),
   };
-  writeWhole(cachePath(dataDir, session), JSON.stringify(kept), false);
+  writeWhole(join(dir, cacheName(session)), JSON.stringify(kept), false);
 }
 
 /**
@@ -196,7 +208,8 @@ function writeCache(dataDir: string, session: SessionId, cache: Cache): void {
  * background, so no prompt waits on reading the whole folder.
  */
 export function pruneCaches(dataDir: string, now: number): void {
-  const dir = join(dataDir, RECALL_CACHE_DIR);
+  const dir = cacheDir(dataDir);
+  if (dir === undefined) return;
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -219,7 +232,7 @@ export function pruneCaches(dataDir: string, now: number): void {
 
 /** Removes a conversation's cache, as its session's end does. */
 export function dropCache(dataDir: string, session: SessionId): void {
-  rmSync(cachePath(dataDir, session), { force: true });
+  discardCached(dataDir, [], cacheName(session));
 }
 
 // --- The refresher ---------------------------------------------------------------------------
@@ -350,10 +363,12 @@ export interface RecallContext {
    */
   readonly onErased?: (grant: Grant) => void;
   /**
-   * Whether the person forgot something, or was erased, since this prompt began, in this session
-   * or another. Then recall adds nothing: the lines carried in or just recalled may be what went.
+   * Whether, since this prompt began, the person forgot something or was erased, or recall's
+   * sign-in changed, in this session or another. Then recall adds nothing: the lines carried in
+   * or just recalled may be what went, or another account's. `asked` is the sign-in the server
+   * answered, if it did.
    */
-  readonly forgotten?: () => boolean;
+  readonly overtaken?: (asked: Grant | undefined) => boolean;
   readonly trace?: Trace;
 }
 
@@ -793,6 +808,7 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
     let outcome: RecallOutcome;
     let asked: string | undefined;
     let fresh: readonly string[] = [];
+    let answeredAs: Grant | undefined;
     if (question === undefined || context.skip?.(question) === true) {
       outcome = "skipped";
     } else if (cache.asked.includes(hashOf(question))) {
@@ -811,7 +827,10 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
         return nothing("failed");
       }
       outcome = got.kind;
-      if (got.kind === "answered") fresh = got.lines;
+      if (got.kind === "answered") {
+        fresh = got.lines;
+        answeredAs = got.grant;
+      }
       // A question answered, or handed on to finish where no prompt waits, is not asked again
       // this session. One that failed, or ran late with no one to finish it, may be.
       if (got.kind === "answered") asked = hashOf(question);
@@ -825,7 +844,7 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
       }
     }
 
-    if (context.forgotten?.() === true) return nothing(outcome);
+    if (context.overtaken?.(answeredAs) === true) return nothing(outcome);
     const carried = context.carried ?? [];
     const note = carried.length === 0 ? PROMPT_NOTE : CARRIED_NOTE;
     const picked = pick([...carried, ...fresh], cache.lines, MAX_INJECTED_CHARS, note);
@@ -836,6 +855,8 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
       });
       marked(context.trace, "written");
     }
+    // Again, as writing takes time too: a forget may have landed since the check above.
+    if (context.overtaken?.(answeredAs) === true) return nothing(outcome);
     return {
       block: picked.lines.length === 0 ? undefined : blockOf(picked.lines, note),
       outcome,

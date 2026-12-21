@@ -42,11 +42,10 @@ import {
   takeCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
-import { claimLate, dropLate, runLate } from "../src/recall-late.ts";
+import { claimLate, dropLate, forgotten, runLate } from "../src/recall-late.ts";
 import { runHook } from "../src/run.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, NOW, recallAnswer, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, heldMark, NOW, recallAnswer, SESSION } from "./recall-fixtures.ts";
 
 const LINE_A = "- Account A note: ship on Friday";
 const LINE_B = "- Account B note: renew the TLS certificate";
@@ -162,7 +161,7 @@ describe("a sign-in a release before left un-noted", () => {
     // 0.1.5: a forget cleared every line and the note, then the session ended and the plugin
     // was upgraded before any brief was fetched again.
     useGrantId(dataDir, grantIdOf(a));
-    forgotten(dataDir, NOW - 5000);
+    forgotten(dataDir);
     rmSync(join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE), { force: true });
     expect(currentGrantId(dataDir)).toBeUndefined();
     const first = await sessionStarts(NOW, SESSION);
@@ -261,8 +260,8 @@ describe("noting a sign-in first, against another's `recall allow`", () => {
     expect(noteFirstGrantId(dataDir, grantIdOf(a))).toBe(true);
     await bAllows(b);
     expect(currentGrantId(dataDir)).toBe(grantIdOf(b));
-    expect(putBrief(dataDir, grantIdOf(a), [LINE_A], NOW)).toBe(false);
-    expect(putBrief(dataDir, grantIdOf(b), [LINE_B], NOW)).toBe(true);
+    expect(putBrief(dataDir, grantIdOf(a), [LINE_A], NOW, heldMark(dataDir))).toBe(false);
+    expect(putBrief(dataDir, grantIdOf(b), [LINE_B], NOW, heldMark(dataDir))).toBe(true);
     expect(readBrief(dataDir, NOW)?.lines).toEqual([LINE_B]);
   });
 
@@ -273,7 +272,7 @@ describe("noting a sign-in first, against another's `recall allow`", () => {
     expect(noteFirstGrantId(dataDir, grantIdOf(a))).toBe(true);
     useGrantId(dataDir, grantIdOf(b));
     expect(currentGrantId(dataDir)).toBe(grantIdOf(b));
-    expect(putBrief(dataDir, grantIdOf(a), [LINE_A], NOW)).toBe(false);
+    expect(putBrief(dataDir, grantIdOf(a), [LINE_A], NOW, heldMark(dataDir))).toBe(false);
     expect(readBrief(dataDir, NOW)).toBeUndefined();
   });
 
@@ -284,7 +283,7 @@ describe("noting a sign-in first, against another's `recall allow`", () => {
       void store.write(b);
       clearRecallContent(dataDir);
       useGrantId(dataDir, grantIdOf(b));
-      putBrief(dataDir, grantIdOf(b), [LINE_B], NOW);
+      putBrief(dataDir, grantIdOf(b), [LINE_B], NOW, heldMark(dataDir));
     };
     expect(noteFirstGrantId(dataDir, grantIdOf(a))).toBe(false);
     expect(hook.beforeLink).toBeUndefined();

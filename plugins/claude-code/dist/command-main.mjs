@@ -2,13 +2,12 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts 61c07d0d99cd4988b10dce53276d0a723ab7c41b
-//   src/controls.ts a2ed03a2362a354784569bf28eb8834fb46eff47
+//   src/controls.ts 336c331e417c9762045ecf65aeb48aa045050850
 //   src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 
-import { A as RECALL_CACHE_DIR, C as readBrief, M as RECALL_LOCK, O as useGrantId, Y as setRecall, at as holdsOff, ct as offTargets, dt as standing, f as clearRecallContent, ft as tooLong, g as grantIdOf, gt as unreadableText, ht as unreadText, it as heldText, j as RECALL_DEADLINE_MS, lt as runCommand, mt as turnCaptureOff, nt as exitCodeOf, ot as noDataText, pt as tooLongText, q as recallOn, r as dropLate, rt as failedText, st as notKnownText, tt as argsOf, ut as runOff } from "./recall-late.mjs";
-import { o as refreshBrief } from "./hook-stats.mjs";
+import { A as useGrantId, J as recallOn, M as RECALL_DEADLINE_MS, N as RECALL_LOCK, T as readBrief, X as setRecall, _t as unreadableText, at as heldText, ct as notKnownText, dt as runOff, ft as standing, gt as unreadText, ht as turnCaptureOff, i as dropLate, it as failedText, lt as offTargets, m as clearRecallContent, mt as tooLongText, nt as argsOf, ot as holdsOff, pt as tooLong, r as clearedAround, rt as exitCodeOf, s as forgotten, st as noDataText, ut as runCommand, vt as RECALL_CACHE_DIR, y as grantIdOf } from "./recall-late.mjs";
+import { r as refreshBrief } from "./brief.mjs";
 import { B as host, F as readControls, O as CaptureError, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
-import { n as forgotten } from "./recall-hook.mjs";
 import { a as takeTyped } from "./typed.mjs";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
@@ -218,7 +217,7 @@ async function runControls(words, context) {
 		...context.fetch === void 0 ? {} : { fetch: context.fetch }
 	});
 	const capture = (captureWords) => {
-		if (captureWords[0] === "off" || named === "forget-session") forgotten(dataDir, (context.now ?? Date.now)());
+		if (captureWords[0] === "off") forgotten(dataDir);
 		const commandContext = {
 			dataDir,
 			session: context.session,
@@ -226,7 +225,11 @@ async function runControls(words, context) {
 			...context.now === void 0 ? {} : { now: context.now },
 			...context.fetch === void 0 ? {} : { fetch: context.fetch }
 		};
-		return captureWords[0] === "off" ? turnCaptureOff(commandContext) : runCommand(captureWords, commandContext);
+		if (captureWords[0] === "off") return turnCaptureOff(commandContext);
+		return named === "forget-session" ? clearedAround(dataDir, (onForgot) => runCommand(captureWords, {
+			...commandContext,
+			onForgot
+		})) : runCommand(captureWords, commandContext);
 	};
 	const targets = offTargets(typed);
 	if (targets !== void 0) return await runOff(targets, {

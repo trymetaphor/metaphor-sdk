@@ -14,13 +14,12 @@ import {
   GRANT_ID_FILE,
   grantIdOf,
   putBrief,
-  putCarry,
   readBrief,
   takeCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
 import { claimLate, runLate } from "../src/recall-late.ts";
-import { exampleGrant, mcpErased, NOW, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, heldMark, keptCarry, mcpErased, NOW, SESSION } from "./recall-fixtures.ts";
 
 const ORIGIN = "http://127.0.0.1:9";
 const LINE = "- (due 2026-12-21) Dana needs to renew the TLS certificate by Monday";
@@ -76,8 +75,8 @@ for (const [shape, answered] of [
   ["from a server before the code", () => mcpErased(true)],
 ] as const) {
   it(`a late recall answered user-erased by /mcp ${shape} clears the brief and the carried lines`, async () => {
-    expect(putBrief(dataDir, gid(), [LINE], NOW)).toBe(true);
-    expect(putCarry(dataDir, S, gid(), [LINE], NOW)).toBe(true);
+    expect(putBrief(dataDir, gid(), [LINE], NOW, heldMark(dataDir))).toBe(true);
+    expect(keptCarry(dataDir, S, gid(), [LINE], NOW)).toBe(true);
     const token = claimLate(dataDir, S);
     expect(token).toBeDefined();
     const paths: string[] = [];
@@ -142,7 +141,7 @@ it("a brief fetch in flight when another fetch is answered user-erased keeps not
 });
 
 it("an erase with no sign-in noted clears the carried lines", async () => {
-  expect(putCarry(dataDir, S, gid(), [LINE], NOW)).toBe(true);
+  expect(keptCarry(dataDir, S, gid(), [LINE], NOW)).toBe(true);
   // As a release before left it: signed in, nothing noted.
   rmSync(join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE));
   expect(currentGrantId(dataDir)).toBeUndefined();

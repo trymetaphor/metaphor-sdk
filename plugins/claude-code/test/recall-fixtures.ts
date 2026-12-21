@@ -2,8 +2,14 @@
 // paths and text are made up.
 
 import { resultOf, toolAnswerOf } from "@metaphorlabs/mcp";
-import type { Grant, Host } from "../src/core.ts";
-import { putBrief, useGrantId } from "../src/recall-cache.ts";
+import type { Grant, Host, SessionId } from "../src/core.ts";
+import {
+  type ForgetMark,
+  forgetMark,
+  putBrief,
+  putCarry,
+  useGrantId,
+} from "../src/recall-cache.ts";
 
 export const SESSION = "6f1c2b9a-3d4e-4f5a-8b7c-9d0e1f2a3b4c";
 
@@ -80,6 +86,13 @@ export function fakeFetch(
   }) as typeof fetch;
 }
 
+/** The mark a fetch that asks now holds (forgetMark). */
+export function heldMark(dataDir: string): ForgetMark {
+  const mark = forgetMark(dataDir);
+  if (mark === undefined) throw new Error("No forget mark could be made");
+  return mark;
+}
+
 /**
  * Keeps `lines` as the brief for `gid`, noting the sign-in first as `recall allow` does: a brief
  * is kept only for the sign-in the cache serves (putBrief).
@@ -91,7 +104,18 @@ export function keptBrief(
   now: number,
 ): boolean {
   useGrantId(dataDir, gid);
-  return putBrief(dataDir, gid, lines, now);
+  return putBrief(dataDir, gid, lines, now, heldMark(dataDir));
+}
+
+/** Keeps `lines` as a late recall that asked just now does. */
+export function keptCarry(
+  dataDir: string,
+  session: SessionId,
+  gid: string,
+  lines: readonly string[],
+  now: number,
+): boolean {
+  return putCarry(dataDir, session, gid, lines, now, heldMark(dataDir));
 }
 
 /** api's own 409 for a person erased while the request ran (apps/api/src/caller.ts). */

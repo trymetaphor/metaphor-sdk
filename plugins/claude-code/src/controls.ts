@@ -18,7 +18,7 @@ import { type Fetch, GrantStore, type SessionId, type Slot } from "./core.ts";
 import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import { recallOn } from "./recall.ts";
 import { recallStanding, runRecallCommand } from "./recall-command.ts";
-import { forgotten } from "./recall-hook.ts";
+import { clearedAround, forgotten } from "./recall-late.ts";
 import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
@@ -52,11 +52,9 @@ export async function runControls(
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     });
   const capture = (captureWords: readonly string[]) => {
-    // No cached memory line is kept after a sign-out or a forget. First, so one that fails part
-    // way still leaves nothing cached that it meant to remove.
-    if (captureWords[0] === "off" || named === "forget-session") {
-      forgotten(dataDir, (context.now ?? Date.now)());
-    }
+    // No cached memory line is kept after a sign-out. First, so one that fails part way still
+    // leaves nothing cached that it meant to remove.
+    if (captureWords[0] === "off") forgotten(dataDir);
     const commandContext = {
       dataDir,
       session: context.session,
@@ -64,8 +62,11 @@ export async function runControls(
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     };
-    return captureWords[0] === "off"
-      ? turnCaptureOff(commandContext)
+    if (captureWords[0] === "off") return turnCaptureOff(commandContext);
+    return named === "forget-session"
+      ? clearedAround(dataDir, (onForgot) =>
+          runCommand(captureWords, { ...commandContext, onForgot }),
+        )
       : runCommand(captureWords, commandContext);
   };
   const targets = offTargets(typed);

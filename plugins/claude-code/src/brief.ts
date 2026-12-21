@@ -26,6 +26,8 @@ import {
 import {
   clearRecallContent,
   currentGrantId,
+  type ForgetMark,
+  forgetMark,
   forgotSince,
   grantIdOf,
   noteBriefFailed,
@@ -87,7 +89,8 @@ export interface BriefContext extends AskContext {
  */
 export async function refreshBrief(context: BriefContext): Promise<BriefOutcome> {
   const { dataDir } = context;
-  const startedAt = context.now;
+  // Read before the ask: a forget since then drops what it brings back.
+  let mark: ForgetMark | undefined;
   // Every wait, the store's reads included, ends by the cap: `recall allow` waits on this.
   const deadline = AbortSignal.timeout(context.maxMs ?? BRIEF_MAX_MS);
   const now = (grant: Grant) => signInNow(context, grant, deadline);
@@ -102,14 +105,14 @@ export async function refreshBrief(context: BriefContext): Promise<BriefOutcome>
     try {
       if (
         recallOn(dataDir) &&
-        !forgotSince(dataDir, startedAt) &&
+        !forgotSince(dataDir, mark) &&
         serves(dataDir, grant) &&
         // A read the cap cut short still notes: the cache serves the sign-in, and a new one
         // notes itself (`recall allow`), a sign-out clears it, so the note can't be another's.
         (await now(grant)) !== "other" &&
         serves(dataDir, grant)
       ) {
-        noteBriefFailed(dataDir, startedAt);
+        noteBriefFailed(dataDir, context.now);
       }
     } catch {
       // Unnoted, the next session start says `uncached` or `nothing` in place of `failed`.
@@ -118,6 +121,8 @@ export async function refreshBrief(context: BriefContext): Promise<BriefOutcome>
   };
   try {
     if (!recallOn(dataDir)) return "off";
+    mark = forgetMark(dataDir);
+    if (mark === undefined) return "failed";
     const origin = new URL(context.origin ?? PRODUCTION_ORIGIN).origin;
     const store = context.store ?? new GrantStore(dataDir, { slot: "recall" });
     const grant = await usableGrant(context, store, origin, deadline);
@@ -146,7 +151,7 @@ export async function refreshBrief(context: BriefContext): Promise<BriefOutcome>
     }
     // The person was erased: nothing kept for them is shown again, not for the brief's week.
     if (erasedOf(answer.json)) {
-      erased(dataDir, grantIdOf(grant), Math.max(startedAt, Date.now()));
+      erased(dataDir, grantIdOf(grant));
       return "failed";
     }
     let lines: string[] | undefined;
@@ -164,7 +169,7 @@ export async function refreshBrief(context: BriefContext): Promise<BriefOutcome>
     // whose store read came back late, never takes the cache from a newer one. One left un-noted
     // by a release before is noted now, as the store has just named it.
     noteFirstGrantId(dataDir, grantIdOf(grant));
-    const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now);
+    const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now, mark);
     if (kept) noteSaysWhy(dataDir, says);
     // Recall turned off while the brief was kept: what was just written goes with the rest.
     if (!recallOn(dataDir)) {
@@ -173,7 +178,7 @@ export async function refreshBrief(context: BriefContext): Promise<BriefOutcome>
       return "off";
     }
     // The person forgot something since the fetch began: the brief may hold it.
-    if (forgotSince(dataDir, startedAt)) {
+    if (forgotSince(dataDir, mark)) {
       if (serves(dataDir, grant)) {
         clearRecallContent(dataDir, true);
         dropLate(dataDir);

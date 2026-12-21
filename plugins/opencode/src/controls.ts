@@ -33,6 +33,7 @@ import {
   recallUsage,
   runRecallCommand,
 } from "@metaphorlabs/plugin-core/recall-command";
+import { clearedAround } from "@metaphorlabs/plugin-core/recall-late";
 import { OPENCODE } from "./host.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -77,8 +78,15 @@ export async function commandOutput(
     const [verb, ...rest] = typed;
     const recall = (recallWords: readonly string[]) =>
       runRecallCommand(recallWords, { dataDir, store: storeOf(dataDir, "recall") });
-    const capture = (captureWords: readonly string[]) =>
-      runCommand(captureWords, { dataDir, session, store: storeOf(dataDir, "capture") });
+    const capture = (captureWords: readonly string[]) => {
+      const commandContext = { dataDir, session, store: storeOf(dataDir, "capture") };
+      // What recall holds here, or is still asking for, may be what the command forgets.
+      return verb?.toLowerCase() === "forget-session"
+        ? clearedAround(dataDir, (onForgot) =>
+            runCommand(captureWords, { ...commandContext, onForgot }),
+          )
+        : runCommand(captureWords, commandContext);
+    };
     const targets = offTargets(typed);
     if (targets !== undefined) {
       return await runOff(

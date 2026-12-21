@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -25,7 +26,9 @@ import {
 import { resultOf, toolAnswerOf } from "@metaphorlabs/mcp";
 import { RECALL_CACHE_DIR, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
+import { erased, forgotten } from "@metaphorlabs/plugin-core/recall-late";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { commandOutput } from "../src/controls.ts";
 import {
   attendedSession,
   Core,
@@ -388,6 +391,102 @@ describe("recall", () => {
     expect(asked).toEqual(["/recall/brief", "/mcp"]);
     expect(part).toBeUndefined();
     expect(briefs()).toEqual([]);
+  });
+
+  describe("a prompt in flight", () => {
+    const LOCAL = "http://127.0.0.1:9";
+    const localGrant = (part: Partial<Grant> = {}): Grant => ({
+      ...grant(),
+      origin: LOCAL,
+      accessExpiresAt: Date.now() + HOUR,
+      ...part,
+    });
+
+    /** Runs `recall allow`, then a prompt whose recall is answered LINE once `meanwhile` is done. */
+    async function promptDuring(
+      meanwhile: () => Promise<unknown> | unknown,
+      before: () => void = () => {},
+    ) {
+      const store = fileStore(dataDir, "recall");
+      captureOn();
+      await store.write(localGrant());
+      const local = (async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        sent.push(url.pathname);
+        if (url.hostname !== "127.0.0.1") {
+          throw new Error(`A test asked ${url.hostname}: only localhost may be reached`);
+        }
+        if (url.pathname === "/recall/brief") return Response.json({ lines: [] });
+        await meanwhile();
+        const result = { content: [{ type: "text", text: LINE }] };
+        return Response.json({ jsonrpc: "2.0", id: 1, result });
+      }) as typeof fetch;
+      allow = () =>
+        runRecallCommand(["allow"], {
+          dataDir,
+          store,
+          fetch: local,
+          origin: LOCAL,
+          startRefresh: () => {},
+        });
+      await allow();
+      before();
+      const part = await core({ fetch: local, origin: LOCAL, now: () => Date.now() }).onPrompt({
+        session: session(),
+        messageID: MESSAGE,
+        text: PROMPT,
+      });
+      expect(sent).toContain("/mcp");
+      return part;
+    }
+    let allow: () => Promise<string>;
+
+    it("adds what it recalled when nothing changed on its way", async () => {
+      expect(await promptDuring(() => {})).toContain(LINE);
+    });
+
+    it.each([
+      ["another session's forget", () => forgotten(dataDir)],
+      [
+        "another session's erased answer",
+        () => erased(dataDir, readFileSync(join(dataDir, RECALL_CACHE_DIR, "grant-id"), "utf8")),
+      ],
+      [
+        "a recall allow as someone else",
+        async () => {
+          await fileStore(dataDir, "recall").write(
+            localGrant({ clientId: "client-2", grantedAt: NOW }),
+          );
+          await allow();
+        },
+      ],
+    ] as const)("adds nothing after %s", async (_, meanwhile) => {
+      expect(await promptDuring(meanwhile)).toBeUndefined();
+    });
+
+    it("adds nothing when it began once recall allow noted another sign-in, before storing it", async () => {
+      const noted = join(dataDir, RECALL_CACHE_DIR, "grant-id");
+      const part = await promptDuring(
+        () =>
+          fileStore(dataDir, "recall").write(localGrant({ clientId: "client-2", grantedAt: NOW })),
+        () => writeFileSync(noted, "b".repeat(32), { mode: 0o600 }),
+      );
+      expect(part).toBeUndefined();
+      expect(readFileSync(noted, "utf8")).toBe("b".repeat(32));
+    });
+
+    it("and the brief kept, both cleared by forget-session", async () => {
+      const env = { XDG_DATA_HOME: join(root, "xdg") };
+      const part = await promptDuring(() =>
+        commandOutput(["--data", dataDir, "forget-session", SESSION], env, {
+          home: root,
+          platform: "linux",
+          storeOf: fileStore,
+        }),
+      );
+      expect(part).toBeUndefined();
+      expect(existsSync(join(dataDir, RECALL_CACHE_DIR, "brief"))).toBe(false);
+    });
   });
 
   it("answers the recalled block as a new part of the prompt, after a blank line", async () => {

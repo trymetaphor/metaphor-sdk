@@ -2,13 +2,14 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
+//   ../claude-code/src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   ../claude-code/src/recall-cache.ts cb567c0457998a4191f1beb4d1e6ee276d6b1ba1
-//   ../claude-code/src/recall-late.ts 4eaef6d51d87cb55199f5714d2ceb129b1623f7b
-//   ../claude-code/src/recall.ts ea77dac68bd445eefe189f07ec49b2cff9fcd90b
+//   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
+//   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
+//   ../claude-code/src/recall.ts 0fb37240b475e0f98303fa28a77b9d3f9a2178c9
 
 import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
-import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -27,9 +28,105 @@ const HOOK_STATS_HEADER = "metaphor-hook-stats";
 */
 const BRIEF_OUTCOMES_FIELD = "hook_outcomes";
 
+// ../claude-code/src/cache-dir.ts
+const RECALL_CACHE_DIR = "recall-cache";
+/** Whether this platform has POSIX owners and modes to check. */
+const posix$1 = (platform) => platform !== "win32";
+/** Removes `path` whatever it is, link or folder, and never throws. A link's target stays. */
+function discard(path) {
+	try {
+		unlinkSync(path);
+		return;
+	} catch {}
+	try {
+		rmSync(path, {
+			recursive: true,
+			force: true
+		});
+	} catch {}
+}
+/** Whether `path` is a real folder of this user's, open to them alone. Removes anything else. */
+function safeDir(path, platform) {
+	let stat;
+	try {
+		stat = lstatSync(path);
+	} catch {
+		return false;
+	}
+	const ok = stat.isDirectory() && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0);
+	if (!ok) discard(path);
+	return ok;
+}
+/** The folder `parts` down from the cache's, each on the way checked, or undefined. Makes none. */
+function cacheDir(dataDir, parts = [], platform = process.platform) {
+	let path = join(dataDir, RECALL_CACHE_DIR);
+	if (!safeDir(path, platform)) return void 0;
+	for (const part of parts) {
+		path = join(path, part);
+		if (!safeDir(path, platform)) return void 0;
+	}
+	return path;
+}
+/** Makes the folders from the cache's down to `parts`, each checked, or returns undefined. */
+function madeCacheDir(dataDir, parts = [], platform = process.platform) {
+	let path = join(dataDir, RECALL_CACHE_DIR);
+	for (const part of ["", ...parts]) {
+		if (part !== "") path = join(path, part);
+		try {
+			mkdirSync(path, { mode: 448 });
+		} catch (error) {
+			const code = error instanceof Error ? Reflect.get(error, "code") : void 0;
+			if (code === "ENOENT") try {
+				mkdirSync(path, {
+					recursive: true,
+					mode: 448
+				});
+			} catch {
+				return;
+			}
+			else if (code !== "EEXIST") return void 0;
+		}
+		if (!safeDir(path, platform)) return void 0;
+	}
+	return path;
+}
+/** Removes `name` from the folder `parts` down from the cache's, following no link to it. */
+function discardCached(dataDir, parts, name, platform = process.platform) {
+	const dir = cacheDir(dataDir, parts, platform);
+	if (dir !== void 0) discard(join(dir, name));
+}
+/**
+* The text of the file at `path` when it is a plain file of this user's, readable by them alone
+* and at most `maxBytes`. Anything else is removed, and so is a file that fails to open, unless no
+* file descriptor is left. Then it stays, as does one that opens and can't be read, though a caller
+* may remove either (readBrief). Its folder must be checked first (cacheDir).
+*/
+function readChecked(path, maxBytes, platform = process.platform) {
+	let fd;
+	try {
+		fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
+	} catch (error) {
+		const code = error instanceof Error ? Reflect.get(error, "code") : void 0;
+		if (code !== "ENOENT" && code !== "EMFILE" && code !== "ENFILE") discard(path);
+		return;
+	}
+	let ok;
+	let text;
+	try {
+		const stat = fstatSync(fd);
+		ok = stat.isFile() && !lstatSync(path).isSymbolicLink() && stat.size <= maxBytes && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0);
+		if (ok) text = readFileSync(fd, "utf8");
+	} catch {
+		return;
+	} finally {
+		closeSync(fd);
+	}
+	if (!ok) discard(path);
+	return text;
+}
+
 // ../claude-code/src/recall.ts
 const RECALL_CONFIG_FILE = "recall.json";
-const RECALL_CACHE_DIR = "recall-cache";
 /** The lock the refresher holds, apart from the sender's (the core's takeLock). */
 const RECALL_LOCK = "recall.lock";
 /** Holds a hash of the access token the server last refused, so the refresher renews it early. */
@@ -46,6 +143,8 @@ const MAX_QUESTION = 4e3;
 const REFRESH_MARGIN_MS = 6e5;
 /** A token this close to its end is not used: it could end on the way. */
 const EXPIRY_MARGIN_MS = 3e4;
+/** The largest conversation cache read: twice MAX_CACHED hashes come to about 35 KB. */
+const MAX_CONVERSATION_BYTES = 131072;
 /** The MCP version the request names (apps/mcp-core answers it statelessly, as JSON). */
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 const NOTHING = "Nothing remembered bears on that.";
@@ -113,15 +212,23 @@ function clearRefused(dataDir) {
 }
 const hashOf = (text) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
 const HASH = /^[0-9a-f]{32}$/;
-function cachePath(dataDir, session) {
-	return join(dataDir, RECALL_CACHE_DIR, `${session}.json`);
-}
+const cacheName = (session) => `${session}.json`;
 function hashesOf(raw) {
 	return Array.isArray(raw) ? raw.filter((each) => typeof each === "string" && HASH.test(each)) : [];
 }
 function readCache(dataDir, session) {
 	try {
-		const raw = JSON.parse(readFileSync(cachePath(dataDir, session), "utf8"));
+		const dir = cacheDir(dataDir);
+		if (dir === void 0) return {
+			asked: [],
+			lines: []
+		};
+		const text = readChecked(join(dir, cacheName(session)), MAX_CONVERSATION_BYTES);
+		if (text === void 0) return {
+			asked: [],
+			lines: []
+		};
+		const raw = JSON.parse(text);
 		if (typeof raw !== "object" || raw === null) return {
 			asked: [],
 			lines: []
@@ -138,19 +245,17 @@ function readCache(dataDir, session) {
 	}
 }
 function writeCache(dataDir, session, cache) {
-	mkdirSync(join(dataDir, RECALL_CACHE_DIR), {
-		recursive: true,
-		mode: 448
-	});
+	const dir = madeCacheDir(dataDir);
+	if (dir === void 0) throw new Error("Recall's cache folder could not be used");
 	const kept = {
 		asked: cache.asked.slice(-500),
 		lines: cache.lines.slice(-500)
 	};
-	writeWhole(cachePath(dataDir, session), JSON.stringify(kept), false);
+	writeWhole(join(dir, cacheName(session)), JSON.stringify(kept), false);
 }
 /** Removes a conversation's cache, as its session's end does. */
 function dropCache(dataDir, session) {
-	rmSync(cachePath(dataDir, session), { force: true });
+	discardCached(dataDir, [], cacheName(session));
 }
 /** The variables the refresher keeps: what finding home, the keychain and TLS need. */
 const REFRESHER_ENV = [
@@ -482,6 +587,7 @@ async function recallWith(prompt, context) {
 		let outcome;
 		let asked;
 		let fresh = [];
+		let answeredAs;
 		if (question === void 0 || context.skip?.(question) === true) outcome = "skipped";
 		else if (cache.asked.includes(hashOf(question))) outcome = "asked-before";
 		else {
@@ -495,14 +601,17 @@ async function recallWith(prompt, context) {
 				return nothing("failed");
 			}
 			outcome = got.kind;
-			if (got.kind === "answered") fresh = got.lines;
+			if (got.kind === "answered") {
+				fresh = got.lines;
+				answeredAs = got.grant;
+			}
 			if (got.kind === "answered") asked = hashOf(question);
 			if (got.kind === "late" && context.onLate !== void 0) try {
 				if (context.onLate(question)) asked = hashOf(question);
 				marked(context.trace, "claimed");
 			} catch {}
 		}
-		if (context.forgotten?.() === true) return nothing(outcome);
+		if (context.overtaken?.(answeredAs) === true) return nothing(outcome);
 		const carried = context.carried ?? [];
 		const note = carried.length === 0 ? PROMPT_NOTE : CARRIED_NOTE;
 		const picked = pick([...carried, ...fresh], cache.lines, MAX_INJECTED_CHARS, note);
@@ -513,6 +622,7 @@ async function recallWith(prompt, context) {
 			});
 			marked(context.trace, "written");
 		}
+		if (context.overtaken?.(answeredAs) === true) return nothing(outcome);
 		return {
 			block: picked.lines.length === 0 ? void 0 : blockOf(picked.lines, note),
 			outcome,
@@ -564,9 +674,8 @@ const MAX_CACHE_FILE_BYTES = 16384;
 /** The most lines a cache file may hold, and the longest line. */
 const MAX_CACHED_LINES = 40;
 const MAX_LINE_CHARS = 2e3;
+const ID_CHARS = 32;
 const ID = /^[0-9a-f]{32}$/;
-/** Whether this platform has POSIX owners and modes to check. */
-const posix$1 = (platform) => platform !== "win32";
 const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
 /**
 * The ID of the sign-in `grant` is: the same through every refresh of it, new with each sign-in.
@@ -575,66 +684,12 @@ const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex")
 function grantIdOf(grant) {
 	return digest(`${grant.origin}\n${grant.clientId}\n${grant.grantedAt}`);
 }
-/** Removes `path` whatever it is, link or folder, and never throws. */
-function discard(path) {
-	try {
-		rmSync(path, {
-			recursive: true,
-			force: true
-		});
-	} catch {}
-}
-/** Whether `path` is a real folder of this user's, open to them alone. Removes anything else. */
-function safeDir(path, platform) {
-	let stat;
-	try {
-		stat = lstatSync(path);
-	} catch {
-		return false;
-	}
-	const ok = stat.isDirectory() && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0);
-	if (!ok) discard(path);
-	return ok;
-}
-/** Makes the folders from the cache's down to `parts`, each checked, or returns undefined. */
-function dirOf(dataDir, parts, platform) {
-	let path = join(dataDir, RECALL_CACHE_DIR);
-	for (const part of ["", ...parts]) {
-		if (part !== "") path = join(path, part);
-		try {
-			mkdirSync(path, { mode: 448 });
-		} catch (error) {
-			const code = error instanceof Error ? Reflect.get(error, "code") : void 0;
-			if (code === "ENOENT") mkdirSync(path, {
-				recursive: true,
-				mode: 448
-			});
-			else if (code !== "EEXIST") return void 0;
-		}
-		if (!safeDir(path, platform)) return void 0;
-	}
-	return path;
-}
-/** The text of the file at `path` when it passes every check; otherwise it is removed. */
-function readSafe(path, platform) {
-	let fd;
-	try {
-		fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
-	} catch (error) {
-		if ((error instanceof Error ? Reflect.get(error, "code") : void 0) !== "ENOENT") discard(path);
-		return;
-	}
-	let text;
-	try {
-		const stat = fstatSync(fd);
-		if (stat.isFile() && !lstatSync(path).isSymbolicLink() && stat.size <= 16384 && (!posix$1(platform) || (process.getuid === void 0 || stat.uid === process.getuid()) && (stat.mode & 63) === 0)) text = readFileSync(fd, "utf8");
-	} catch {
-		text = void 0;
-	} finally {
-		closeSync(fd);
-	}
-	if (text === void 0) discard(path);
-	return text;
+/** The text of the file at `path` when it passes every check. readChecked says what is removed. */
+const readSafe = (path, platform) => readChecked(path, MAX_CACHE_FILE_BYTES, platform);
+/** The text of `name` in the folder `parts` down from the cache's, each on the way checked. */
+function readCached(dataDir, parts, name, platform = process.platform) {
+	const dir = cacheDir(dataDir, parts, platform);
+	return dir === void 0 ? void 0 : readSafe(join(dir, name), platform);
 }
 /** Writes `value` to `name` in `dir` whole, owner-only. False when it could not be written. */
 function writeSafe(dir, name, value) {
@@ -673,11 +728,10 @@ function inDate(at, now, ttl) {
 }
 /** The sign-in the cached lines were fetched with, or undefined when none is noted. */
 function currentGrantId(dataDir, platform = process.platform) {
-	const path = join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE);
-	const text = readSafe(path, platform)?.trim();
+	const text = readCached(dataDir, [], GRANT_ID_FILE, platform)?.trim();
 	if (text === void 0) return void 0;
 	if (ID.test(text)) return text;
-	discard(path);
+	discardCached(dataDir, [], GRANT_ID_FILE, platform);
 }
 /**
 * Notes `gid` as the sign-in the cache serves. A different one first removes every line kept
@@ -687,7 +741,7 @@ function useGrantId(dataDir, gid, platform = process.platform) {
 	if (!ID.test(gid)) return false;
 	if (currentGrantId(dataDir, platform) === gid) return true;
 	clearRecallContent(dataDir);
-	const dir = dirOf(dataDir, [], platform);
+	const dir = madeCacheDir(dataDir, [], platform);
 	return dir !== void 0 && writeCacheText(dir, "grant-id", gid);
 }
 /**
@@ -702,7 +756,7 @@ function noteFirstGrantId(dataDir, gid, platform = process.platform) {
 	if (!ID.test(gid)) return false;
 	const noted = currentGrantId(dataDir, platform);
 	if (noted !== void 0) return noted === gid;
-	const dir = dirOf(dataDir, [], platform);
+	const dir = madeCacheDir(dataDir, [], platform);
 	if (dir === void 0) return false;
 	const temp = `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`;
 	if (!writeCacheText(dir, temp, gid)) return false;
@@ -728,7 +782,8 @@ function namesIn(path) {
 * for the one noted (putBrief), so the next brief fetched is kept.
 */
 function clearRecallContent(dataDir, keepSignIn = false) {
-	const root = join(dataDir, RECALL_CACHE_DIR);
+	const root = cacheDir(dataDir);
+	if (root === void 0) return;
 	discard(join(root, CARRY_DIR));
 	discard(join(root, BRIEF_DIR));
 	if (!keepSignIn) {
@@ -739,58 +794,141 @@ function clearRecallContent(dataDir, keepSignIn = false) {
 	discard(join(root, HOOKS_DIR));
 }
 /**
-* Notes that the person forgot something at `now`. A late recall or brief fetch that started
-* before then may hold what was forgotten, so it keeps nothing (forgotSince).
+* A mark's form: the time it was made, a point and 20 random digits. A release before wrote the
+* time alone, and still reads the whole as a time, so one that runs beside this one, in a session
+* opened before an update, goes on seeing this one's forgets.
 */
-function noteForget(dataDir, now, platform = process.platform) {
-	const dir = dirOf(dataDir, [], platform);
-	if (dir !== void 0) writeCacheText(dir, FORGOT_FILE, String(now));
+const MARK = /^\d{1,16}(?:\.\d{20})?$/;
+const isMark = (text) => text !== void 0 && MARK.test(text);
+/** The mark kept now, or undefined when there is none or it can't be read. */
+function markNow(dataDir, platform) {
+	const text = readCached(dataDir, [], FORGOT_FILE, platform);
+	return isMark(text) ? text : void 0;
+}
+/** Writes a new mark in place of any other. When it can't be written, any other stays. */
+function writeMark(dataDir, platform, durable) {
+	const dir = madeCacheDir(dataDir, [], platform);
+	if (dir === void 0) return void 0;
+	const random = randomBytes(8).readBigUInt64BE().toString().padStart(20, "0");
+	const mark = `${Date.now()}.${random}`;
+	return isMark(mark) && writeCacheText(dir, "forgot-at", mark, durable) ? mark : void 0;
 }
 /**
-* Whether the person forgot something at or after `since`. An unreadable note counts as a
-* forget, so a bad file can only cost lines, never keep a forgotten one.
+* Leaves what it can in the cache folder `dir` for a forget whose mark can't be written, to read
+* as a forget to all that began before.
+*
+* It deletes no mark, even one it can't change: 0.1.6, in a session opened before an update, reads
+* a missing mark as nothing forgotten, and so would miss the earlier forget that left it.
 */
-function forgotSince(dataDir, since, platform = process.platform) {
-	const path = join(dataDir, RECALL_CACHE_DIR, FORGOT_FILE);
-	let exists = true;
+function markUnwritten(dir, platform) {
+	const path = join(dir, FORGOT_FILE);
+	const note = join(dir, GRANT_ID_FILE);
+	if (spoilMark(path, note)) return;
+	const temp = join(dir, `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`);
 	try {
-		lstatSync(path);
-	} catch {
-		exists = false;
+		const stat = lstatSync(note);
+		if (!stat.isFile() || stat.size !== ID_CHARS) return;
+		if (posix$1(platform) && (stat.mode & 63) !== 0) return;
+		linkSync(note, temp);
+		renameSync(temp, path);
+	} catch {} finally {
+		discard(temp);
 	}
-	if (!exists) return false;
-	const text = readSafe(path, platform);
-	if (text === void 0) return true;
-	const at = Number(text);
-	return !Number.isFinite(at) || at >= since;
+}
+/**
+* Leaves a file at `path` that no release reads as a mark or a time. False when it can't.
+*
+* One byte is written over, which a full disk still takes where it refuses a new or longer file,
+* as APFS does. With no byte to write over, the file is made one zero byte long without writing
+* data, which some full disks still take. Neither ever leaves a mark empty on the way, which
+* 0.1.6 reads as the time 0. The sign-in's own `note` is left alone, linked here by an earlier
+* forget (markUnwritten). The two are compared by inode, not by a count of names, which another
+* process's new mark lowers between the open and the write.
+*/
+function spoilMark(path, note) {
+	const flags = constants.O_RDWR | constants.O_CREAT;
+	const safely = (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+	try {
+		const fd = openSync(path, flags | safely, 384);
+		try {
+			const { ino, size } = fstatSync(fd);
+			if (lstatSync(note, { throwIfNoEntry: false })?.ino === ino) return false;
+			try {
+				writeSync(fd, "x", 0);
+			} catch {
+				ftruncateSync(fd, size + 1);
+			}
+		} finally {
+			closeSync(fd);
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+/**
+* Notes that the person forgot something, or was erased. What began before then, in any process,
+* may hold it, so it keeps and shows nothing (forgotSince). Called once the server has done it.
+*/
+function noteForget(dataDir, platform = process.platform) {
+	if (writeMark(dataDir, platform, true) !== void 0) return;
+	const dir = cacheDir(dataDir, [], platform);
+	if (dir !== void 0) markUnwritten(dir, platform);
+}
+/**
+* The mark something that begins now is held to, read before it asks the server or takes a kept
+* line. One that is missing or can't be read is made anew, so it counts as a forget for all that
+* began before. Undefined when none can be made: then nothing is kept or shown.
+*/
+function forgetMark(dataDir, platform = process.platform) {
+	return markNow(dataDir, platform) ?? writeMark(dataDir, platform, false);
+}
+/** Whether the person forgot something, or was erased, since `mark` was read (forgetMark). */
+function forgotSince(dataDir, mark, platform = process.platform) {
+	return mark === void 0 || markNow(dataDir, platform) !== mark;
+}
+/**
+* Whether `raw`, a kept file, holds lines fetched before the last forget or erase. One kept by a
+* release before names no mark, and counts as such.
+*/
+function keptBeforeForget(raw, dataDir, platform) {
+	const mark = Reflect.get(raw, "mark");
+	return typeof mark !== "string" || !isMark(mark) || forgotSince(dataDir, mark, platform);
 }
 /**
 * Keeps `lines` as the brief for the sign-in `gid`, and clears a failed fetch's note. Only while
 * the cache serves `gid`: a brief never notes a sign-in, so a fetch under an earlier one never
-* takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId).
+* takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId). `mark` was read
+* before the fetch asked, as putCarry's.
 */
-function putBrief(dataDir, gid, lines, now, platform = process.platform) {
+function putBrief(dataDir, gid, lines, now, mark, platform = process.platform) {
 	if (!ID.test(gid)) return false;
 	if (currentGrantId(dataDir, platform) !== gid) return false;
 	const kept = linesIn(lines.slice(0, 40).filter((l) => l.length <= MAX_LINE_CHARS));
 	if (kept === void 0) return false;
-	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+	const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
 	if (dir === void 0) return false;
 	discard(join(dir, gid));
 	if (!writeSafe(dir, `${gid}.json`, {
 		at: now,
+		mark,
 		lines: kept
 	})) return false;
 	discard(join(dir, BRIEF_FAILED_FILE));
 	return true;
 }
-/** The brief under the noted sign-in, or undefined when it is missing, old or bad. */
+/**
+* The brief under the noted sign-in, or undefined when it is missing, old, bad or from before a
+* forget.
+*/
 function readBrief(dataDir, now, platform = process.platform) {
 	const gid = currentGrantId(dataDir, platform);
 	if (gid === void 0) return void 0;
-	const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, `${gid}.json`);
+	const dir = cacheDir(dataDir, [BRIEF_DIR], platform);
+	if (dir === void 0) return void 0;
+	const path = join(dir, `${gid}.json`);
 	const raw = objectOf(readSafe(path, platform));
-	if (raw === void 0) {
+	if (raw === void 0 || keptBeforeForget(raw, dataDir, platform)) {
 		discard(path);
 		return;
 	}
@@ -807,7 +945,7 @@ function readBrief(dataDir, now, platform = process.platform) {
 }
 /** Notes that a brief fetch failed at `now`. A later brief kept clears it (putBrief). */
 function noteBriefFailed(dataDir, now, platform = process.platform) {
-	const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+	const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
 	if (dir !== void 0) writeSafe(dir, BRIEF_FAILED_FILE, { at: now });
 }
 /**
@@ -816,10 +954,10 @@ function noteBriefFailed(dataDir, now, platform = process.platform) {
 */
 function noteSaysWhy(dataDir, says, platform = process.platform) {
 	if (!says) {
-		discard(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE));
+		discardCached(dataDir, [], SAYS_WHY_FILE, platform);
 		return;
 	}
-	const dir = dirOf(dataDir, [], platform);
+	const dir = madeCacheDir(dataDir, [], platform);
 	if (dir !== void 0) writeCacheText(dir, SAYS_WHY_FILE, "1");
 }
 /** Writes a small cache file whole, owner-only. `durable` as writeWhole's. */
@@ -831,10 +969,6 @@ function writeCacheText(dir, name, text, durable = true) {
 		return false;
 	}
 }
-/** Removes a cache file or folder, never throwing. */
-function removeCached(path) {
-	discard(path);
-}
 
 // ../claude-code/src/recall-late.ts
 /** The suffix of the file holding the prompt hook's word on a session's last prompt. */
@@ -845,39 +979,75 @@ const TURN_SUFFIX = ".turn";
 * keeps lines only for the sign-in the cache serves, and would end its own claim.
 */
 function dropLate(dataDir, session) {
-	const dir = join(dataDir, RECALL_CACHE_DIR, LATE_DIR);
 	if (session === void 0) {
-		removeCached(dir);
+		discardCached(dataDir, [], LATE_DIR);
 		return;
 	}
-	removeCached(join(dir, session));
-	removeCached(join(dir, `${session}${TURN_SUFFIX}`));
+	discardCached(dataDir, [LATE_DIR], session);
+	discardCached(dataDir, [LATE_DIR], `${session}${TURN_SUFFIX}`);
 }
 /**
-* The server said the person behind the sign-in `gid` was erased, at `at`: every line kept for
-* them goes, every late recall stops, and a fetch that began before `at`, in this process or
-* another, keeps nothing (forgotSince), as after a forget. Nothing is done while the cache serves
-* another sign-in: its lines are not the erased person's. With none noted, as a release before
-* left it, everything goes, since the lines may be theirs.
+* Clears every cached memory line after the person forgot something, and stops every late recall
+* and brief fetch under way, so nothing forgotten is added again from the cache. The sign-in stays
+* noted, so the next brief fetched is kept (putBrief). The mark goes first: from then on, lines
+* kept before it are never shown, even any the clearing can't delete. Only when no new mark can
+* be written, and the last can be neither spoiled nor replaced by the sign-in's note
+* (markUnwritten), can lines the clearing didn't delete still be shown.
 */
-function erased(dataDir, gid, at) {
-	const noted = currentGrantId(dataDir);
-	if (noted !== void 0 && noted !== gid) return;
-	noteForget(dataDir, at);
+function forgotten(dataDir) {
+	noteForget(dataDir);
 	dropLate(dataDir);
 	clearRecallContent(dataDir, true);
 }
 /**
-* What a prompt's recall, begun at `now`, needs so an erase or forget never adds the lines that
-* went: an erased answer clears the cache (erased), and one seen since `now`, in any session,
-* leaves the prompt adding nothing. Every host's prompt hook passes it to recallWith or recallFor.
+* Runs `forget`, a command that has the server forget something, with the cache cleared before
+* it, so one that fails part way leaves nothing it meant to remove, and again after it: a fetch
+* begun in between may have been answered before the server forgot. `forget` calls `onForgot` each
+* time the server has forgotten a part, so what was fetched before then is not shown while it
+* goes on, nor after it is stopped.
 */
-function eraseChecks(dataDir, now) {
+async function clearedAround(dataDir, forget) {
+	const onForgot = () => forgotten(dataDir);
+	onForgot();
+	try {
+		return await forget(onForgot);
+	} finally {
+		onForgot();
+	}
+}
+/**
+* The server said the person behind the sign-in `gid` was erased: every line kept for them goes,
+* every late recall stops, and a fetch that began before now, in this process or another, keeps
+* nothing (forgotSince), as after a forget. Nothing is done while the cache serves another
+* sign-in: its lines are not the erased person's. With none noted, as a release before left it,
+* everything goes, since the lines may be theirs.
+*/
+function erased(dataDir, gid) {
+	const noted = currentGrantId(dataDir);
+	if (noted !== void 0 && noted !== gid) return;
+	forgotten(dataDir);
+}
+/**
+* What a prompt's recall needs so it never adds lines that went, or another account's: an erased
+* answer clears the cache (erased), and a forget, an erase or another sign-in since now, in any
+* session, leaves the prompt adding nothing. Every host's prompt hook passes it to recallWith or
+* recallFor, and calls it before it takes the lines carried to the prompt. `recall allow` notes
+* the new sign-in before it keeps it (recall-command.ts), so the note says of a change first.
+*/
+function eraseChecks(dataDir) {
+	const mark = recallOn(dataDir) ? forgetMark(dataDir) : void 0;
+	const noted = currentGrantId(dataDir);
 	return {
-		onErased: (grant) => erased(dataDir, grantIdOf(grant), Math.max(now, Date.now())),
-		forgotten: () => forgotSince(dataDir, now)
+		onErased: (grant) => erased(dataDir, grantIdOf(grant)),
+		overtaken: (asked) => {
+			if (forgotSince(dataDir, mark)) return true;
+			const now = currentGrantId(dataDir);
+			if (asked !== void 0 && now !== void 0 && now !== grantIdOf(asked)) return true;
+			if (now === noted) return false;
+			return noted !== void 0 || asked === void 0;
+		}
 	};
 }
 
-export { wasRefused as A, markRefused as C, signInNow as D, setRecall as E, BRIEF_OUTCOMES_FIELD as M, startRefresh as O, erasedOf as S, recallOn as T, RECALL_LOCK as _, currentGrantId as a, clearRefused as b, noteBriefFailed as c, putBrief as d, readBrief as f, RECALL_DEADLINE_MS as g, RECALL_CACHE_DIR as h, clearRecallContent as i, within as j, usableGrant as k, noteFirstGrantId as l, RECALLED_TAG as m, eraseChecks as n, forgotSince as o, useGrantId as p, erased as r, grantIdOf as s, dropLate as t, noteSaysWhy as u, REFRESH_MARGIN_MS as v, recallFor as w, dropCache as x, bounded as y };
+export { usableGrant as A, erasedOf as C, setRecall as D, recallOn as E, within as M, RECALL_CACHE_DIR as N, signInNow as O, BRIEF_OUTCOMES_FIELD as P, dropCache as S, recallFor as T, RECALL_DEADLINE_MS as _, clearRecallContent as a, bounded as b, forgotSince as c, noteFirstGrantId as d, noteSaysWhy as f, RECALLED_TAG as g, useGrantId as h, erased as i, wasRefused as j, startRefresh as k, grantIdOf as l, readBrief as m, dropLate as n, currentGrantId as o, putBrief as p, eraseChecks as r, forgetMark as s, clearedAround as t, noteBriefFailed as u, RECALL_LOCK as v, markRefused as w, clearRefused as x, REFRESH_MARGIN_MS as y };
 //# sourceMappingURL=recall-late.mjs.map

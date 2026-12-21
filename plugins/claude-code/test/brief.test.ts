@@ -33,8 +33,7 @@ import {
   readBrief,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
-import { claimLate, noteTurn } from "../src/recall-late.ts";
+import { claimLate, forgotten, noteTurn } from "../src/recall-late.ts";
 import { exampleGrant, fakeFetch, NOW, ORIGIN, SESSION, type Sent } from "./recall-fixtures.ts";
 
 const LINES = ["- Ana prefers short answers [from m1]", "- The repo uses pnpm [from m2]"];
@@ -174,7 +173,7 @@ describe("what stops a brief being kept", () => {
     for (const forget of [forgotten, noteForget]) {
       const outcome = await refreshBrief(
         context(() => {
-          forget(dataDir, NOW + 10);
+          forget(dataDir);
           return ok(LINES);
         }),
       );
@@ -223,7 +222,7 @@ describe("what stops a brief being kept", () => {
     it("when the person forgot something while it asked", async () => {
       const outcome = await refreshBrief(
         context(() => {
-          noteForget(dataDir, NOW + 10);
+          noteForget(dataDir);
           return ok(LINES);
         }),
       );

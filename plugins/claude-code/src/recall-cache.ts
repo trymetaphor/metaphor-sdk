@@ -3,18 +3,21 @@
 // conversation cache's folder, so turning recall off removes them with it.
 //
 //   recall-cache/grant-id                    which sign-in the files below were fetched with
-//   recall-cache/carry/<session>.json        {gid, at, lines}: read once, then deleted
-//   recall-cache/brief/<gid>.json            {at, lines}: the sign-in's brief, for every project
+//   recall-cache/carry/<session>.json        {gid, at, mark, lines}: read once, then deleted
+//   recall-cache/brief/<gid>.json            {at, mark, lines}: the sign-in's brief, for every
+//                                            project
 //   recall-cache/brief/failed                {at}: when the last brief fetch failed
 //   recall-cache/says-why                    the server reads why a session start added nothing
 //   recall-cache/late/<session>              the token of the session's one late recall
 //   recall-cache/late/<session>.turn         the prompt hook's word on the session's last prompt
-//   recall-cache/forgot-at                   when the person last forgot something here
+//   recall-cache/forgot-at                   the mark of the last forget or erase seen here, or
+//                                            what a forget that couldn't write one left
 //   recall-cache/hooks/runs.log              counts of the hooks' runs, no content (hook-stats.ts)
 //
 // A file is read only when it is a plain file of this user's, readable by them alone, small,
 // in date and of the right shape. Anything else is deleted and read as nothing, so a bad cache
-// can only cost a prompt its recalled lines. On Windows there is no POSIX owner or mode to read:
+// can only cost a prompt its recalled lines. Every folder on the way is checked too (cache-dir.ts),
+// so no read or delete follows a link. On Windows there is no POSIX owner or mode to read:
 // the data folder sits in the person's profile, which its ACL keeps to them, so only the link,
 // size, date and shape checks apply there.
 
@@ -23,17 +26,18 @@ import {
   closeSync,
   constants,
   fstatSync,
+  ftruncateSync,
   linkSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
-  rmSync,
+  renameSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { cacheDir, discard, discardCached, madeCacheDir, posix, readChecked } from "./cache-dir.ts";
 import type { Grant, SessionId } from "./core.ts";
-import { RECALL_CACHE_DIR, writeWhole } from "./recall.ts";
+import { writeWhole } from "./recall.ts";
 
 export const GRANT_ID_FILE = "grant-id";
 export const CARRY_DIR = "carry";
@@ -54,11 +58,9 @@ export const MAX_CACHE_FILE_BYTES = 16 * 1024;
 export const MAX_CACHED_LINES = 40;
 export const MAX_LINE_CHARS = 2000;
 
+const ID_CHARS = 32;
 const ID = /^[0-9a-f]{32}$/;
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
-
-/** Whether this platform has POSIX owners and modes to check. */
-const posix = (platform: NodeJS.Platform): boolean => platform !== "win32";
 
 const digest = (text: string): string =>
   createHash("sha256").update(text, "utf8").digest("hex").slice(0, 32);
@@ -73,88 +75,19 @@ export function grantIdOf(grant: Pick<Grant, "origin" | "clientId" | "grantedAt"
 
 // --- Reading and writing safely ------------------------------------------------------------
 
-/** Removes `path` whatever it is, link or folder, and never throws. */
-function discard(path: string): void {
-  try {
-    rmSync(path, { recursive: true, force: true });
-  } catch {
-    // Left for the next clear: reading it again fails the same checks.
-  }
-}
+/** The text of the file at `path` when it passes every check. readChecked says what is removed. */
+const readSafe = (path: string, platform: NodeJS.Platform): string | undefined =>
+  readChecked(path, MAX_CACHE_FILE_BYTES, platform);
 
-/** Whether `path` is a real folder of this user's, open to them alone. Removes anything else. */
-function safeDir(path: string, platform: NodeJS.Platform): boolean {
-  let stat: ReturnType<typeof lstatSync>;
-  try {
-    stat = lstatSync(path);
-  } catch {
-    return false;
-  }
-  const ok =
-    stat.isDirectory() &&
-    (!posix(platform) ||
-      ((process.getuid === undefined || stat.uid === process.getuid()) &&
-        (stat.mode & 0o077) === 0));
-  if (!ok) discard(path);
-  return ok;
-}
-
-/** Makes the folders from the cache's down to `parts`, each checked, or returns undefined. */
-function dirOf(
+/** The text of `name` in the folder `parts` down from the cache's, each on the way checked. */
+export function readCached(
   dataDir: string,
   parts: readonly string[],
-  platform: NodeJS.Platform,
+  name: string,
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  let path = join(dataDir, RECALL_CACHE_DIR);
-  for (const part of ["", ...parts]) {
-    if (part !== "") path = join(path, part);
-    try {
-      mkdirSync(path, { mode: 0o700 });
-    } catch (error) {
-      const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
-      if (code === "ENOENT") mkdirSync(path, { recursive: true, mode: 0o700 });
-      else if (code !== "EEXIST") return undefined;
-    }
-    if (!safeDir(path, platform)) return undefined;
-  }
-  return path;
-}
-
-/** The text of the file at `path` when it passes every check; otherwise it is removed. */
-function readSafe(path: string, platform: NodeJS.Platform): string | undefined {
-  let fd: number;
-  try {
-    // O_NOFOLLOW refuses a link, which could point the read at a file the person didn't choose.
-    // Windows has no such flag; the lstat below refuses links there.
-    // O_NONBLOCK opens a FIFO at once, for the checks below to refuse, instead of waiting for a
-    // writer and hanging the hook.
-    fd = openSync(
-      path,
-      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
-    );
-  } catch (error) {
-    const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
-    if (code !== "ENOENT") discard(path);
-    return undefined;
-  }
-  let text: string | undefined;
-  try {
-    const stat = fstatSync(fd);
-    const ok =
-      stat.isFile() &&
-      !lstatSync(path).isSymbolicLink() &&
-      stat.size <= MAX_CACHE_FILE_BYTES &&
-      (!posix(platform) ||
-        ((process.getuid === undefined || stat.uid === process.getuid()) &&
-          (stat.mode & 0o077) === 0));
-    if (ok) text = readFileSync(fd, "utf8");
-  } catch {
-    text = undefined;
-  } finally {
-    closeSync(fd);
-  }
-  if (text === undefined) discard(path);
-  return text;
+  const dir = cacheDir(dataDir, parts, platform);
+  return dir === undefined ? undefined : readSafe(join(dir, name), platform);
 }
 
 /** Writes `value` to `name` in `dir` whole, owner-only. False when it could not be written. */
@@ -205,11 +138,10 @@ export function currentGrantId(
   dataDir: string,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  const path = join(dataDir, RECALL_CACHE_DIR, GRANT_ID_FILE);
-  const text = readSafe(path, platform)?.trim();
+  const text = readCached(dataDir, [], GRANT_ID_FILE, platform)?.trim();
   if (text === undefined) return undefined;
   if (ID.test(text)) return text;
-  discard(path);
+  discardCached(dataDir, [], GRANT_ID_FILE, platform);
   return undefined;
 }
 
@@ -225,7 +157,7 @@ export function useGrantId(
   if (!ID.test(gid)) return false;
   if (currentGrantId(dataDir, platform) === gid) return true;
   clearRecallContent(dataDir);
-  const dir = dirOf(dataDir, [], platform);
+  const dir = madeCacheDir(dataDir, [], platform);
   return dir !== undefined && writeCacheText(dir, GRANT_ID_FILE, gid);
 }
 
@@ -245,7 +177,7 @@ export function noteFirstGrantId(
   if (!ID.test(gid)) return false;
   const noted = currentGrantId(dataDir, platform);
   if (noted !== undefined) return noted === gid;
-  const dir = dirOf(dataDir, [], platform);
+  const dir = madeCacheDir(dataDir, [], platform);
   if (dir === undefined) return false;
   const temp = `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`;
   if (!writeCacheText(dir, temp, gid)) return false;
@@ -275,7 +207,8 @@ function namesIn(path: string): string[] {
  * for the one noted (putBrief), so the next brief fetched is kept.
  */
 export function clearRecallContent(dataDir: string, keepSignIn = false): void {
-  const root = join(dataDir, RECALL_CACHE_DIR);
+  const root = cacheDir(dataDir);
+  if (root === undefined) return;
   discard(join(root, CARRY_DIR));
   discard(join(root, BRIEF_DIR));
   if (!keepSignIn) {
@@ -293,64 +226,178 @@ export function clearRecallContent(dataDir: string, keepSignIn = false): void {
 }
 
 // --- Forgetting -----------------------------------------------------------------------------
+//
+// Each forget or erase leaves a new mark. Whatever asks the server for lines, or takes kept ones
+// to show, reads the mark first (forgetMark), and shows or keeps nothing once the mark is another
+// (forgotSince). The marks are compared, never their times: a clock set back can't hide a forget,
+// one set ahead can't stop the lines fetched after it, and whichever of two hooks writes last
+// still leaves a mark no one before them holds.
+
+declare const FORGET_MARK: unique symbol;
+/** What forgot-at held when something began. */
+export type ForgetMark = string & { readonly [FORGET_MARK]: true };
 
 /**
- * Notes that the person forgot something at `now`. A late recall or brief fetch that started
- * before then may hold what was forgotten, so it keeps nothing (forgotSince).
+ * A mark's form: the time it was made, a point and 20 random digits. A release before wrote the
+ * time alone, and still reads the whole as a time, so one that runs beside this one, in a session
+ * opened before an update, goes on seeing this one's forgets.
  */
-export function noteForget(
+const MARK = /^\d{1,16}(?:\.\d{20})?$/;
+
+const isMark = (text: string | undefined): text is ForgetMark =>
+  text !== undefined && MARK.test(text);
+
+/** The mark kept now, or undefined when there is none or it can't be read. */
+function markNow(dataDir: string, platform: NodeJS.Platform): ForgetMark | undefined {
+  const text = readCached(dataDir, [], FORGOT_FILE, platform);
+  return isMark(text) ? text : undefined;
+}
+
+/** Writes a new mark in place of any other. When it can't be written, any other stays. */
+function writeMark(
   dataDir: string,
-  now: number,
-  platform: NodeJS.Platform = process.platform,
-): void {
-  const dir = dirOf(dataDir, [], platform);
-  if (dir !== undefined) writeCacheText(dir, FORGOT_FILE, String(now));
+  platform: NodeJS.Platform,
+  durable: boolean,
+): ForgetMark | undefined {
+  const dir = madeCacheDir(dataDir, [], platform);
+  if (dir === undefined) return undefined;
+  const random = randomBytes(8).readBigUInt64BE().toString().padStart(20, "0");
+  const mark = `${Date.now()}.${random}`;
+  return isMark(mark) && writeCacheText(dir, FORGOT_FILE, mark, durable) ? mark : undefined;
 }
 
 /**
- * Whether the person forgot something at or after `since`. An unreadable note counts as a
- * forget, so a bad file can only cost lines, never keep a forgotten one.
+ * Leaves what it can in the cache folder `dir` for a forget whose mark can't be written, to read
+ * as a forget to all that began before.
+ *
+ * It deletes no mark, even one it can't change: 0.1.6, in a session opened before an update, reads
+ * a missing mark as nothing forgotten, and so would miss the earlier forget that left it.
  */
+function markUnwritten(dir: string, platform: NodeJS.Platform): void {
+  const path = join(dir, FORGOT_FILE);
+  const note = join(dir, GRANT_ID_FILE);
+  if (spoilMark(path, note)) return;
+  const temp = join(dir, `${GRANT_ID_FILE}.${randomBytes(6).toString("hex")}.tmp`);
+  try {
+    // The sign-in's note, linked and renamed into place, needs no file descriptor and leaves no
+    // moment without a file. Every release reads the ID in it as a forget: it is no mark, and as
+    // a number it is none or far past any time, but for the few in a billion like 0e12. One of
+    // another size, or that a read would remove for its kind or mode, must not replace a good
+    // mark. A link least of all: macOS links to the file it names, which may be outside the cache.
+    // Text of an ID's size that is none, such as 32 blanks, still can. The plugin never writes
+    // that, and reading the note to tell would need a file descriptor.
+    const stat = lstatSync(note);
+    if (!stat.isFile() || stat.size !== ID_CHARS) return;
+    if (posix(platform) && (stat.mode & 0o077) !== 0) return;
+    linkSync(note, temp);
+    renameSync(temp, path);
+  } catch {
+    // No sign-in is noted, or the folder can't be written to: what is there stays.
+  } finally {
+    // A rename onto another link to the same file does nothing, and leaves this one.
+    discard(temp);
+  }
+}
+
+/**
+ * Leaves a file at `path` that no release reads as a mark or a time. False when it can't.
+ *
+ * One byte is written over, which a full disk still takes where it refuses a new or longer file,
+ * as APFS does. With no byte to write over, the file is made one zero byte long without writing
+ * data, which some full disks still take. Neither ever leaves a mark empty on the way, which
+ * 0.1.6 reads as the time 0. The sign-in's own `note` is left alone, linked here by an earlier
+ * forget (markUnwritten). The two are compared by inode, not by a count of names, which another
+ * process's new mark lowers between the open and the write.
+ */
+function spoilMark(path: string, note: string): boolean {
+  const flags = constants.O_RDWR | constants.O_CREAT;
+  const safely = (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+  try {
+    const fd = openSync(path, flags | safely, 0o600);
+    try {
+      const { ino, size } = fstatSync(fd);
+      if (lstatSync(note, { throwIfNoEntry: false })?.ino === ino) return false;
+      try {
+        writeSync(fd, "x", 0);
+      } catch {
+        ftruncateSync(fd, size + 1);
+      }
+    } finally {
+      closeSync(fd);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Notes that the person forgot something, or was erased. What began before then, in any process,
+ * may hold it, so it keeps and shows nothing (forgotSince). Called once the server has done it.
+ */
+export function noteForget(dataDir: string, platform: NodeJS.Platform = process.platform): void {
+  if (writeMark(dataDir, platform, true) !== undefined) return;
+  const dir = cacheDir(dataDir, [], platform);
+  if (dir !== undefined) markUnwritten(dir, platform);
+}
+
+/**
+ * The mark something that begins now is held to, read before it asks the server or takes a kept
+ * line. One that is missing or can't be read is made anew, so it counts as a forget for all that
+ * began before. Undefined when none can be made: then nothing is kept or shown.
+ */
+export function forgetMark(
+  dataDir: string,
+  platform: NodeJS.Platform = process.platform,
+): ForgetMark | undefined {
+  return markNow(dataDir, platform) ?? writeMark(dataDir, platform, false);
+}
+
+/** Whether the person forgot something, or was erased, since `mark` was read (forgetMark). */
 export function forgotSince(
   dataDir: string,
-  since: number,
+  mark: ForgetMark | undefined,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  const path = join(dataDir, RECALL_CACHE_DIR, FORGOT_FILE);
-  let exists = true;
-  try {
-    lstatSync(path);
-  } catch {
-    exists = false;
-  }
-  if (!exists) return false;
-  const text = readSafe(path, platform);
-  if (text === undefined) return true;
-  const at = Number(text);
-  return !Number.isFinite(at) || at >= since;
+  return mark === undefined || markNow(dataDir, platform) !== mark;
+}
+
+/**
+ * Whether `raw`, a kept file, holds lines fetched before the last forget or erase. One kept by a
+ * release before names no mark, and counts as such.
+ */
+function keptBeforeForget(raw: object, dataDir: string, platform: NodeJS.Platform): boolean {
+  const mark: unknown = Reflect.get(raw, "mark");
+  return typeof mark !== "string" || !isMark(mark) || forgotSince(dataDir, mark, platform);
 }
 
 // --- Lines carried to the next prompt ------------------------------------------------------
 
-/** Keeps `lines`, a late recall's answer, for `session`'s next prompt. */
+/**
+ * Keeps `lines`, a late recall's answer, for `session`'s next prompt. `mark` was read before the
+ * recall asked: a forget since then leaves them never shown, even if this process dies here.
+ */
 export function putCarry(
   dataDir: string,
   session: SessionId,
   gid: string,
   lines: readonly string[],
   now: number,
+  mark: ForgetMark,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (!SESSION.test(session) || !ID.test(gid)) return false;
   const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
   if (kept === undefined || kept.length === 0) return false;
-  const dir = dirOf(dataDir, [CARRY_DIR], platform);
-  return dir !== undefined && writeSafe(dir, `${session}.json`, { gid, at: now, lines: kept });
+  const dir = madeCacheDir(dataDir, [CARRY_DIR], platform);
+  return (
+    dir !== undefined && writeSafe(dir, `${session}.json`, { gid, at: now, mark, lines: kept })
+  );
 }
 
 /**
  * The lines a late recall kept for `session`, once: the file is deleted as it is read. Lines from
- * another sign-in, or older than CARRY_TTL_MS, are read as none.
+ * another sign-in, from before a forget, or older than CARRY_TTL_MS, are read as none.
  */
 export function takeCarry(
   dataDir: string,
@@ -359,10 +406,12 @@ export function takeCarry(
   platform: NodeJS.Platform = process.platform,
 ): string[] {
   if (!SESSION.test(session)) return [];
-  const path = join(dataDir, RECALL_CACHE_DIR, CARRY_DIR, `${session}.json`);
+  const dir = cacheDir(dataDir, [CARRY_DIR], platform);
+  if (dir === undefined) return [];
+  const path = join(dir, `${session}.json`);
   const raw = objectOf(readSafe(path, platform));
   discard(path);
-  if (raw === undefined) return [];
+  if (raw === undefined || keptBeforeForget(raw, dataDir, platform)) return [];
   const gid: unknown = Reflect.get(raw, "gid");
   if (typeof gid !== "string" || gid !== currentGrantId(dataDir, platform)) return [];
   if (!inDate(Reflect.get(raw, "at"), now, CARRY_TTL_MS)) return [];
@@ -372,7 +421,7 @@ export function takeCarry(
 /** Removes `session`'s carried lines, as its end does. */
 export function dropCarry(dataDir: string, session: SessionId): void {
   if (!SESSION.test(session)) return;
-  discard(join(dataDir, RECALL_CACHE_DIR, CARRY_DIR, `${session}.json`));
+  discardCached(dataDir, [CARRY_DIR], `${session}.json`);
 }
 
 // --- The brief a session starts with -------------------------------------------------------
@@ -384,24 +433,26 @@ export function dropCarry(dataDir: string, session: SessionId): void {
 /**
  * Keeps `lines` as the brief for the sign-in `gid`, and clears a failed fetch's note. Only while
  * the cache serves `gid`: a brief never notes a sign-in, so a fetch under an earlier one never
- * takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId).
+ * takes the cache back from a newer. `recall allow` notes the sign-in (useGrantId). `mark` was read
+ * before the fetch asked, as putCarry's.
  */
 export function putBrief(
   dataDir: string,
   gid: string,
   lines: readonly string[],
   now: number,
+  mark: ForgetMark,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (!ID.test(gid)) return false;
   if (currentGrantId(dataDir, platform) !== gid) return false;
   const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
   if (kept === undefined) return false;
-  const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+  const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
   if (dir === undefined) return false;
   discard(join(dir, gid));
   // An empty brief is kept too: it says the server has none, so the session starts with none.
-  if (!writeSafe(dir, `${gid}.json`, { at: now, lines: kept })) return false;
+  if (!writeSafe(dir, `${gid}.json`, { at: now, mark, lines: kept })) return false;
   discard(join(dir, BRIEF_FAILED_FILE));
   return true;
 }
@@ -412,7 +463,10 @@ export interface Brief {
   readonly at: number;
 }
 
-/** The brief under the noted sign-in, or undefined when it is missing, old or bad. */
+/**
+ * The brief under the noted sign-in, or undefined when it is missing, old, bad or from before a
+ * forget.
+ */
 export function readBrief(
   dataDir: string,
   now: number,
@@ -420,9 +474,11 @@ export function readBrief(
 ): Brief | undefined {
   const gid = currentGrantId(dataDir, platform);
   if (gid === undefined) return undefined;
-  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, `${gid}.json`);
+  const dir = cacheDir(dataDir, [BRIEF_DIR], platform);
+  if (dir === undefined) return undefined;
+  const path = join(dir, `${gid}.json`);
   const raw = objectOf(readSafe(path, platform));
-  if (raw === undefined) {
+  if (raw === undefined || keptBeforeForget(raw, dataDir, platform)) {
     discard(path);
     return undefined;
   }
@@ -441,7 +497,7 @@ export function noteBriefFailed(
   now: number,
   platform: NodeJS.Platform = process.platform,
 ): void {
-  const dir = dirOf(dataDir, [BRIEF_DIR], platform);
+  const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
   if (dir !== undefined) writeSafe(dir, BRIEF_FAILED_FILE, { at: now });
 }
 
@@ -451,10 +507,10 @@ export function briefFailedAt(
   now: number,
   platform: NodeJS.Platform = process.platform,
 ): number | undefined {
-  const path = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR, BRIEF_FAILED_FILE);
-  const at: unknown = Reflect.get(objectOf(readSafe(path, platform)) ?? {}, "at");
+  const text = readCached(dataDir, [BRIEF_DIR], BRIEF_FAILED_FILE, platform);
+  const at: unknown = Reflect.get(objectOf(text) ?? {}, "at");
   if (!inDate(at, now, BRIEF_TTL_MS)) {
-    discard(path);
+    discardCached(dataDir, [BRIEF_DIR], BRIEF_FAILED_FILE, platform);
     return undefined;
   }
   return typeof at === "number" ? at : undefined;
@@ -470,16 +526,16 @@ export function noteSaysWhy(
   platform: NodeJS.Platform = process.platform,
 ): void {
   if (!says) {
-    discard(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE));
+    discardCached(dataDir, [], SAYS_WHY_FILE, platform);
     return;
   }
-  const dir = dirOf(dataDir, [], platform);
+  const dir = madeCacheDir(dataDir, [], platform);
   if (dir !== undefined) writeCacheText(dir, SAYS_WHY_FILE, "1");
 }
 
 /** Whether the sign-in's server was last seen reading `empty` and `uncached` (noteSaysWhy). */
 export function saysWhy(dataDir: string, platform: NodeJS.Platform = process.platform): boolean {
-  return readSafe(join(dataDir, RECALL_CACHE_DIR, SAYS_WHY_FILE), platform)?.trim() === "1";
+  return readCached(dataDir, [], SAYS_WHY_FILE, platform)?.trim() === "1";
 }
 
 /** The late recall folder for a session's token, made and checked, or undefined. */
@@ -487,7 +543,7 @@ export function lateDir(
   dataDir: string,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  return dirOf(dataDir, [LATE_DIR], platform);
+  return madeCacheDir(dataDir, [LATE_DIR], platform);
 }
 
 /** The folder of the hooks' counts (hook-stats.ts), made and checked, or undefined. */
@@ -495,7 +551,7 @@ export function hooksDir(
   dataDir: string,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  return dirOf(dataDir, [HOOKS_DIR], platform);
+  return madeCacheDir(dataDir, [HOOKS_DIR], platform);
 }
 
 /** Reads a small cache file safely: what late recall's token check uses. */

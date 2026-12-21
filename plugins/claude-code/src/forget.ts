@@ -83,6 +83,8 @@ export interface ForgetOptions {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly origin?: string;
+  /** Called each time the server has forgotten a batch, before the next is sent. */
+  readonly onForgot?: () => void;
 }
 
 type Answer =
@@ -304,6 +306,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
       const answer = await forgetBatch(fetchFn, origin, grant.accessToken, batch, now());
       switch (answer.kind) {
         case "forgotten":
+          options.onForgot?.();
           forgotten(dataDir, session, batch);
           done += batch.length;
           taken += answer.taken;

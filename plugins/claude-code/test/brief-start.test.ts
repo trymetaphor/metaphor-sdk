@@ -25,7 +25,6 @@ import {
   BRIEF_DIR,
   currentGrantId,
   grantIdOf,
-  putCarry,
   readBrief,
   saysWhy,
   takeCarry,
@@ -34,7 +33,7 @@ import {
 import { ALLOW_BRIEF_MS, runRecallCommand } from "../src/recall-command.ts";
 import { runHook } from "../src/run.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, NOW, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptCarry, NOW, SESSION } from "./recall-fixtures.ts";
 
 const LINE = "- (due 2026-12-21) Dana needs to renew the TLS certificate by Monday";
 const OTHER_SESSION = "5f0c1b2a-4d5e-4f60-8a7b-9c8d7e6f5a4b";
@@ -291,7 +290,7 @@ describe("what a brief answer changes", () => {
   it("drops every line kept once the server says the person was erased, and keeps the next", async () => {
     expect((await sessionStarts(NOW)).background).toEqual({ brief: "kept" });
     const gid = grantIdOf(exampleGrant({ origin }));
-    putCarry(dataDir, OTHER_SESSION as SessionId, gid, [LINE], NOW);
+    keptCarry(dataDir, OTHER_SESSION as SessionId, gid, [LINE], NOW);
     reply = {
       status: 409,
       body: { error: { code: "user-erased", message: "The user was erased" } },

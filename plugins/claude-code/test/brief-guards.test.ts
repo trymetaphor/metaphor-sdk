@@ -21,9 +21,9 @@ import {
   saysWhy,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
+import { forgotten } from "../src/recall-late.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, NOW } from "./recall-fixtures.ts";
+import { exampleGrant, heldMark, NOW } from "./recall-fixtures.ts";
 
 const ORIGIN = "http://127.0.0.1:9";
 let root: string;
@@ -72,7 +72,7 @@ it("a failed fetch under the noted sign-in leaves no note once the person forget
     dataDir,
     store,
     fetch: localOnly(() => {
-      forgotten(dataDir, NOW + 100);
+      forgotten(dataDir);
       return new Response("{}", { status: 500 });
     }),
   });
@@ -91,7 +91,7 @@ it("A's late user-erased answer leaves the brief B's recall allow kept", async (
       await store.write(B());
       clearRecallContent(dataDir);
       useGrantId(dataDir, grantIdOf(B()));
-      putBrief(dataDir, grantIdOf(B()), ["- B line"], NOW);
+      putBrief(dataDir, grantIdOf(B()), ["- B line"], NOW, heldMark(dataDir));
       return Response.json({ error: { code: "user-erased" } }, { status: 410 });
     }),
   });
@@ -143,7 +143,7 @@ it("a forget keeps the sign-in noted and what its server reads", async () => {
   await store.write(A());
   useGrantId(dataDir, grantIdOf(A()));
   noteSaysWhy(dataDir, true);
-  forgotten(dataDir, NOW);
+  forgotten(dataDir);
   expect(currentGrantId(dataDir)).toBe(grantIdOf(A()));
   expect(saysWhy(dataDir)).toBe(true);
 });

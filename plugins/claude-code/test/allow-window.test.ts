@@ -12,7 +12,6 @@ import { setRecall } from "../src/recall.ts";
 import {
   currentGrantId,
   grantIdOf,
-  putCarry,
   readBrief,
   takeCarry,
   useGrantId,
@@ -22,7 +21,7 @@ import { refreshRecall } from "../src/refresh.ts";
 import { runHook } from "../src/run.ts";
 import { browser, type FakeServer, fakeServer } from "./fake-server.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, keptBrief, SESSION } from "./recall-fixtures.ts";
+import { exampleGrant, keptBrief, keptCarry, SESSION } from "./recall-fixtures.ts";
 
 const LINE_A = "- Account A secret plan: acquire Initech";
 const OTHER = "5f0c1b2a-4d5e-4f60-8a7b-9c8d7e6f5a4b";
@@ -80,7 +79,7 @@ it("a session starting during `recall allow`'s store write never shows A's brief
   });
   await store.write(a);
   expect(keptBrief(dataDir, grantIdOf(a), [LINE_A], now)).toBe(true);
-  expect(putCarry(dataDir, OTHER as SessionId, grantIdOf(a), [LINE_A], now)).toBe(true);
+  expect(keptCarry(dataDir, OTHER as SessionId, grantIdOf(a), [LINE_A], now)).toBe(true);
 
   // The store as a keychain whose write takes a moment: B is kept (and the signed-in marker
   // with it) before allow goes on. Another process's SessionStart and prompt run then.

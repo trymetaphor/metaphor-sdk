@@ -17,10 +17,11 @@ import {
   takeCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten, PROMPT_BUDGET_MS } from "../src/recall-hook.ts";
+import { PROMPT_BUDGET_MS } from "../src/recall-hook.ts";
 import {
   awaitVerdict,
   claimLate,
+  forgotten,
   type LateContext,
   type LateRequest,
   noteTurn,
@@ -224,7 +225,7 @@ describe("what stops a late recall keeping lines", () => {
       claim(),
       context(() => {
         time += 50;
-        forgotten(dataDir, time);
+        forgotten(dataDir);
         return recallAnswer(LINE);
       }),
     );
@@ -237,7 +238,7 @@ describe("what stops a late recall keeping lines", () => {
       claim(),
       context(() => {
         time += 50;
-        noteForget(dataDir, time);
+        noteForget(dataDir);
         return recallAnswer(LINE);
       }),
     );
@@ -246,7 +247,7 @@ describe("what stops a late recall keeping lines", () => {
   });
 
   it("still keeps lines after a forget from before it started", async () => {
-    noteForget(dataDir, NOW - 1000);
+    noteForget(dataDir);
     expect(
       await runLate(
         claim(),

@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionId } from "../src/core.ts";
 import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import {
@@ -30,6 +30,7 @@ import {
   clearRecallContent,
   currentGrantId,
   FORGOT_FILE,
+  forgetMark,
   forgotSince,
   GRANT_ID_FILE,
   grantIdOf,
@@ -37,14 +38,13 @@ import {
   noteBriefFailed,
   noteForget,
   noteSaysWhy,
-  putCarry,
   readBrief,
   saysWhy,
   takeCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
 import { startOutcomeOf } from "../src/recall-hook.ts";
-import { keptBrief, SESSION } from "./recall-fixtures.ts";
+import { keptBrief, keptCarry, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
 const S = SESSION as SessionId;
@@ -85,7 +85,7 @@ const briefFile = (gid = GID): string => cache(BRIEF_DIR, `${gid}.json`);
 describe("keeping lines", () => {
   it("carries lines to the next prompt once, under the sign-in that fetched them", () => {
     expect(useGrantId(dataDir, GID)).toBe(true);
-    expect(putCarry(dataDir, S, GID, LINES, NOW)).toBe(true);
+    expect(keptCarry(dataDir, S, GID, LINES, NOW)).toBe(true);
     expect(takeCarry(dataDir, S, NOW + 1000)).toEqual(LINES);
     expect(existsSync(carryFile())).toBe(false);
     expect(takeCarry(dataDir, S, NOW + 2000)).toEqual([]);
@@ -100,8 +100,8 @@ describe("keeping lines", () => {
 
   posixOnly("writes every file and folder for its owner alone", () => {
     keptBrief(dataDir, GID, LINES, NOW);
-    putCarry(dataDir, S, GID, LINES, NOW);
-    noteForget(dataDir, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
+    noteForget(dataDir);
     for (const dir of [cache(), cache(BRIEF_DIR), cache(CARRY_DIR)]) {
       expect(statSync(dir).mode & 0o777).toBe(0o700);
     }
@@ -154,7 +154,7 @@ describe("a failed fetch", () => {
 describe("one sign-in never sees another's lines", () => {
   it("removes every kept line when a new sign-in is used", () => {
     keptBrief(dataDir, GID, LINES, NOW);
-    putCarry(dataDir, S, GID, LINES, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
     expect(useGrantId(dataDir, OTHER_GID)).toBe(true);
     expect(currentGrantId(dataDir)).toBe(OTHER_GID);
     expect(existsSync(cache(BRIEF_DIR, GID))).toBe(false);
@@ -164,7 +164,7 @@ describe("one sign-in never sees another's lines", () => {
 
   it("reads carried lines from another sign-in as none", () => {
     useGrantId(dataDir, GID);
-    putCarry(dataDir, S, GID, LINES, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
     writeFileSync(cache(GRANT_ID_FILE), OTHER_GID, { mode: 0o600 });
     expect(takeCarry(dataDir, S, NOW)).toEqual([]);
   });
@@ -173,9 +173,9 @@ describe("one sign-in never sees another's lines", () => {
 describe("a bad cache costs its lines, and nothing else", () => {
   it("reads carried lines past CARRY_TTL_MS, or from the future, as none", () => {
     useGrantId(dataDir, GID);
-    putCarry(dataDir, S, GID, LINES, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
     expect(takeCarry(dataDir, S, NOW + CARRY_TTL_MS)).toEqual([]);
-    putCarry(dataDir, S, GID, LINES, NOW + 60_000);
+    keptCarry(dataDir, S, GID, LINES, NOW + 60_000);
     expect(takeCarry(dataDir, S, NOW)).toEqual([]);
   });
 
@@ -216,7 +216,7 @@ describe("a bad cache costs its lines, and nothing else", () => {
   it("drops what would make a file too large rather than write it", () => {
     useGrantId(dataDir, GID);
     const long = Array.from({ length: 40 }, (_, i) => `- ${i} ${"y".repeat(1900)}`);
-    expect(putCarry(dataDir, S, GID, long, NOW)).toBe(false);
+    expect(keptCarry(dataDir, S, GID, long, NOW)).toBe(false);
     expect(existsSync(carryFile())).toBe(false);
   });
 
@@ -257,14 +257,14 @@ describe("a bad cache costs its lines, and nothing else", () => {
     const elsewhere = join(root, "elsewhere");
     mkdirSync(elsewhere, { mode: 0o700 });
     symlinkSync(elsewhere, cache(CARRY_DIR));
-    expect(putCarry(dataDir, S, GID, LINES, NOW)).toBe(false);
+    expect(keptCarry(dataDir, S, GID, LINES, NOW)).toBe(false);
     expect(existsSync(join(elsewhere, `${SESSION}.json`))).toBe(false);
     expect(() => lstatSync(cache(CARRY_DIR))).toThrow();
   });
 
   it("refuses a session or ID that could name a path", () => {
     useGrantId(dataDir, GID);
-    expect(putCarry(dataDir, "../x" as SessionId, GID, LINES, NOW)).toBe(false);
+    expect(keptCarry(dataDir, "../x" as SessionId, GID, LINES, NOW)).toBe(false);
     expect(keptBrief(dataDir, "../x", LINES, NOW)).toBe(false);
     expect(useGrantId(dataDir, "../x")).toBe(false);
     expect(takeCarry(dataDir, "../x" as SessionId, NOW)).toEqual([]);
@@ -274,35 +274,91 @@ describe("a bad cache costs its lines, and nothing else", () => {
 describe("clearing", () => {
   it("removes every kept line and the sign-in, but not the note of a forget", () => {
     keptBrief(dataDir, GID, LINES, NOW);
-    putCarry(dataDir, S, GID, LINES, NOW);
-    noteForget(dataDir, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
+    const mark = forgetMark(dataDir);
+    noteForget(dataDir);
     clearRecallContent(dataDir);
     expect(existsSync(cache(BRIEF_DIR))).toBe(false);
     expect(existsSync(cache(CARRY_DIR))).toBe(false);
     expect(existsSync(cache(GRANT_ID_FILE))).toBe(false);
-    expect(forgotSince(dataDir, NOW)).toBe(true);
+    expect(existsSync(cache(FORGOT_FILE))).toBe(true);
+    expect(forgotSince(dataDir, mark)).toBe(true);
   });
 
   it("removes everything when recall is turned off", () => {
     keptBrief(dataDir, GID, LINES, NOW);
-    putCarry(dataDir, S, GID, LINES, NOW);
+    keptCarry(dataDir, S, GID, LINES, NOW);
     setRecall(dataDir, false);
     expect(existsSync(cache())).toBe(false);
   });
 });
 
 describe("forgetting", () => {
-  it("says whether the person forgot something since a time", () => {
-    expect(forgotSince(dataDir, NOW)).toBe(false);
-    noteForget(dataDir, NOW);
-    expect(forgotSince(dataDir, NOW - 1)).toBe(true);
-    expect(forgotSince(dataDir, NOW)).toBe(true);
-    expect(forgotSince(dataDir, NOW + 1)).toBe(false);
+  it("says whether the person forgot something since a mark was read", () => {
+    const before = forgetMark(dataDir);
+    expect(forgotSince(dataDir, before)).toBe(false);
+    expect(forgetMark(dataDir)).toBe(before);
+    noteForget(dataDir);
+    expect(forgotSince(dataDir, before)).toBe(true);
+    const after = forgetMark(dataDir);
+    expect(forgotSince(dataDir, after)).toBe(false);
   });
 
-  it("counts a note it can't read as a forget, so a bad file never keeps a line", () => {
-    noteForget(dataDir, NOW);
-    writeFileSync(cache(FORGOT_FILE), "garbage", { mode: 0o600 });
-    expect(forgotSince(dataDir, NOW + 1000)).toBe(true);
+  it("tells two forgets in the same millisecond apart", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      noteForget(dataDir);
+      const mark = forgetMark(dataDir);
+      noteForget(dataDir);
+      expect(forgotSince(dataDir, mark)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts a mark that is gone, bad or was never read as a forget", () => {
+    const gone = forgetMark(dataDir);
+    rmSync(cache(FORGOT_FILE));
+    expect(forgotSince(dataDir, gone)).toBe(true);
+    for (const text of ["garbage", "", "NaN", "-1", "1e400", "1.5", "9".repeat(17)]) {
+      const mark = forgetMark(dataDir);
+      writeFileSync(cache(FORGOT_FILE), text, { mode: 0o600 });
+      expect(forgotSince(dataDir, mark), text).toBe(true);
+      expect(forgetMark(dataDir), text).toMatch(/^\d+\.\d{20}$/);
+    }
+    expect(forgotSince(dataDir, undefined)).toBe(true);
+  });
+
+  it("leaves a mark a release before reads as the time of the forget", () => {
+    const start = Date.now();
+    noteForget(dataDir);
+    // As 0.1.6's forgotSince reads it, in a session opened before the update.
+    const at = Number(readFileSync(cache(FORGOT_FILE), "utf8"));
+    expect(at).toBeGreaterThanOrEqual(start);
+    expect(at).toBeLessThan(Date.now() + 1);
+  });
+
+  it("reads a release before's mark, and the forget it notes next", () => {
+    mkdirSync(cache(), { mode: 0o700, recursive: true });
+    writeFileSync(cache(FORGOT_FILE), String(NOW), { mode: 0o600 });
+    const mark = forgetMark(dataDir);
+    expect(forgotSince(dataDir, mark)).toBe(false);
+    writeFileSync(cache(FORGOT_FILE), String(NOW + 1), { mode: 0o600 });
+    expect(forgotSince(dataDir, mark)).toBe(true);
+  });
+
+  it("shows no line a release before kept, which names no mark", () => {
+    keptBrief(dataDir, GID, LINES, NOW);
+    writeFileSync(briefFile(), JSON.stringify({ at: NOW, lines: LINES }), { mode: 0o600 });
+    expect(readBrief(dataDir, NOW)).toBeUndefined();
+  });
+
+  it("gives no mark, and so shows nothing, where none can be written", () => {
+    // Neither the cache's folder nor its parent can be made.
+    const file = join(root, "a-file");
+    writeFileSync(file, "x");
+    const nowhere = join(file, "data");
+    expect(forgetMark(nowhere)).toBeUndefined();
+    expect(() => noteForget(nowhere)).not.toThrow();
   });
 });

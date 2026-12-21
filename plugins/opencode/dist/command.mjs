@@ -2,13 +2,13 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   ../claude-code/src/brief.ts decf98e68d07d9ce987da1340ed1b5f55f1e064c
+//   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
 //   ../claude-code/src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
-//   src/controls.ts 12667e93896d8ecbd06a5def1f7235363a74d324
+//   src/controls.ts 489cacc44a3e30f655bb76abf2f256b108694c93
 
-import { A as startRefresh, B as holdsOff, D as recallOn, F as pluginDataDir, G as runOff, H as notKnownText, I as argsOf, J as tooLongText, K as standing, L as exitCodeOf, N as within, O as setRecall, P as BRIEF_OUTCOMES_FIELD, R as failedText, S as bounded, T as markRefused, U as offTargets, V as noDataText, W as runCommand, X as unreadableText, Y as turnCaptureOff, Z as usageOf, a as erased, at as RECALL_REQUESTED_SCOPE, b as RECALL_LOCK, bt as host, c as forgotSince, ct as revoke, d as noteFirstGrantId, dt as CaptureError, et as takeLock, f as noteSaysWhy, ft as request, h as useGrantId, ht as readControls, it as PRODUCTION_ORIGIN, j as usableGrant, k as signInNow, l as grantIdOf, lt as signIn, m as readBrief, n as OPENCODE, nt as GrantUnreadableError, o as clearRecallContent, p as putBrief, q as tooLong, r as dropLate, rt as recallSignedIn, s as currentGrantId, tt as GrantStore, u as noteBriefFailed, v as RECALL_CACHE_DIR, w as erasedOf, xt as useHost, y as RECALL_DEADLINE_MS, z as heldText } from "./host.mjs";
+import { $ as usageOf, A as signInNow, B as failedText, C as bounded, Ct as useHost, E as markRefused, F as RECALL_CACHE_DIR, G as offTargets, H as holdsOff, I as BRIEF_OUTCOMES_FIELD, J as standing, K as runCommand, L as pluginDataDir, M as usableGrant, O as recallOn, P as within, Q as unreadableText, R as argsOf, St as host, T as erasedOf, U as noDataText, V as heldText, W as notKnownText, X as tooLongText, Y as tooLong, Z as turnCaptureOff, _ as useGrantId, _t as readControls, at as recallSignedIn, b as RECALL_DEADLINE_MS, c as currentGrantId, d as grantIdOf, dt as signIn, f as noteBriefFailed, g as readBrief, h as putBrief, i as dropLate, it as GrantUnreadableError, j as startRefresh, k as setRecall, l as forgetMark, m as noteSaysWhy, mt as request, n as OPENCODE, nt as takeLock, o as erased, ot as PRODUCTION_ORIGIN, p as noteFirstGrantId, pt as CaptureError, q as runOff, r as clearedAround, rt as GrantStore, s as clearRecallContent, st as RECALL_REQUESTED_SCOPE, u as forgotSince, ut as revoke, x as RECALL_LOCK, z as exitCodeOf } from "./host.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -67,7 +67,7 @@ function saysWhyOf(json) {
 */
 async function refreshBrief(context) {
 	const { dataDir } = context;
-	const startedAt = context.now;
+	let mark;
 	const deadline = AbortSignal.timeout(context.maxMs ?? 6e4);
 	const now = (grant) => signInNow(context, grant, deadline);
 	/**
@@ -77,12 +77,14 @@ async function refreshBrief(context) {
 	*/
 	const failed = async (grant) => {
 		try {
-			if (recallOn(dataDir) && !forgotSince(dataDir, startedAt) && serves(dataDir, grant) && await now(grant) !== "other" && serves(dataDir, grant)) noteBriefFailed(dataDir, startedAt);
+			if (recallOn(dataDir) && !forgotSince(dataDir, mark) && serves(dataDir, grant) && await now(grant) !== "other" && serves(dataDir, grant)) noteBriefFailed(dataDir, context.now);
 		} catch {}
 		return "failed";
 	};
 	try {
 		if (!recallOn(dataDir)) return "off";
+		mark = forgetMark(dataDir);
+		if (mark === void 0) return "failed";
 		const origin = new URL(context.origin ?? "https://mcp.metaphorlabs.io").origin;
 		const store = context.store ?? new GrantStore(dataDir, { slot: "recall" });
 		const grant = await usableGrant(context, store, origin, deadline);
@@ -104,7 +106,7 @@ async function refreshBrief(context) {
 			return await failed(grant);
 		}
 		if (erasedOf(answer.json)) {
-			erased(dataDir, grantIdOf(grant), Math.max(startedAt, Date.now()));
+			erased(dataDir, grantIdOf(grant));
 			return "failed";
 		}
 		let lines;
@@ -116,14 +118,14 @@ async function refreshBrief(context) {
 		if (!recallOn(dataDir)) return "off";
 		if (await now(grant) !== "same") return "failed";
 		noteFirstGrantId(dataDir, grantIdOf(grant));
-		const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now);
+		const kept = putBrief(dataDir, grantIdOf(grant), lines, context.now, mark);
 		if (kept) noteSaysWhy(dataDir, says);
 		if (!recallOn(dataDir)) {
 			clearRecallContent(dataDir);
 			dropLate(dataDir);
 			return "off";
 		}
-		if (forgotSince(dataDir, startedAt)) {
+		if (forgotSince(dataDir, mark)) {
 			if (serves(dataDir, grant)) {
 				clearRecallContent(dataDir, true);
 				dropLate(dataDir);
@@ -358,11 +360,17 @@ async function commandOutput(argv, env, options = {}) {
 			dataDir,
 			store: storeOf(dataDir, "recall")
 		});
-		const capture = (captureWords) => runCommand(captureWords, {
-			dataDir,
-			session,
-			store: storeOf(dataDir, "capture")
-		});
+		const capture = (captureWords) => {
+			const commandContext = {
+				dataDir,
+				session,
+				store: storeOf(dataDir, "capture")
+			};
+			return verb?.toLowerCase() === "forget-session" ? clearedAround(dataDir, (onForgot) => runCommand(captureWords, {
+				...commandContext,
+				onForgot
+			})) : runCommand(captureWords, commandContext);
+		};
 		const targets = offTargets(typed);
 		if (targets !== void 0) return await runOff(targets, {
 			recall: {

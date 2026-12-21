@@ -145,7 +145,7 @@ export async function run(
             now,
             startedAt,
             clock,
-            ...eraseChecks(dataDir, now),
+            ...eraseChecks(dataDir),
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             ...(options.recallStore === undefined ? {} : { store: options.recallStore }),
             ...(options.origin === undefined ? {} : { origin: options.origin }),

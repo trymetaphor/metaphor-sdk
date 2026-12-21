@@ -29,10 +29,10 @@ import { CARRIED_NOTE, RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import {
   BRIEF_DIR,
   CARRY_DIR,
+  forgetMark,
   forgotSince,
   grantIdOf,
   LATE_DIR,
-  putCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
 import {
@@ -49,6 +49,7 @@ import {
   exampleGrant,
   fakeFetch,
   keptBrief,
+  keptCarry,
   NOW,
   ORIGIN,
   recallAnswer,
@@ -206,7 +207,7 @@ describe("SessionStart", () => {
 describe("UserPromptSubmit", () => {
   it("adds what recall found as hidden context, and prints nothing else", async () => {
     useGrantId(dataDir, GID);
-    putCarry(dataDir, S, GID, [TWO], NOW);
+    keptCarry(dataDir, S, GID, [TWO], NOW);
     const out = vi.spyOn(process.stdout, "write");
     const err = vi.spyOn(process.stderr, "write");
     const text = added(await prompt(), "UserPromptSubmit");
@@ -240,11 +241,11 @@ describe("UserPromptSubmit", () => {
   it("never adds a line twice in a session, from the brief or a carry", async () => {
     keptBrief(dataDir, GID, [ONE], NOW - 1000);
     await start();
-    putCarry(dataDir, S, GID, [ONE, TWO], NOW);
+    keptCarry(dataDir, S, GID, [ONE, TWO], NOW);
     const text = added(await prompt(), "UserPromptSubmit");
     expect(text).toContain(TWO);
     expect(text).not.toContain(ONE);
-    putCarry(dataDir, S, GID, [ONE, TWO, THREE], NOW);
+    keptCarry(dataDir, S, GID, [ONE, TWO, THREE], NOW);
     const next = added(await prompt("And the ledger database?"), "UserPromptSubmit");
     expect(next).toContain(THREE);
     expect(next).not.toContain(TWO);
@@ -253,7 +254,7 @@ describe("UserPromptSubmit", () => {
 
   it("adds lines a late recall carried, once, on the next prompt", async () => {
     useGrantId(dataDir, GID);
-    putCarry(dataDir, S, GID, [THREE], NOW);
+    keptCarry(dataDir, S, GID, [THREE], NOW);
     const text = added(await prompt(), "UserPromptSubmit");
     expect(text).toContain(CARRIED_NOTE);
     expect(text).toContain(THREE);
@@ -262,7 +263,7 @@ describe("UserPromptSubmit", () => {
 
   it("adds carried lines for small talk too, without asking", async () => {
     useGrantId(dataDir, GID);
-    putCarry(dataDir, S, GID, [THREE], NOW);
+    keptCarry(dataDir, S, GID, [THREE], NOW);
     expect(added(await prompt("ok"), "UserPromptSubmit")).toContain(THREE);
     expect(sent).toHaveLength(0);
   });
@@ -437,6 +438,12 @@ describe("the wait", () => {
     expect(verdict()).toMatch(new RegExp(`^${TURN} [0-9a-f]{32} -$`));
   });
 
+  it("makes no cache folder while recall is off", async () => {
+    setRecall(dataDir, false);
+    expect(await prompt()).toBeUndefined();
+    expect(existsSync(cache())).toBe(false);
+  });
+
   it("never fails a prompt on a cache it can't use", async () => {
     mkdirSync(cache(), { recursive: true, mode: 0o700 });
     rmSync(cache(), { recursive: true });
@@ -450,7 +457,7 @@ describe("the wait", () => {
 describe("clearing what recall cached", () => {
   async function fill(): Promise<void> {
     keptBrief(dataDir, GID, [ONE], NOW - 1000);
-    putCarry(dataDir, S, GID, [TWO], NOW);
+    keptCarry(dataDir, S, GID, [TWO], NOW);
     claimLate(dataDir, S);
     noteTurn(dataDir, S, TURN as PromptId, { token: undefined, refresh: false });
   }
@@ -464,6 +471,7 @@ describe("clearing what recall cached", () => {
 
   it("on Metaphor's forget tool, and notes the forget for work under way", async () => {
     await fill();
+    const mark = forgetMark(dataDir);
     const out = await run({
       session_id: SESSION,
       cwd: folder,
@@ -473,7 +481,7 @@ describe("clearing what recall cached", () => {
     });
     expect(out).toBeUndefined();
     nothingKept();
-    expect(forgotSince(dataDir, NOW)).toBe(true);
+    expect(forgotSince(dataDir, mark)).toBe(true);
   });
 
   it("not on another tool", async () => {

@@ -37,8 +37,7 @@ import {
   readBrief,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
-import { dropLate } from "../src/recall-late.ts";
+import { dropLate, forgotten } from "../src/recall-late.ts";
 import { runHook } from "../src/run.ts";
 import { ATTENDED } from "./fixtures.ts";
 import { exampleGrant, NOW, SESSION } from "./recall-fixtures.ts";
@@ -226,7 +225,7 @@ it("never clears, after a forget, the brief a newer sign-in kept since", async (
       if (reads === 2) {
         // As A's answer comes: the person forgets something, then B's `recall allow` runs to
         // the end and keeps B's brief, fetched after the forget. The store read is A's, late.
-        forgotten(dataDir, NOW + 50);
+        forgotten(dataDir);
         await store.write(b);
         clearRecallContent(dataDir);
         dropLate(dataDir);

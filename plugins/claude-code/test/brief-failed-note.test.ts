@@ -16,7 +16,7 @@ import {
   grantIdOf,
   useGrantId,
 } from "../src/recall-cache.ts";
-import { forgotten } from "../src/recall-hook.ts";
+import { forgotten } from "../src/recall-late.ts";
 import { ATTENDED } from "./fixtures.ts";
 import { exampleGrant, NOW } from "./recall-fixtures.ts";
 
@@ -81,7 +81,7 @@ it("keeps no failed note once the person forgets", async () => {
     store,
     origin: ORIGIN,
     startRefresh: () => {},
-    fetch: slowFailing(() => forgotten(dataDir, NOW + 100)),
+    fetch: slowFailing(() => forgotten(dataDir)),
   });
   expect(existsSync(failedNote())).toBe(false);
 });

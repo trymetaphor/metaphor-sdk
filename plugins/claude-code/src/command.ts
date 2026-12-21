@@ -54,6 +54,8 @@ export interface CommandContext {
   readonly home?: string;
   readonly open?: Opener;
   readonly listen?: typeof listenLoopback;
+  /** Called as forget-session goes, each time the server has forgotten a batch. */
+  readonly onForgot?: () => void;
 }
 
 /** The usage line for a host's command. */
@@ -354,6 +356,7 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
     ...(context.fetch ? { fetch: context.fetch } : {}),
     ...(context.now ? { now: context.now } : {}),
     ...(context.sleep ? { sleep: context.sleep } : {}),
+    ...(context.onForgot ? { onForgot: context.onForgot } : {}),
   });
   return forgetText(result);
 }

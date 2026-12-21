@@ -244,7 +244,7 @@ describe("capture through a turn", () => {
   it("drops the session's held reply and recall cache when it ends", async () => {
     captureOn();
     await hook(afterAgentResponse());
-    mkdirSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true });
+    mkdirSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true, mode: 0o700 });
     writeFileSync(join(dataDir, RECALL_CACHE_DIR, `${SESSION}.json`), "{}");
     await hook(sessionEnd());
     expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([]);

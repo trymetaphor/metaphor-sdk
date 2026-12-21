@@ -10,19 +10,12 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { refreshBrief } from "../src/brief.ts";
 import { CLAUDE_CODE, GrantStore, type SessionId, useHost } from "../src/core.ts";
 import { setRecall } from "../src/recall.ts";
-import {
-  currentGrantId,
-  grantIdOf,
-  putBrief,
-  putCarry,
-  readBrief,
-  useGrantId,
-} from "../src/recall-cache.ts";
+import { currentGrantId, grantIdOf, putBrief, readBrief, useGrantId } from "../src/recall-cache.ts";
 import { promptRecall } from "../src/recall-hook.ts";
 import { erased } from "../src/recall-late.ts";
 import { runHook } from "../src/run.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, mcpErased } from "./recall-fixtures.ts";
+import { exampleGrant, heldMark, keptCarry, mcpErased } from "./recall-fixtures.ts";
 
 const ORIGIN = "http://127.0.0.1:9";
 const LINE = "- Erased person's plan: acquire Initech";
@@ -68,8 +61,8 @@ beforeEach(async () => {
   await store.write(grant);
   gid = grantIdOf(grant);
   useGrantId(dataDir, gid);
-  expect(putBrief(dataDir, gid, [LINE], Date.now())).toBe(true);
-  expect(putCarry(dataDir, SESSION, gid, [CARRIED], Date.now())).toBe(true);
+  expect(putBrief(dataDir, gid, [LINE], Date.now(), heldMark(dataDir))).toBe(true);
+  expect(keptCarry(dataDir, SESSION, gid, [CARRIED], Date.now())).toBe(true);
 });
 
 afterEach(() => {
@@ -177,7 +170,7 @@ it("a prompt whose recall another session's erase overtakes adds neither carried
   const FRESH = "- Erased person's fresh line: the Initech board meets Friday";
   answered = () => {
     // Another session's prompt was answered user-erased while this one's recall was on its way.
-    erased(dataDir, gid, Date.now());
+    erased(dataDir, gid);
     return Response.json({
       jsonrpc: "2.0",
       id: 1,

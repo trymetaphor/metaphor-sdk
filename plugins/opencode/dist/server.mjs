@@ -3,14 +3,13 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
-//   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
-//   src/core.ts 16f2e929e693f1f58a1e4fd348752d0f1f293259
+//   src/core.ts c007019ccca990d867f65ea2482117b680a9a218
 //   src/plugin.ts b00d7ea84eef37db4f3f6b492294b43b0d4028cd
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { $ as runSender, C as clearRefused, Ct as count, D as recallOn, E as recallFor, Et as turnKey, F as pluginDataDir, M as wasRefused, Q as claimSpend, St as SPOOL_DIR, Tt as sessionIdOf, _ as RECALLED_TAG, _t as remotesNeeded, b as RECALL_LOCK, ct as revoke, et as takeLock, g as MAX_INJECTED_CHARS, gt as readRemotes, ht as readControls, i as eraseChecks, mt as captureEnvOff, n as OPENCODE, o as clearRecallContent, ot as RECALL_SCOPE, pt as CAPTURE_ENV, r as dropLate, rt as recallSignedIn, st as refresh, t as ATTENDED_ENV, tt as GrantStore, ut as handle, vt as remotesRootOf, wt as promptIdOf, x as REFRESH_MARGIN_MS, xt as useHost, y as RECALL_DEADLINE_MS, yt as signedIn } from "./host.mjs";
+import { Ct as useHost, D as recallFor, Dt as sessionIdOf, Et as promptIdOf, L as pluginDataDir, N as wasRefused, O as recallOn, Ot as turnKey, S as REFRESH_MARGIN_MS, Tt as count, _t as readControls, a as eraseChecks, at as recallSignedIn, b as RECALL_DEADLINE_MS, bt as remotesRootOf, ct as RECALL_SCOPE, et as claimSpend, ft as handle, gt as captureEnvOff, ht as CAPTURE_ENV, i as dropLate, lt as refresh, n as OPENCODE, nt as takeLock, rt as GrantStore, s as clearRecallContent, t as ATTENDED_ENV, tt as runSender, ut as revoke, v as MAX_INJECTED_CHARS, vt as readRemotes, w as clearRefused, wt as SPOOL_DIR, x as RECALL_LOCK, xt as signedIn, y as RECALLED_TAG, yt as remotesNeeded } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -271,7 +270,7 @@ var Core = class {
 			env,
 			home,
 			now,
-			...eraseChecks(dataDir, now),
+			...eraseChecks(dataDir),
 			store: this.#storeOf(dataDir, "recall"),
 			startRefresh: refresh,
 			...fetch === void 0 ? {} : { fetch },

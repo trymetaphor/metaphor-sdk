@@ -10,10 +10,10 @@
 // The person sees none of it. What a hook adds goes in Claude Code's additionalContext, which the
 // interface doesn't show as a message, and no hook prints anything else.
 
-import { join } from "node:path";
 import type { HookName, HookOutcome } from "@metaphorlabs/contract/hooks";
 import { BRIEF_CHARS, BRIEF_NOTE } from "./brief.ts";
-import type { Fetch, GrantStore, SessionId } from "./core.ts";
+import { discardCached } from "./cache-dir.ts";
+import type { Fetch, Grant, GrantStore, SessionId } from "./core.ts";
 import { recordHookRun, takeHookStats, wholeOf } from "./hook-stats.ts";
 import { host } from "./host.ts";
 import type { PromptId, SessionSource } from "./payload.ts";
@@ -25,7 +25,6 @@ import {
   marked,
   noteAdded,
   pick,
-  RECALL_CACHE_DIR,
   type RecallResult,
   recallAllowed,
   recallOn,
@@ -36,12 +35,9 @@ import {
 import {
   type Brief,
   briefFailedAt,
-  clearRecallContent,
   dropCarry,
   LATE_DIR,
-  noteForget,
   readBrief,
-  removeCached,
   takeCarry,
 } from "./recall-cache.ts";
 import { claimLate, dropLate, eraseChecks, newLateToken, noteTurn } from "./recall-late.ts";
@@ -96,10 +92,11 @@ export function sessionStart(
   if (!recallAllowed(context, input.session, input.cwd) || input.cwd === undefined) {
     return undefined;
   }
+  // Before the brief is read: a forget from here on, or another sign-in, drops it.
+  const checks = eraseChecks(dataDir);
   const brief = readBrief(dataDir, now);
-  const parts: string[] = [];
   const said = sessionContextOf(dataDir, context.env);
-  if (said !== undefined) parts.push(said);
+  let text = said;
   let lines = 0;
   if (brief !== undefined && brief.lines.length > 0) {
     const picked = pick(
@@ -111,13 +108,15 @@ export function sessionStart(
     );
     if (picked.lines.length > 0) {
       noteAdded(dataDir, input.session, picked.hashes);
-      parts.push(blockOf(picked.lines, BRIEF_NOTE));
+      const block = blockOf(picked.lines, BRIEF_NOTE);
+      text = said === undefined ? block : `${said}\n\n${block}`;
       lines = picked.lines.length;
     }
   }
-  const text = parts.length === 0 ? undefined : parts.join("\n\n");
   countRun(context, "session-start", startOutcomeOf(dataDir, brief, lines, now), lines, text);
-  return text;
+  // Last, after every write above, as a forget may land during any of them. The run just counted
+  // may then name lines that were not shown.
+  return lines > 0 && checks.overtaken(undefined) ? said : text;
 }
 
 /**
@@ -188,6 +187,9 @@ export async function promptRecall(
   // A newer prompt ends the session's late recall: its lines were for an older prompt. Released
   // before the carry is taken, so lines it kept before now still reach this prompt.
   releaseLate(dataDir, prompt.session);
+  // Before the carry is taken: a forget from here on, or another sign-in, drops it.
+  const checks = eraseChecks(dataDir);
+  let asked: Grant | undefined;
   const carried = takeCarry(dataDir, prompt.session, now);
   marked(context.trace, "carried");
   const result = await recallWith(prompt, {
@@ -205,7 +207,11 @@ export async function promptRecall(
       token = claimLate(dataDir, prompt.session, key);
       return token !== undefined;
     },
-    ...eraseChecks(dataDir, now),
+    onErased: checks.onErased,
+    overtaken: (as) => {
+      asked = as;
+      return checks.overtaken(as);
+    },
     ...(key === undefined ? {} : { requestKey: key }),
     hookStats: () => takeHookStats(dataDir, host().client, PLUGIN_VERSION),
     // With a turn ID, the background hook renews the sign-in; without one, the refresher starts.
@@ -235,12 +241,17 @@ export async function promptRecall(
     }
     marked(context.trace, "noted");
   }
+  // Last, after the writes above too, as a forget may land during either. The run just counted
+  // may then name lines that were not shown.
+  if (result.block !== undefined && checks.overtaken(asked)) {
+    return { block: undefined, outcome: result.outcome, lines: 0 };
+  }
   return result;
 }
 
 /** Stops the session's late recall: with its token gone it keeps nothing. */
 function releaseLate(dataDir: string, session: SessionId): void {
-  removeCached(join(dataDir, RECALL_CACHE_DIR, LATE_DIR, session));
+  discardCached(dataDir, [LATE_DIR], session);
 }
 
 /** Clears what a session kept when it ends: its added lines, carried lines and late recall. */
@@ -248,15 +259,4 @@ export function endSession(dataDir: string, session: SessionId): void {
   dropLate(dataDir, session);
   dropCarry(dataDir, session);
   dropCache(dataDir, session);
-}
-
-/**
- * Clears every cached memory line after the person forgot something, and stops every late recall
- * and brief fetch under way, so nothing forgotten is added again from the cache. The sign-in stays
- * noted, so the next brief fetched is kept (putBrief).
- */
-export function forgotten(dataDir: string, now: number): void {
-  noteForget(dataDir, now);
-  dropLate(dataDir);
-  clearRecallContent(dataDir, true);
 }

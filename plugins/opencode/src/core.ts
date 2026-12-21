@@ -299,7 +299,7 @@ export class Core {
         env,
         home,
         now,
-        ...eraseChecks(dataDir, now),
+        ...eraseChecks(dataDir),
         store: this.#storeOf(dataDir, "recall"),
         startRefresh: refresh,
         ...(fetch === undefined ? {} : { fetch }),

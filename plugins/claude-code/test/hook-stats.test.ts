@@ -50,14 +50,20 @@ import {
   grantIdOf,
   HOOKS_DIR,
   noteSaysWhy,
-  putCarry,
   useGrantId,
 } from "../src/recall-cache.ts";
 import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
 import { PLUGIN_VERSION } from "../src/version.ts";
 import { ATTENDED } from "./fixtures.ts";
-import { exampleGrant, keptBrief, NOW, recallAnswer, SESSION } from "./recall-fixtures.ts";
+import {
+  exampleGrant,
+  keptBrief,
+  keptCarry,
+  NOW,
+  recallAnswer,
+  SESSION,
+} from "./recall-fixtures.ts";
 
 // Every hook gets its own fetch and a loopback origin. The network guard every plugin test loads
 // (network-guard.setup.ts) fails any test that tries to leave this machine.
@@ -186,7 +192,7 @@ describe("what a hook counts", () => {
   it("a prompt's recall: its outcome, time, lines and characters", async () => {
     const gid = grantIdOf(exampleGrant({ origin: ORIGIN }));
     useGrantId(dataDir, gid);
-    putCarry(dataDir, S, gid, [LINE], NOW);
+    keptCarry(dataDir, S, gid, [LINE], NOW);
     // Counted where nothing takes the log, to read it here.
     const out = await runHook(
       JSON.stringify({
