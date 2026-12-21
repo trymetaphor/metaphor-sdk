@@ -323,10 +323,11 @@ function keptText({ id, held }: Pick<WrittenAnswer, "id" | "held">): string {
 
 /**
  * What a recall line made from captured turns alone starts with, so the model reads it as what
- * was said, not as what is known. The Claude Code plugin cuts it when it checks whether a line
- * holds any words (open/plugins/claude-code/src/recall.ts).
+ * was said in a conversation, not as a saved memory. It is on every such line, and short, since
+ * each one costs the reader tokens. The Claude Code plugin cuts it when it checks whether a line
+ * holds any words (open/plugins/claude-code/src/recall.ts), so a new label is added to its list.
  */
-export const LOG_LABEL = "(from a past conversation, not a saved memory) ";
+export const LOG_LABEL = "(unsaved chat) ";
 
 /** A recall's line, and for a client bound to a project, the space it came from. */
 type RecalledLine = Recall["items"][number] & { from?: (typeof TEAM_SPACES)[number] | undefined };

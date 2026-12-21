@@ -24,14 +24,14 @@
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
 //   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   ../claude-code/src/recall.ts 0fb37240b475e0f98303fa28a77b9d3f9a2178c9
+//   ../claude-code/src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
 //   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
 //   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts 47b7eee3ec4c14cd0d37e99fb081aad89d051372
+//   ../claude-code/src/version.ts ea65bec641480b8a252fa7b59705e04f20c3fdc3
 //   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
@@ -1622,7 +1622,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.7";
+const PLUGIN_VERSION = "0.1.8";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -4716,9 +4716,11 @@ const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
 /**
 * What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
-* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+* open/mcp/src/index.ts), newest first. The plugin does not import it: its tests hold the first
+* the same as the server's. The older ones stay, as an updated plugin can still meet a server or
+* a cached line from before.
 */
-const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
+const RECALL_LOG_LABELS = ["(unsaved chat) ", "(from a past conversation, not a saved memory) "];
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 /**
@@ -4731,7 +4733,8 @@ function saysNothing(line, shape) {
 	let words = line.slice(2);
 	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
 	else {
-		if (words.startsWith("(from a past conversation, not a saved memory) ")) words = words.slice(47);
+		const label = RECALL_LOG_LABELS.find((one) => words.startsWith(one));
+		if (label !== void 0) words = words.slice(label.length);
 		const source = RECALL_SOURCE.exec(words);
 		if (source !== null) words = words.slice(0, source.index);
 		const time = words.length - RECALL_TIME_LENGTH;

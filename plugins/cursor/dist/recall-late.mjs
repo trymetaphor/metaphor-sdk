@@ -6,7 +6,7 @@
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
 //   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   ../claude-code/src/recall.ts 0fb37240b475e0f98303fa28a77b9d3f9a2178c9
+//   ../claude-code/src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
 
 import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -384,9 +384,11 @@ const RECALL_TIME = /^ \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\)$/;
 const RECALL_TIME_LENGTH = 27;
 /**
 * What `resultOf` puts first on a recall line made from a past conversation alone (LOG_LABEL in
-* open/mcp/src/index.ts), which the plugin does not import: its tests hold the two the same.
+* open/mcp/src/index.ts), newest first. The plugin does not import it: its tests hold the first
+* the same as the server's. The older ones stay, as an updated plugin can still meet a server or
+* a cached line from before.
 */
-const RECALL_LOG_LABEL = "(from a past conversation, not a saved memory) ";
+const RECALL_LOG_LABELS = ["(unsaved chat) ", "(from a past conversation, not a saved memory) "];
 /** The date brief-answer.ts puts first on a brief line: "(due 2026-12-20) " or "(due …, overdue) ". */
 const BRIEF_DUE = /^\(due \d{4}-\d{2}-\d{2}(?:, overdue)?\) /;
 /**
@@ -399,7 +401,8 @@ function saysNothing(line, shape) {
 	let words = line.slice(2);
 	if (shape === "brief") words = words.replace(BRIEF_DUE, "");
 	else {
-		if (words.startsWith("(from a past conversation, not a saved memory) ")) words = words.slice(47);
+		const label = RECALL_LOG_LABELS.find((one) => words.startsWith(one));
+		if (label !== void 0) words = words.slice(label.length);
 		const source = RECALL_SOURCE.exec(words);
 		if (source !== null) words = words.slice(0, source.index);
 		const time = words.length - RECALL_TIME_LENGTH;

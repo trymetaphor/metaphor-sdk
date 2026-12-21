@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/plugin-core",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Re-exports the Claude Code plugin's recall modules for the plugins for Cursor, OpenCode and Codex.",
   "license": "Apache-2.0",

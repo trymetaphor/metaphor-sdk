@@ -21,7 +21,7 @@ import {
   pick,
   RECALL_BUDGET,
   RECALL_CACHE_DIR,
-  RECALL_LOG_LABEL,
+  RECALL_LOG_LABELS,
   RECALLED_TAG,
   type RecallContext,
   recallFor,
@@ -305,18 +305,26 @@ describe("which lines with image placeholders are dropped", () => {
     expect(kept(lines)).toEqual([]);
   });
 
-  it("drops a past conversation's line that is only placeholders, and keeps one with words", () => {
-    expect(RECALL_LOG_LABEL).toBe(LOG_LABEL);
-    const lines = recallLines([
-      { text: "[Image #8]", memory_ids: [ID_A], kind: "log" },
-      { text: "[Image #9] the logo is blue", memory_ids: [ID_B], kind: "log" },
+  it("knows the server's label for a past conversation's line first, and the one before it", () => {
+    expect(RECALL_LOG_LABELS).toEqual([
+      LOG_LABEL,
+      "(from a past conversation, not a saved memory) ",
     ]);
-    expect(lines).toEqual([
-      `- ${LOG_LABEL}[Image #8] [from ${ID_A}]`,
-      `- ${LOG_LABEL}[Image #9] the logo is blue [from ${ID_B}]`,
-    ]);
-    expect(kept(lines)).toEqual([`- ${LOG_LABEL}the logo is blue [from ${ID_B}]`]);
+    const [line] = recallLines([{ text: "[Image #8]", memory_ids: [ID_A], kind: "log" }]);
+    expect(line).toBe(`- ${RECALL_LOG_LABELS[0]}[Image #8] [from ${ID_A}]`);
   });
+
+  it.each(RECALL_LOG_LABELS)(
+    "drops a line labelled %j that is only placeholders, and keeps one with words",
+    (label) => {
+      expect(
+        kept([
+          `- ${label}[Image #8] [from ${ID_A}]`,
+          `- ${label}[Image #9] the logo is blue [from ${ID_B}]`,
+        ]),
+      ).toEqual([`- ${label}the logo is blue [from ${ID_B}]`]);
+    },
+  );
 
   it("keeps a line whose memory has words, in brackets or not, with the placeholder cut", () => {
     const lines = recallLines([

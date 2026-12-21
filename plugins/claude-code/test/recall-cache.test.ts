@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionId } from "../src/core.ts";
-import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
+import { pick, RECALL_CACHE_DIR, RECALL_LOG_LABELS, setRecall } from "../src/recall.ts";
 import {
   BRIEF_DIR,
   BRIEF_TTL_MS,
@@ -90,6 +90,18 @@ describe("keeping lines", () => {
     expect(existsSync(carryFile())).toBe(false);
     expect(takeCarry(dataDir, S, NOW + 2000)).toEqual([]);
   });
+
+  // A late recall's lines can wait here over an update of the server or the plugin.
+  it.each(RECALL_LOG_LABELS)(
+    "still knows a carried line labelled %j as a past conversation's",
+    (label) => {
+      const words = `- ${label}the logo is blue [from ${"a".repeat(32)}]`;
+      const empty = `- ${label}[Image #8] [from ${"b".repeat(32)}]`;
+      useGrantId(dataDir, GID);
+      expect(keptCarry(dataDir, S, GID, [empty, words], NOW)).toBe(true);
+      expect(pick(takeCarry(dataDir, S, NOW + 1000), []).lines).toEqual([words]);
+    },
+  );
 
   it("keeps a brief per sign-in, an empty one included", () => {
     expect(keptBrief(dataDir, GID, LINES, NOW)).toBe(true);
