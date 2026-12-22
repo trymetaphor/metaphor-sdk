@@ -7,6 +7,7 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   closeSync,
   constants,
   existsSync,
@@ -391,10 +392,20 @@ describe("what a recall carries", () => {
   });
 
   it("a log that stops growing once full", () => {
-    for (let at = 0; at < 10_000; at += 1) {
+    const record = () =>
       recordHookRun(dataDir, { hook: "prompt", outcome: "late", ms: 1, lines: 0, chars: 0 });
-    }
-    expect(statSync(hooks(RUNS_FILE)).size).toBeLessThanOrEqual(MAX_LOG_BYTES);
+    const size = () => statSync(hooks(RUNS_FILE)).size;
+    record();
+    // Filled to a few bytes short here, as filling it a run at a time takes thousands of writes.
+    const almost = MAX_LOG_BYTES - 10;
+    appendFileSync(hooks(RUNS_FILE), "d\n".repeat(MAX_LOG_BYTES).slice(0, almost - size()));
+    record();
+    expect(size()).toBeGreaterThan(almost);
+    for (let at = 0; at < 50; at += 1) record();
+    const full = size();
+    expect(full).toBeLessThanOrEqual(MAX_LOG_BYTES);
+    record();
+    expect(size()).toBe(full);
     expect(statSync(hooks(RUNS_FILE)).mode & 0o777).toBe(0o600);
     expect(statSync(hooks()).mode & 0o777).toBe(0o700);
   });

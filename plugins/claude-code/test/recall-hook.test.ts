@@ -628,9 +628,20 @@ describe("reading a repo's remotes", () => {
       // remotes' own bound.
       withGit((realGit) => `#!/bin/sh\nsleep 0.03\nexec "${realGit}" "$@"\n`);
       execFileSync(join(root, "bin", "git"), ["--version"], { timeout: 30_000 });
-      const started = performance.now();
-      // The spool drops a turn older than a week, so the clock is this machine's.
-      expect(await prompt(QUESTION, {}, { startedAt: started, now: Date.now() })).toBeUndefined();
+      // The hook's clock stands still and its timers run 15 times as long, so a busy machine can't
+      // use up git's time. A wait of none stays none: git given recall's wait still fails here.
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const waits = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms: number) => timeout(ms * 15));
+      const still = { startedAt: 0, clock: () => 0 };
+      try {
+        // The spool drops a turn older than a week, so the date is this machine's.
+        expect(await prompt(QUESTION, {}, { ...still, now: Date.now() })).toBeUndefined();
+        expect(waits).toHaveBeenCalledWith(PROMPT_REMOTES_MS);
+      } finally {
+        waits.mockRestore();
+      }
       expect(named()).toBe(true);
       expect(spooled()).toBe(true);
       expect(sent).toHaveLength(0);
