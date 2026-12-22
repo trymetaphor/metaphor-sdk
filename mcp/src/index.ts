@@ -329,6 +329,35 @@ function keptText({ id, held }: Pick<WrittenAnswer, "id" | "held">): string {
  */
 export const LOG_LABEL = "(unsaved chat) ";
 
+/** A line break of any kind, every one a common line splitter knows, with the white space after it. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these controls are the breaks to find.
+const LINE_BREAK = /[\n\v\f\r\u001c-\u001e\u0085\u2028\u2029][\s\u001c-\u001e\u0085]*/g;
+/** A bracket, plain or full-width, and what it opens, up to the next bracket. */
+const BRACKETED = /[[\uff3b][^[\]\uff3b\uff3d]*/g;
+/** White space, controls and characters that show nothing. */
+const UNSEEN = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** What a bracket opens when it reads as a source: "from", then a memory's ID, unseen ones cut. */
+const READS_AS_SOURCE = /^from.*[0-9a-f]{32}/i;
+
+/** `opened`, a match of BRACKETED, with a round bracket if it reads as a line's source. */
+function notASource(opened: string): string {
+  const read = opened.slice(1).normalize("NFKC").replace(UNSEEN, "");
+  return READS_AS_SOURCE.test(read) ? `(${opened.slice(1)}` : opened;
+}
+
+/**
+ * `text` on one line, for a plugin. The plugins read a recall by its lines: they keep those that
+ * start "- ", so a memory's second line would be lost, or read as another memory. Each break
+ * becomes one space. A bracket that opens with "from" and holds a memory's ID becomes a round
+ * one, so the text doesn't read as a line's own source, which the server puts last. Spaces,
+ * characters that show nothing and full-width forms are read through; other look-alikes, such as
+ * a letter of another alphabet, are not. The text never grows, so it still fits the budget.
+ */
+function onOneLine(text: string): string {
+  const joined = text.replace(LINE_BREAK, " ");
+  return (joined === text ? text : joined.trim()).replace(BRACKETED, notASource);
+}
+
 /** A recall's line, and for a client bound to a project, the space it came from. */
 type RecalledLine = Recall["items"][number] & { from?: (typeof TEAM_SPACES)[number] | undefined };
 const RecallBody: z.ZodType<{ items: RecalledLine[] }> = z.object({
@@ -356,11 +385,22 @@ const ForgetBody: z.ZodType<Pick<ForgetAnswer, "id" | "undo_until">> = z.object(
   undo_until: z.string().nullable(),
 });
 
+/** How an answer is laid out for its caller. */
+export interface AnswerLayout {
+  /** Each recalled memory on one line, for a plugin. Without it, a memory keeps its line breaks. */
+  readonly oneLine?: boolean;
+}
+
 /**
  * How `tool`'s answer reads to the model: the API's `status` and JSON `body` for that action.
  * A body that isn't the action's shape reads as a failure, never as success.
  */
-export function resultOf(tool: ToolName, status: number, body: unknown): ToolResult {
+export function resultOf(
+  tool: ToolName,
+  status: number,
+  body: unknown,
+  { oneLine = false }: AnswerLayout = {},
+): ToolResult {
   if (status >= 400) return errorResult(body);
   const failed: ToolResult = { text: "Something went wrong. Try again.", isError: true };
   switch (tool) {
@@ -374,9 +414,10 @@ export function resultOf(tool: ToolName, status: number, body: unknown): ToolRes
       if (recalled.items.length === 0) {
         return { text: "Nothing remembered bears on that.", isError: false };
       }
+      const laid = oneLine ? onOneLine : (text: string) => text;
       const lines = recalled.items.map((item) => {
         const when = item.occurred_at === null ? "" : ` (${item.occurred_at})`;
-        const heading = item.heading === null ? "" : `${item.heading}: `;
+        const heading = item.heading === null ? "" : `${laid(item.heading)}: `;
         const ids = item.memory_ids.join(", ");
         const from =
           item.from !== undefined
@@ -385,7 +426,7 @@ export function resultOf(tool: ToolName, status: number, body: unknown): ToolRes
               ? ""
               : ` [from ${ids}]`;
         const said = item.kind === "log" ? LOG_LABEL : "";
-        return `- ${said}${heading}${item.text}${when}${from}`;
+        return `- ${said}${heading}${laid(item.text)}${when}${from}`;
       });
       return { text: lines.join("\n"), isError: false };
     }
