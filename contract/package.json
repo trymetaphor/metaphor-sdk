@@ -28,6 +28,7 @@
     ".": "./src/index.ts",
     "./capture": "./src/capture.ts",
     "./hooks": "./src/hooks.ts",
+    "./smart-memory": "./src/smart-memory.ts",
     "./openapi.yaml": "./openapi.yaml"
   },
   "files": [
@@ -49,11 +50,15 @@
         "types": "./dist/hooks.d.mts",
         "default": "./dist/hooks.mjs"
       },
+      "./smart-memory": {
+        "types": "./dist/smart-memory.d.mts",
+        "default": "./dist/smart-memory.mjs"
+      },
       "./openapi.yaml": "./openapi.yaml"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/capture.ts src/hooks.ts --dts",
+    "build": "tsdown src/index.ts src/capture.ts src/hooks.ts src/smart-memory.ts --dts",
     "generate": "node scripts/generate.ts && biome format --write openapi.yaml",
     "typecheck": "tsc",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
