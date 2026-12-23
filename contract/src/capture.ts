@@ -47,6 +47,22 @@ export function isPastedParts(value: unknown, characters: number): value is Past
 
 const isPlace = (value: unknown): value is number => Number.isSafeInteger(value);
 
+/**
+ * The most a turn's `age_ms` may say, in milliseconds: 90 days, as long as a capture sign-in lasts.
+ * It is far longer than a plugin holds a turn, since an age may count from when the agent started.
+ */
+export const MAX_CAPTURE_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether `value` is a turn's `age_ms`: the turn was said at most this long before the request was
+ * sent, in whole milliseconds from 0 to MAX_CAPTURE_AGE_MS. It is an age, not a time, so a computer
+ * whose clock is wrong does no harm. A plugin that can't tell exactly says the longest it can be, or
+ * leaves it out: too short an age makes a turn look newer than it is.
+ */
+export function isCaptureAge(value: unknown): value is number {
+  return isPlace(value) && value >= 0 && value <= MAX_CAPTURE_AGE_MS;
+}
+
 /** The clients a capture may name. Any other is written as `unknown`. */
 export const CAPTURE_CLIENTS = ["claude-code", "cursor", "codex", "opencode"] as const;
 export type CaptureClient = (typeof CAPTURE_CLIENTS)[number];

@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../../contract/src/capture.ts 44de45f6a9b0565e9451dbcea05285d000c3961f
+//   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/agent-process.ts 76f4109a680b0fc956ed0a918b5c90a0acdcd8c3

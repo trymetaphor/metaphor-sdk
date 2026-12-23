@@ -13,7 +13,9 @@ import {
   captureCountsOf,
   captureEdgePoint,
   captureVersionOf,
+  isCaptureAge,
   isPastedParts,
+  MAX_CAPTURE_AGE_MS,
   MAX_CAPTURE_COUNT,
   MAX_PASTED_PARTS,
 } from "../src/capture.ts";
@@ -176,6 +178,29 @@ describe("the pasted parts of a turn", () => {
       Array.from({ length: count }, (_, at) => ({ from: at, to: at + 1 }));
     expect(isPastedParts(parts(MAX_PASTED_PARTS), 1_000)).toBe(true);
     expect(isPastedParts(parts(MAX_PASTED_PARTS + 1), 1_000)).toBe(false);
+  });
+});
+
+describe("a turn's age", () => {
+  it("is a whole number of milliseconds, from 0 to 90 days", () => {
+    expect(MAX_CAPTURE_AGE_MS).toBe(90 * 86_400_000);
+    for (const age of [0, 1, 7 * 86_400_000, MAX_CAPTURE_AGE_MS]) {
+      expect(isCaptureAge(age)).toBe(true);
+    }
+    for (const other of [
+      -1,
+      0.5,
+      MAX_CAPTURE_AGE_MS + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "5",
+      null,
+      undefined,
+      [5],
+      true,
+    ]) {
+      expect(isCaptureAge(other)).toBe(false);
+    }
   });
 });
 
