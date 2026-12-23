@@ -4,23 +4,48 @@
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   src/command.ts 3b08309cec992b2d2384be952fcc452296b7c2cf
-//   src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
+//   src/command.ts f6a651eea0b6b476baa130082020fb7779c000a4
+//   src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
+//   src/notice.ts d397cd08b3996427fe27cf18215eaee7172fc0a8
+//   src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
 //   src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
 //   src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
 
-import { _ as sessionIdOf, b as captureClientOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, x as captureVersionOf } from "./spool.mjs";
-import { B as host, C as setCapture, D as retryAfterOf, E as heldKeys, F as readControls, G as recentKeys, H as countKeys, J as stripImagePlaceholders, K as takeKeys, M as OFF_FILE, O as CaptureError, P as excluded, U as deleteLedgers, W as forgotten$1, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as CONFIG_FILE, k as request, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as clean, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as signedIn } from "./sender.mjs";
+import { C as captureClientOf, _ as sessionIdOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, w as captureVersionOf } from "./spool.mjs";
+import { $ as stripImagePlaceholders, A as heldKeys, C as setCapture, D as readTold, E as markTold, F as CONFIG_FILE, G as deleteLedgers, I as OFF_FILE, J as takeKeys, K as forgotten$1, M as CaptureError, N as request, O as toldLine, Q as clean, R as excluded, T as canTell, U as signedIn, W as countKeys, Y as host, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as retryAfterOf, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as recentKeys, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as readControls } from "./sender.mjs";
 import { t as MAX_TYPED_CHARS } from "./typed.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
-import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+
+// src/notice.ts
+const NOTICE_LOCK = "capture-context-told.lock";
+/** The line to print now, or undefined when they were told, or another process is telling them. */
+function claimNotice(dataDir) {
+	if (readTold(dataDir)) return void 0;
+	const lock = takeLock(dataDir, Date.now(), NOTICE_LOCK);
+	if (lock === void 0) return void 0;
+	if (readTold(dataDir) || !canTell(dataDir)) {
+		lock.release();
+		return;
+	}
+	return {
+		line: toldLine(),
+		done(shown) {
+			try {
+				if (shown) markTold(dataDir);
+			} finally {
+				lock.release();
+			}
+		}
+	};
+}
 
 // ../../contract/src/hooks.ts
 /**
@@ -648,6 +673,15 @@ function heldText(dataDir, session, now) {
 function serverOff(dataDir) {
 	return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
+/** The line someone with capture on hasn't been told yet. */
+function untold(context) {
+	if (context.onNotice === void 0 || !signedIn(context.dataDir)) return [];
+	if (!readControls(context.dataDir).on) return [];
+	const notice = claimNotice(context.dataDir);
+	if (notice === void 0) return [];
+	context.onNotice(notice);
+	return [notice.line];
+}
 function status(context, origin) {
 	const { dataDir } = context;
 	const { on } = readControls(dataDir);
@@ -661,6 +695,7 @@ function status(context, origin) {
 	const kept = heldKeys(spool, exclusions, context.home ?? homedir(), now).size;
 	if (spool.length > kept) lines.push(`${turns(spool.length - kept)} waiting to be sent.`);
 	if (kept > 0) lines.push(`${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 864e5} days.`);
+	lines.push(...untold(context));
 	const failures = readState(dataDir).failures;
 	if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
 	if (serverOff(dataDir)) lines.push(serverOffText());
@@ -677,12 +712,17 @@ function notice(context, origin) {
 	if (on && signedIn(context.dataDir)) {
 		const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
 		const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
-		return held === void 0 ? already : `${already}\n${held}`;
+		return [
+			already,
+			...held === void 0 ? [] : [held],
+			...untold(context)
+		].join("\n");
 	}
 	return [
 		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
 		"",
 		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
 		`Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
 		"Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
 		"",
@@ -721,7 +761,8 @@ async function allow(context, origin) {
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
 	if (!readControls(dataDir).on || kept === void 0 || kept.origin !== origin.origin) deleteSpool(dataDir);
 	const lines = [];
-	if (kept === void 0 || kept.origin !== origin.origin) {
+	const sameSignIn = kept !== void 0 && kept.origin === origin.origin;
+	if (!sameSignIn) {
 		try {
 			await connectCapture(dataDir, {
 				store,
@@ -742,7 +783,14 @@ async function allow(context, origin) {
 	const held = heldText(dataDir, context.session, now());
 	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
-	lines.push(`${host().command} off turns it off.`);
+	const line = toldLine();
+	context.onNotice?.({
+		line,
+		done(shown) {
+			if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+		}
+	});
+	lines.push(line);
 	return lines.join("\n");
 }
 /**
@@ -1084,6 +1132,19 @@ function argsOf(argv, env) {
 		typed,
 		words: typed ? [] : argv.slice(i)
 	};
+}
+
+// src/print.ts
+/** Prints what `answer` says to `out`, settles the notices it handed over, and gives the exit code. */
+async function printAnswer(answer, out = process.stdout) {
+	const notices = [];
+	const text = await answer((notice) => notices.push(notice));
+	const wrote = await new Promise((resolve) => {
+		out.on("error", () => resolve(false));
+		out.write(`${text}\n`, (error) => resolve(error === void 0 || error === null));
+	});
+	for (const { line, done } of notices) done(wrote && text.includes(line));
+	return wrote ? exitCodeOf(text) : 1;
 }
 
 // src/recall.ts
@@ -2255,5 +2316,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { usableGrant as $, useGrantId as A, erasedOf as B, noteSaysWhy as C, removeCached as D, readCacheText as E, addedBefore as F, pruneCaches as G, marked as H, blockOf as I, recallOn as J, questionOf as K, bounded as L, RECALL_DEADLINE_MS as M, RECALL_LOCK as N, saysWhy as O, REFRESH_MARGIN_MS as P, startRefresh as Q, clearRefused as R, noteFirstGrantId as S, hookStatsHeader as St, readBrief as T, noteAdded as U, markRefused as V, pick as W, setRecall as X, recallWith as Y, signInNow as Z, forgetMark as _, unreadableText as _t, eraseChecks as a, heldText as at, hooksDir as b, BRIEF_OUTCOMES_FIELD as bt, newLateToken as c, notKnownText as ct, HOOKS_DIR as d, runOff as dt, wasRefused as et, LATE_DIR as f, standing as ft, dropCarry as g, unreadText as gt, currentGrantId as h, turnCaptureOff as ht, dropLate as i, failedText as it, RECALLED_TAG as j, takeCarry as k, noteTurn as l, offTargets as lt, clearRecallContent as m, tooLongText as mt, claimLate as n, argsOf as nt, erased as o, holdsOff as ot, briefFailedAt as p, tooLong as pt, recallAllowed as q, clearedAround as r, exitCodeOf as rt, forgotten as s, noDataText as st, awaitVerdict as t, within as tt, runLate as u, runCommand as ut, forgotSince as v, RECALL_CACHE_DIR as vt, putBrief as w, noteBriefFailed as x, hookRunOf as xt, grantIdOf as y, discardCached as yt, dropCache as z };
+export { usableGrant as $, useGrantId as A, erasedOf as B, noteSaysWhy as C, claimNotice as Ct, removeCached as D, readCacheText as E, addedBefore as F, pruneCaches as G, marked as H, blockOf as I, recallOn as J, questionOf as K, bounded as L, RECALL_DEADLINE_MS as M, RECALL_LOCK as N, saysWhy as O, REFRESH_MARGIN_MS as P, startRefresh as Q, clearRefused as R, noteFirstGrantId as S, hookStatsHeader as St, readBrief as T, noteAdded as U, markRefused as V, pick as W, setRecall as X, recallWith as Y, signInNow as Z, forgetMark as _, unreadableText as _t, eraseChecks as a, heldText as at, hooksDir as b, BRIEF_OUTCOMES_FIELD as bt, newLateToken as c, notKnownText as ct, HOOKS_DIR as d, runOff as dt, wasRefused as et, LATE_DIR as f, standing as ft, dropCarry as g, unreadText as gt, currentGrantId as h, turnCaptureOff as ht, dropLate as i, failedText as it, RECALLED_TAG as j, takeCarry as k, noteTurn as l, offTargets as lt, clearRecallContent as m, tooLongText as mt, claimLate as n, printAnswer as nt, erased as o, holdsOff as ot, briefFailedAt as p, tooLong as pt, recallAllowed as q, clearedAround as r, argsOf as rt, forgotten as s, noDataText as st, awaitVerdict as t, within as tt, runLate as u, runCommand as ut, forgotSince as v, RECALL_CACHE_DIR as vt, putBrief as w, noteBriefFailed as x, hookRunOf as xt, grantIdOf as y, discardCached as yt, dropCache as z };
 //# sourceMappingURL=recall-late.mjs.map

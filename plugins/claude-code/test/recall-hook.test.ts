@@ -44,7 +44,7 @@ import {
 import { claimLate, noteTurn, TURN_SUFFIX, VERDICT_WAIT_MS } from "../src/recall-late.ts";
 import { type RunOptions, runHook } from "../src/run.ts";
 import { SPOOL_DIR } from "../src/spool.ts";
-import { ATTENDED, gitRepo } from "./fixtures.ts";
+import { ATTENDED, gitRepo, toldLongAgo } from "./fixtures.ts";
 import {
   exampleGrant,
   fakeFetch,
@@ -568,6 +568,7 @@ describe("reading a repo's remotes", () => {
     );
     // Capture signed in, so a turn the remotes allow is spooled.
     writeFileSync(join(dataDir, SIGNED_IN_FILE), "");
+    toldLongAgo(dataDir);
     const realGit = execFileSync("/usr/bin/env", ["which", "git"], { encoding: "utf8" }).trim();
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });

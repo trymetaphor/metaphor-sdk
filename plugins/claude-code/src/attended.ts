@@ -16,6 +16,9 @@
 // These values were observed by running Claude Code 2.1.334, not read in its documentation,
 // and must be checked again when Claude Code changes.
 
+/** The variables Claude Code sets, named above. */
+const SET = ["CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_JOB_DIR"] as const;
+
 /** The entry points that are a person at an interactive session. */
 export const INTERACTIVE_ENTRYPOINTS: ReadonlySet<string> = new Set(["cli", "claude-vscode"]);
 
@@ -28,4 +31,12 @@ export function attended(env: Readonly<Record<string, string | undefined>>): boo
     env.CLAUDE_CODE_SESSION_ATTENDED === "1" &&
     env.CLAUDE_JOB_DIR === undefined
   );
+}
+
+/**
+ * Whether a person may read what a command started with `env` prints: one is at the run, or Claude
+ * Code didn't start it, as when they run it in a terminal of their own.
+ */
+export function mayBeRead(env: Readonly<Record<string, string | undefined>>): boolean {
+  return attended(env) || SET.every((name) => env[name] === undefined);
 }

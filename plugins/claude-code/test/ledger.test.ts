@@ -19,7 +19,11 @@ import {
   LEDGER_DIR,
   LEDGER_MAX_AGE_MS,
   pruneLedgers,
+  recentKeys,
   record,
+  recordStart,
+  recordTold,
+  startedAt,
   takeKeys,
 } from "../src/ledger.ts";
 import { type SessionId, sessionIdOf } from "../src/payload.ts";
@@ -60,6 +64,29 @@ describe("the session ledger", () => {
       // Named by a hash, never by the session ID.
       expect(name).toMatch(/^[0-9a-f]{64}\.log$/);
     }
+  });
+
+  it.each(["start 5x", "xstart 5", "start 5 100", "start -5", "start", "start 5\r"])(
+    "reads no start from the line %j",
+    (line) => {
+      recordStart(dataDir, A, 1);
+      const [name = ""] = readdirSync(join(dataDir, LEDGER_DIR));
+      writeFileSync(join(dataDir, LEDGER_DIR, name), `${line}\n`);
+      expect(startedAt(dataDir, A)).toBeUndefined();
+    },
+  );
+
+  it("never takes a session's start or a told prompt for a key to forget", () => {
+    recordStart(dataDir, A, 1);
+    recordStart(dataDir, A, 2);
+    recordTold(dataDir, A, key(1));
+    expect(startedAt(dataDir, A)).toBe(2);
+    expect(countKeys(dataDir, A)).toBe(0);
+    record(dataDir, A, key(1));
+    expect(recentKeys(dataDir, Date.now(), 60_000, 10)).toEqual({ keys: [key(1)], more: false });
+    expect(takeKeys(dataDir, A)).toEqual([key(1)]);
+    // The forget took the start too, so the session goes without the fields until its next one.
+    expect(startedAt(dataDir, A)).toBeUndefined();
   });
 
   it("keeps a key recorded while a forget is under way, and takes again what wasn't forgotten", () => {

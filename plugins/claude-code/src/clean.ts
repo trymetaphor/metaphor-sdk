@@ -16,12 +16,24 @@
 // 5. A text that is mostly secret is dropped. What is left is masked with the developer rules.
 // 6. A text with nothing left to say is skipped, and a long one is cut to the server's limit.
 //
+// The marker lines Claude Code puts around pasted text are dropped at step 2, and each step after
+// it follows where the pasted parts went (pasted.ts), so they fit the text that is sent.
+//
 // The tags were taken from what Claude Code 2.1.335 emits (its binary) and its hooks reference
 // (https://code.claude.com/docs/en/hooks.md). Every step runs in time linear in the text's
 // length: each scan moves forward only.
 
+import type { PastedPart } from "@metaphorlabs/contract/capture";
 import { mostlySecret, redactDeveloper, SECRET_MARK } from "@metaphorlabs/secrets";
 import type { Role } from "./keys.ts";
+import {
+  type Marked,
+  pastedPartsOf,
+  rewriteMarked,
+  sliceMarked,
+  takePasteMarkers,
+  trimMarked,
+} from "./pasted.ts";
 
 /** The longest text the server keeps for one turn, in characters (code points). */
 export const MAX_TURN_TEXT = 32_000;
@@ -101,7 +113,13 @@ const TYPED_TAGS: ReadonlySet<string> = new Set([
 const MAX_TAG_NAME = 64;
 
 export type Cleaned =
-  | { readonly kind: "keep"; readonly text: string; readonly truncated: boolean }
+  | {
+      readonly kind: "keep";
+      readonly text: string;
+      readonly truncated: boolean;
+      /** The parts of `text` that marker lines said were pasted. Unset when none did. */
+      readonly pasted?: readonly PastedPart[];
+    }
   | { readonly kind: "secret" }
   | { readonly kind: "injected" }
   | { readonly kind: "empty" };
@@ -207,17 +225,6 @@ function stripSentinels(text: string): string {
   return text.replace(/<<[A-Za-z][A-Za-z0-9_-]{0,63}>>/g, "");
 }
 
-/**
- * `text` without the marker lines Claude Code puts around pasted text. The pasted text is the
- * person's own and stays.
- */
-function stripPasteMarkers(text: string): string {
-  return text
-    .split("\n")
-    .filter((line) => !/^<\/?pasted_content(?: [^\n>]*)?>\s*$/.test(line))
-    .join("\n");
-}
-
 /** The inner text of the first `<name>` block, or undefined. */
 function blockText(text: string, name: string): string | undefined {
   const tags = new TagReader(text);
@@ -235,19 +242,30 @@ const COMMAND_NAME = /^\/?[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
 
 /**
  * The line a person typed as a slash command, rebuilt from Claude Code's command wrapper in
- * `text`, which injected blocks were already stripped from. Undefined when there is no wrapper,
+ * `text`, which injected blocks were already stripped from `prompt` to give. Undefined when there is no wrapper,
  * and "bad" when the wrapper doesn't hold a command name.
  */
-function typedCommand(text: string): string | "bad" | undefined {
+function typedCommand(text: string, prompt: string): Marked | "bad" | undefined {
   const raw = blockText(text, "command-name");
   if (raw === undefined) return undefined;
   const name = raw.trim();
   if (!COMMAND_NAME.test(name)) return "bad";
   const command = name.startsWith("/") ? name : `/${name}`;
-  const args = stripPasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS))
-    .replace(/\s+/g, " ")
-    .trim();
-  return args.length > 0 ? `${command} ${args}` : command;
+  const args = trimMarked(
+    rewriteMarked(
+      takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt),
+      (part) => part.replace(/\s+/g, " "),
+    ),
+  );
+  if (args.text.length === 0) return { text: command, pasted: [] };
+  const lead = `${command} `;
+  return {
+    text: `${lead}${args.text}`,
+    pasted: args.pasted.map(({ from, to }) => ({
+      from: from + lead.length,
+      to: to + lead.length,
+    })),
+  };
 }
 
 /**
@@ -255,11 +273,16 @@ function typedCommand(text: string): string | "bad" | undefined {
  * line. Undefined when what is left is not the person's words.
  */
 export function stripInjected(text: string): string | undefined {
+  return stripInjectedMarked(text)?.text;
+}
+
+/** stripInjected, with which parts of what is left were pasted. */
+function stripInjectedMarked(text: string): Marked | undefined {
   const stripped = stripSentinels(stripBlocks(stripPeerLead(text), INJECTED));
-  const command = typedCommand(stripped);
+  const command = typedCommand(stripped, text);
   if (command === "bad") return undefined;
   if (command !== undefined) return command;
-  return stripPasteMarkers(stripBlocks(stripped, COMMAND_TAGS)).trim();
+  return trimMarked(takePasteMarkers(stripBlocks(stripped, COMMAND_TAGS), text));
 }
 
 /**
@@ -314,17 +337,27 @@ function trivial(text: string): boolean {
 
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 export function clean(text: string, role: Role = "user"): Cleaned {
-  const injectedOut = stripInjected(text);
+  const injectedOut = stripInjectedMarked(text);
   if (injectedOut === undefined) return { kind: "injected" };
   // A reply that names an image placeholder is Claude's own words about it, and stays.
-  const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
+  const own =
+    role === "user" ? trimMarked(rewriteMarked(injectedOut, stripImagePlaceholders)) : injectedOut;
+  const stripped = own.text;
   // Known blocks are gone from `stripped`, so a tag still at its start is an unknown wrapper.
   if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) {
     return { kind: "injected" };
   }
   if (mostlySecret(stripped)) return { kind: "secret" };
-  const masked = redactDeveloper(stripped).trim();
+  const marked = trimMarked(rewriteMarked(own, redactDeveloper));
+  const masked = marked.text;
   if (trivial(masked.replaceAll(SECRET_MARK, ""))) return { kind: "empty" };
   const cut = truncate(masked);
-  return { kind: "keep", text: cut.text, truncated: cut.truncated };
+  // A cut text is the start of `masked`, so the parts are cut at the same place.
+  const pasted = pastedPartsOf(sliceMarked(marked, 0, cut.text.length));
+  return {
+    kind: "keep",
+    text: cut.text,
+    truncated: cut.truncated,
+    ...(role === "user" && pasted.length > 0 ? { pasted } : {}),
+  };
 }

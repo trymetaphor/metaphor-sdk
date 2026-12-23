@@ -11,6 +11,9 @@
 // - Stop carries `last_assistant_message`, which may be null, and the `turn_id` of the turn it
 //   ends, which pairs a reply with its prompt.
 // - SubagentStop is a subagent finishing; SessionEnd ends the session.
+// - SessionStart's `source` says whether the session is new or resumed. Codex keeps a prompt queued
+//   while it is busy, and runs its hook once its turn starts (codex-rs/core/src/hook_runtime.rs,
+//   inspect_pending_input), so a prompt's session start matters (told.ts in the core).
 //
 // `transcript_path` is never read.
 
@@ -122,7 +125,11 @@ export function codexInputOf(raw: unknown): CodexInput {
   if (fields === undefined) return "unreadable";
   const session = sessionIdOf(fields.session_id);
   if (session === undefined) return "unreadable";
-  if (event === "SessionStart") return "ignore";
+  if (event === "SessionStart") {
+    return fields.source === "startup" || fields.source === "resume"
+      ? { kind: "session-start", session }
+      : "ignore";
+  }
   if (event === "SessionEnd") return { kind: "session-end", session };
   if (event === "SubagentStop") return { kind: "subagent-reply" };
   const turn = promptIdOf(fields.turn_id);

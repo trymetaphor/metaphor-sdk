@@ -2,38 +2,38 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts 44de45f6a9b0565e9451dbcea05285d000c3961f
-//   src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
-//   src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
-//   src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
+//   src/keys.ts 67412b58cb99c4d105856aa3a60ee736a7432ba4
+//   src/payload.ts e84d51eb3bd186314f7dfa86903bf697033d996d
+//   src/spool.ts f841495737c16181e3043b17161fb1a0813ae71f
 
 import { dirname, join } from "node:path";
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 
-// src/keys.ts
-/** The namespace of every capture key. Never change it: every key already sent would change. */
-const CAPTURE_NAMESPACE = "ac2bdbcb-4648-46d3-b3a9-13203c55fa9d";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-function isTurnKey(value) {
-	return typeof value === "string" && UUID.test(value);
-}
-/** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
-function uuidV5(namespace, name) {
-	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
-	const bytes = createHash("sha1").update(space).update(name, "utf8").digest().subarray(0, 16);
-	bytes.writeUInt8((bytes.readUInt8(6) & 15 | 80) >>> 0, 6);
-	bytes.writeUInt8((bytes.readUInt8(8) & 63 | 128) >>> 0, 8);
-	const hex = bytes.toString("hex");
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-/** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
-function turnKey(session, turn, role) {
-	const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
-	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
-	return key;
-}
-
 // ../../contract/src/capture.ts
+/** The most pasted parts a turn may name. A plugin with more joins the nearest ones first. */
+const MAX_PASTED_PARTS = 50;
+/**
+* Whether `value` is the pasted parts of a text of `characters` characters: at most
+* MAX_PASTED_PARTS, each holding something, in order, and none over another. An empty list says
+* the client marks pastes and marked none in this turn. It doesn't promise that nothing was
+* pasted: a client can leave a short paste unmarked. A turn with no list comes from a client that
+* doesn't mark pastes, or from a plugin that can't tell.
+*/
+function isPastedParts(value, characters) {
+	if (!Array.isArray(value) || value.length > 50) return false;
+	const parts = value;
+	let end = 0;
+	for (const part of parts) {
+		if (typeof part !== "object" || part === null || Object.keys(part).length !== 2) return false;
+		const from = Object.hasOwn(part, "from") ? Reflect.get(part, "from") : void 0;
+		const to = Object.hasOwn(part, "to") ? Reflect.get(part, "to") : void 0;
+		if (!isPlace(from) || !isPlace(to) || from < end || to <= from) return false;
+		end = to;
+	}
+	return end <= characters;
+}
+const isPlace = (value) => Number.isSafeInteger(value);
 /** The clients a capture may name. Any other is written as `unknown`. */
 const CAPTURE_CLIENTS = [
 	"claude-code",
@@ -118,6 +118,47 @@ const CAPTURE_DOUBLES = [
 	"sourceTokens",
 	...CAPTURE_COUNTS
 ];
+
+// src/keys.ts
+/** The namespace of every capture key. Never change it: every key already sent would change. */
+const CAPTURE_NAMESPACE = "ac2bdbcb-4648-46d3-b3a9-13203c55fa9d";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function isTurnKey(value) {
+	return typeof value === "string" && UUID.test(value);
+}
+/**
+* The namespace of every conversation's ID, apart from CAPTURE_NAMESPACE so an ID is never a
+* turn's key. Never change it: one conversation would become two.
+*/
+const CONVERSATION_NAMESPACE = "5b0f3c1e-7a64-4d0e-9c55-2e8d1f6b7a30";
+/** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
+function uuidV5(namespace, name) {
+	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
+	const bytes = createHash("sha1").update(space).update(name, "utf8").digest().subarray(0, 16);
+	bytes.writeUInt8((bytes.readUInt8(6) & 15 | 80) >>> 0, 6);
+	bytes.writeUInt8((bytes.readUInt8(8) & 63 | 128) >>> 0, 8);
+	const hex = bytes.toString("hex");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function isConversationId(value) {
+	return UUID.test(value);
+}
+/**
+* The conversation ID of every turn of `session` sent under the sign-in `clientId`. Each sign-in
+* registers its own client (oauth.ts), and a renewed token keeps it. So two accounts that carry on
+* one session never share an ID. Neither do two sign-ins of one person, or two machines.
+*/
+function conversationId(clientId, session) {
+	const id = uuidV5(CONVERSATION_NAMESPACE, JSON.stringify([clientId, session]));
+	if (!isConversationId(id)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return id;
+}
+/** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
+function turnKey(session, turn, role) {
+	const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
+	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return key;
+}
 
 // src/payload.ts
 /**
@@ -359,10 +400,14 @@ function turnOf(text) {
 		cwd
 	} : {};
 	const turn = promptIdOf(Reflect.get(raw, "turn"));
+	const parts = Reflect.get(raw, "pasted");
+	const pasted = role === "user" && parts !== void 0 && isPastedParts(parts, Array.from(body).length) ? { pasted: parts } : {};
 	return {
 		key,
 		role,
 		text: body,
+		...Reflect.get(raw, "context") === true ? { context: true } : {},
+		...pasted,
 		at,
 		...from,
 		...turn === void 0 ? {} : { turn }
@@ -654,5 +699,5 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
-export { turnKey as C, isTurnKey as S, sessionIdOf as _, count as a, captureClientOf as b, enforceCaps as c, takeCounts as d, unspoolSent as f, recallHookInputOf as g, otherAgentRan as h, answeredCounts as i, spool as l, hookInputOf as m, SENT_COUNTS as n, deleteSpool as o, writeAtomic as p, SPOOL_DIR as r, dropKeys as s, MAX_SPOOL_AGE_MS as t, spooled as u, CAPTURE_ANCHOR as v, captureVersionOf as x, MAX_CAPTURE_COUNT as y };
+export { captureClientOf as C, MAX_CAPTURE_COUNT as S, sessionIdOf as _, count as a, turnKey as b, enforceCaps as c, takeCounts as d, unspoolSent as f, recallHookInputOf as g, otherAgentRan as h, answeredCounts as i, spool as l, hookInputOf as m, SENT_COUNTS as n, deleteSpool as o, writeAtomic as p, SPOOL_DIR as r, dropKeys as s, MAX_SPOOL_AGE_MS as t, spooled as u, conversationId as v, captureVersionOf as w, CAPTURE_ANCHOR as x, isTurnKey as y };
 //# sourceMappingURL=spool.mjs.map

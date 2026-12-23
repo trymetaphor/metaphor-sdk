@@ -3,12 +3,21 @@
 // a secret scanner would report.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { TOLD_FILE } from "../src/told.ts";
 
 export const j = (...parts: string[]) => parts.join("");
 
-/** The environment Claude Code 2.1.334 gives a hook in an interactive terminal session. */
-export const ATTENDED = { CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" };
+/**
+ * The environment Claude Code 2.1.334 gives a hook in an interactive terminal session. The process
+ * that started this one stands for Claude Code's.
+ */
+export const ATTENDED = {
+  CLAUDE_CODE_ENTRYPOINT: "cli",
+  CLAUDE_CODE_SESSION_ATTENDED: "1",
+  CLAUDE_PID: String(process.ppid),
+};
 
 /** Runs git in `dir`, with a made-up identity and no global or system config. */
 export function runGit(dir: string, ...args: string[]): string {
@@ -101,4 +110,9 @@ export function sessionEndPayload() {
     hook_event_name: "SessionEnd",
     reason: "prompt_input_exit",
   };
+}
+
+/** Marks the person as told long ago what capture sends (src/told.ts). */
+export function toldLongAgo(dataDir: string): void {
+  writeFileSync(join(dataDir, TOLD_FILE), "told 1\n");
 }

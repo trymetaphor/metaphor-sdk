@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   src/command.ts 0c124cadb0a84383019fb3c29aaf829b340b1ac8
+//   src/command.ts 4a0de241d1245f46f993dd798caacba2d42337e4
 
-import { a as noDataText, c as GrantStore, i as failedText, n as argsOf, o as runCommand, p as useHost, r as exitCodeOf, t as CODEX } from "./host.mjs";
+import { a as noDataText, c as GrantStore, i as failedText, n as printAnswer, o as runCommand, r as argsOf, t as CODEX, v as useHost } from "./host.mjs";
 
 // ../claude-code/src/args.ts
 function wordsLast(argv) {
@@ -27,7 +27,7 @@ function wordsLast(argv) {
 }
 
 // src/command.ts
-async function main() {
+async function main(onNotice) {
 	useHost(CODEX);
 	const { dataDir, session, words } = argsOf(wordsLast(process.argv.slice(2)), process.env);
 	if (dataDir === void 0) return noDataText();
@@ -35,15 +35,15 @@ async function main() {
 		return await runCommand(words, {
 			dataDir,
 			session,
-			store: new GrantStore(dataDir)
+			store: new GrantStore(dataDir),
+			onNotice
 		});
 	} catch {
 		return failedText(dataDir);
 	}
 }
-main().then((text) => {
-	process.stdout.write(`${text}\n`);
-	process.exitCode = exitCodeOf(text);
+printAnswer(main).then((code) => {
+	process.exitCode = code;
 });
 
 export {  };

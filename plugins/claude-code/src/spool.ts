@@ -31,7 +31,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { CAPTURE_COUNTS } from "@metaphorlabs/contract/capture";
+import { CAPTURE_COUNTS, isPastedParts, type PastedPart } from "@metaphorlabs/contract/capture";
 import { isTurnKey, type Role, type TurnKey } from "./keys.ts";
 import { type PromptId, promptIdOf, type SessionId, sessionIdOf } from "./payload.ts";
 
@@ -67,11 +67,16 @@ export interface SpooledTurn {
   readonly key: TurnKey;
   readonly role: Role;
   readonly text: string;
+  /** Set when the person had been told of the conversation ID and paste positions (told.ts). */
+  readonly context?: true;
+  /** The parts of `text` the agent marked as pasted. Unset when it can't be known to mark them. */
+  readonly pasted?: readonly PastedPart[];
   /** When it was spooled, in milliseconds since the epoch. */
   readonly at: number;
   /**
    * The session and folder it came from, so the sender can check the person's pause and lists
-   * again. Kept on this machine and never sent. Absent from a turn an older release spooled.
+   * again. Kept on this machine and never sent: the session goes only as the conversation ID
+   * made from it (keys.ts). Absent from a turn an older release spooled.
    */
   readonly session?: SessionId;
   readonly cwd?: string;
@@ -161,7 +166,21 @@ function turnOf(text: string): SpooledTurn | undefined {
   const cwd: unknown = Reflect.get(raw, "cwd");
   const from = session !== undefined && typeof cwd === "string" ? { session, cwd } : {};
   const turn = promptIdOf(Reflect.get(raw, "turn"));
-  return { key, role, text: body, at, ...from, ...(turn === undefined ? {} : { turn }) };
+  const parts: unknown = Reflect.get(raw, "pasted");
+  const pasted =
+    role === "user" && parts !== undefined && isPastedParts(parts, Array.from(body).length)
+      ? { pasted: parts }
+      : {};
+  return {
+    key,
+    role,
+    text: body,
+    ...(Reflect.get(raw, "context") === true ? { context: true } : {}),
+    ...pasted,
+    at,
+    ...from,
+    ...(turn === undefined ? {} : { turn }),
+  };
 }
 
 interface Entry {

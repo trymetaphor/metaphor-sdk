@@ -4,6 +4,7 @@ import {
   CWD,
   SESSION,
   sessionEnd,
+  sessionStart,
   stop,
   subagentStop,
   TURN,
@@ -43,19 +44,20 @@ describe("reading a Codex hook input", () => {
     expect(codexInputOf(sessionEnd())).toEqual({ kind: "session-end", session: SESSION });
   });
 
-  it("ignores a Stop with no reply, and events capture does not use", () => {
+  it("ignores a Stop with no reply", () => {
     expect(codexInputOf(stop({ last_assistant_message: null }))).toBe("ignore");
-    expect(
-      codexInputOf({
-        session_id: SESSION,
-        transcript_path: null,
-        cwd: CWD,
-        hook_event_name: "SessionStart",
-        model: "example-model",
-        permission_mode: "default",
-        source: "startup",
-      }),
-    ).toBe("ignore");
+  });
+
+  it("reads a session's start only when it is new or resumed", () => {
+    for (const source of ["startup", "resume"]) {
+      expect(codexInputOf(sessionStart({ source }))).toEqual({
+        kind: "session-start",
+        session: SESSION,
+      });
+    }
+    for (const source of ["clear", "compact", "fork", ""]) {
+      expect(codexInputOf(sessionStart({ source }))).toBe("ignore");
+    }
   });
 
   describe("drops anything not in the published shape, and never guesses", () => {

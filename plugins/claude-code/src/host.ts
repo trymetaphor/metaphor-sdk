@@ -9,7 +9,9 @@
 // told apart. Everything else, from cleaning to sending, is the same for every agent.
 
 import type { CaptureClient } from "@metaphorlabs/contract/capture";
+import { agentStartedAt } from "./agent-process.ts";
 import { attended } from "./attended.ts";
+import { marksPastes } from "./paste-marks.ts";
 
 export interface Host {
   /** The client named in each capture's telemetry, from the list the server takes. */
@@ -29,6 +31,22 @@ export interface Host {
   /** Whether a person is at this run. Unknown is false: a turn is captured only when it holds. */
   readonly attended: (env: Readonly<Record<string, string | undefined>>) => boolean;
   /**
+   * When the agent's process that runs this hook started, in milliseconds, or undefined when that
+   * isn't certain. Set for an agent whose queue ends with its process. Unset, the session's start
+   * counts instead (told.ts).
+   */
+  readonly agentStarted?: (env: Readonly<Record<string, string | undefined>>) => number | undefined;
+  /**
+   * Whether the agent marked the long pastes in a prompt: `prompt` is the cleaned text, `raw` the
+   * prompt as the agent gave it. When it didn't, or unset, nothing is said of what was pasted, even
+   * where a prompt holds Claude Code's marker lines: the agent may not have put them there.
+   */
+  readonly marksPastes?: (
+    env: Readonly<Record<string, string | undefined>>,
+    prompt: string,
+    raw: string,
+  ) => boolean;
+  /**
    * The remotes of the repo at `root`, normalized, or undefined when they aren't known, which
    * denies the turn. Unset, git is run for them, synchronously: a host whose hooks run inside the
    * agent's own process reads them ahead of time instead (readRemotes).
@@ -45,6 +63,8 @@ export const CLAUDE_CODE: Host = {
   product: "Claude Code",
   command: "/metaphor:capture",
   attended,
+  agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
+  marksPastes,
 };
 
 let current: Host = CLAUDE_CODE;

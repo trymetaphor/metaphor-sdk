@@ -1,6 +1,7 @@
 // What `/metaphor:capture` does with its words: capture's controls, or recall's after `recall`.
 // command-main.ts is the program around it; this part is kept apart so tests can run it.
 
+import { mayBeRead } from "./attended.ts";
 import {
   argsOf,
   failedText,
@@ -15,6 +16,7 @@ import {
   unreadText,
 } from "./command.ts";
 import { type Fetch, GrantStore, type SessionId, type Slot } from "./core.ts";
+import type { Notice } from "./notice.ts";
 import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import { recallOn } from "./recall.ts";
 import { recallStanding, runRecallCommand } from "./recall-command.ts";
@@ -28,6 +30,8 @@ export interface ControlsContext {
   readonly store: GrantStore;
   /** Recall's sign-in. */
   readonly recallStore: GrantStore;
+  /** Takes the notice the answer holds. Unset when no one may read the answer (command.ts). */
+  readonly onNotice?: (notice: Notice) => void;
   /** The clock; Date.now unless given. */
   readonly now?: () => number;
   readonly fetch?: Fetch;
@@ -59,6 +63,7 @@ export async function runControls(
       dataDir,
       session: context.session,
       store: context.store,
+      ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     };
@@ -99,6 +104,8 @@ export async function commandOutput(
   /** Builds the store for `dataDir`'s capture or recall sign-in. The keychain's by default. */
   storeOf: (dataDir: string, slot: Slot) => GrantStore = keychainStore,
   now: () => number = Date.now,
+  /** Takes the notice the answer holds, when a person may read it. */
+  onNotice?: (notice: Notice) => void,
 ): Promise<string> {
   const { dataDir, session, typed, words } = argsOf(argv, env);
   if (dataDir === undefined) return noDataText();
@@ -117,6 +124,7 @@ export async function commandOutput(
       session,
       store: storeOf(dataDir, "capture"),
       recallStore: storeOf(dataDir, "recall"),
+      ...(onNotice === undefined || !mayBeRead(env) ? {} : { onNotice }),
       now,
     });
   } catch {

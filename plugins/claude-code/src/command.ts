@@ -26,6 +26,7 @@ import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { countKeys } from "./ledger.ts";
 import type { listenLoopback, Opener } from "./loopback.ts";
+import { claimNotice, type Notice } from "./notice.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import { type SessionId, sessionIdOf } from "./payload.ts";
 import { CONFIG_FILE, OFF_FILE, readControls, signedIn } from "./policy.ts";
@@ -33,6 +34,7 @@ import { heldKeys } from "./send.ts";
 import { readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
 import { deleteSpool, MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
 import type { GrantStore } from "./token-store.ts";
+import { markTold, readTold, toldLine } from "./told.ts";
 import { MAX_TYPED_CHARS } from "./typed.ts";
 
 /**
@@ -54,6 +56,11 @@ export interface CommandContext {
   readonly home?: string;
   readonly open?: Opener;
   readonly listen?: typeof listenLoopback;
+  /**
+   * Takes the notice the answer holds, to say later whether it went out (print.ts). Unset when no
+   * one may read the answer, as in `claude -p`: the person isn't told by it.
+   */
+  readonly onNotice?: (notice: Notice) => void;
   /** Called as forget-session goes, each time the server has forgotten a batch. */
   readonly onForgot?: () => void;
 }
@@ -114,6 +121,16 @@ function serverOff(dataDir: string): boolean {
   return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
 
+/** The line someone with capture on hasn't been told yet. */
+function untold(context: CommandContext): string[] {
+  if (context.onNotice === undefined || !signedIn(context.dataDir)) return [];
+  if (!readControls(context.dataDir).on) return [];
+  const notice = claimNotice(context.dataDir);
+  if (notice === undefined) return [];
+  context.onNotice(notice);
+  return [notice.line];
+}
+
 function status(context: CommandContext, origin: URL): string {
   const { dataDir } = context;
   const { on } = readControls(dataDir);
@@ -136,6 +153,7 @@ function status(context: CommandContext, origin: URL): string {
       `${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 86_400_000} days.`,
     );
   }
+  lines.push(...untold(context));
   const failures = readState(dataDir).failures;
   if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
   if (serverOff(dataDir)) lines.push(serverOffText());
@@ -159,12 +177,13 @@ function notice(context: CommandContext, origin: URL): string {
   if (on && signedIn(context.dataDir)) {
     const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
     const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
-    return held === undefined ? already : `${already}\n${held}`;
+    return [already, ...(held === undefined ? [] : [held]), ...untold(context)].join("\n");
   }
   return [
     `Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
     "",
     `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+    `With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === undefined ? "" : ", and where in a message text was pasted, when it can be told"}.`,
     `Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
     "Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
     "",
@@ -214,7 +233,8 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
     deleteSpool(dataDir);
   }
   const lines: string[] = [];
-  if (kept === undefined || kept.origin !== origin.origin) {
+  const sameSignIn = kept !== undefined && kept.origin === origin.origin;
+  if (!sameSignIn) {
     try {
       await connectCapture(dataDir, {
         store,
@@ -247,7 +267,16 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
       "Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.",
     );
   }
-  lines.push(`${host().command} off turns it off.`);
+  // Every allow says it, whoever signed in before. Under the same sign-in an earlier mark stands:
+  // a later one would hold the fields back until the person starts the agent again (told.ts).
+  const line = toldLine();
+  context.onNotice?.({
+    line,
+    done(shown) {
+      if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+    },
+  });
+  lines.push(line);
   return lines.join("\n");
 }
 

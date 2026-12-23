@@ -57,9 +57,9 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 ## Automatic capture
 
-Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Each turn is sent once: the server keeps a turn sent twice as one.
+Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from the session and turn IDs. Once the command's `status`, `on` or `allow` has told you, each session you create after that also carries a conversation ID, which ties its turns together. A session created before carries none, even when you open it again: OpenCode keeps its queue of messages with the session, and its desktop app sends queued ones again when you edit one before them. It is a one-way hash of the session ID and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. OpenCode doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
-To keep a run out of capture, start OpenCode with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off opencode`. OpenCode serves every session from one process, so no session of that run is captured, while recall keeps working. Any other value leaves capture as `on` and `off` set it.
+To keep a run out of capture, start OpenCode with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off opencode`. OpenCode serves every session from one process, so no session of that run is captured, while recall keeps working. Use it for every run a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it.
 
 Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
 
@@ -77,7 +77,7 @@ The reply is read once the session is idle and its background work, such as a sh
 
 - **A restart between a prompt and its reply** loses that reply. The prompt is kept: OpenCode is asked for the reply only while the plugin remembers the turn.
 - **Repo lists run git.** A capture deny or allow list that names a repo's remote, rather than a folder, runs `git` twice per prompt to read the repo's remotes. It runs as a child process the plugin waits on without blocking OpenCode, within recall's 1.5 seconds, and is killed if it runs longer. The reply is checked against what that prompt read, so git never runs when the session goes idle. If git fails or runs out of time, the turn is not captured. Lists of folders run nothing.
-- **`opencode run` counts as a person's session.** OpenCode marks only automation runs (IDs starting `ses_aut_`) as unattended, so a scripted `opencode run` is captured while capture is on. Put a `.metaphor/no-capture` file in folders you script in.
+- **`opencode run` counts as a person's session.** OpenCode marks only automation runs (IDs starting `ses_aut_`) as unattended, so a scripted `opencode run` is captured while capture is on. Start scripted runs with `METAPHOR_CAPTURE=off`, or put a `.metaphor/no-capture` file in folders you script in.
 - **Tested with `opencode run`.** Not yet tested in OpenCode's desktop app or under a long-running `opencode serve`.
 
 ## OpenCode features

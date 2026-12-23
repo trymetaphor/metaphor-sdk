@@ -262,3 +262,28 @@ describe("deleting", () => {
     expect(readFileSync(join(dataDir, "capture.json"), "utf8")).toBe('{"on": false}');
   });
 });
+
+describe("a turn's pasted parts", () => {
+  const file = () => join(dataDir, SPOOL_DIR, spoolFiles()[0] ?? "");
+
+  it("are read back as they were kept, an empty list too", () => {
+    for (const pasted of [[], [{ from: 0, to: 4 }]]) {
+      spool(dataDir, { ...turn(2), pasted });
+      expect(spooled(dataDir).map((kept) => kept.pasted)).toEqual([pasted]);
+    }
+  });
+
+  it("are left out when the file holds parts the server would refuse, and the turn stays", () => {
+    spool(dataDir, { ...turn(2), pasted: [{ from: 0, to: 4 }] });
+    const raw = JSON.parse(readFileSync(file(), "utf8"));
+    for (const pasted of [[{ from: 0, to: 99 }], [{ from: 3, to: 3 }], "all", [{ from: 0 }]]) {
+      writeFileSync(file(), JSON.stringify({ ...raw, pasted }));
+      expect(spooled(dataDir)).toEqual([turn(2)]);
+    }
+  });
+
+  it("are left out of a reply", () => {
+    spool(dataDir, { ...turn(1), pasted: [] });
+    expect(spooled(dataDir)).toEqual([turn(1)]);
+  });
+});

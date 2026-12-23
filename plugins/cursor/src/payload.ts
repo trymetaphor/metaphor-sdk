@@ -9,7 +9,8 @@
 // - beforeSubmitPrompt carries `prompt` and `generation_id`, the turn.
 // - afterAgentResponse carries the reply's `text` for a `generation_id`. stop then says how that
 //   turn ended: `completed`, `aborted` or `error`.
-// - sessionStart carries `is_background_agent`.
+// - sessionStart runs when a conversation is created. It carries `is_background_agent`, and the
+//   conversation's ID as `session_id` too.
 // - `workspace_roots` names the folders open; the first is the turn's folder. A hook does not run
 //   there (stop runs in the workspace, the others in the plugin's folder), so the process's own
 //   folder is never read.
@@ -29,7 +30,12 @@ import {
 export type StopStatus = "completed" | "aborted" | "error" | "other";
 
 export type CursorEvent =
-  | { readonly kind: "session-start"; readonly background: boolean }
+  | {
+      readonly kind: "session-start";
+      readonly background: boolean;
+      /** Undefined when Cursor names none that can be read. */
+      readonly session: SessionId | undefined;
+    }
   | {
       readonly kind: "prompt";
       readonly session: SessionId;
@@ -101,7 +107,9 @@ export function cursorInputOf(raw: unknown): CursorInput {
   if (event === "sessionStart") {
     const background = field(raw, "is_background_agent");
     if (typeof background !== "boolean") return "unreadable";
-    return { kind: "session-start", background };
+    // The two are one ID; the docs' example of this event shows only the second.
+    const session = sessionIdOf(field(raw, "conversation_id") ?? field(raw, "session_id"));
+    return { kind: "session-start", background, session };
   }
   if (typeof event !== "string" || !KNOWN_EVENTS.has(event)) {
     return "unreadable";

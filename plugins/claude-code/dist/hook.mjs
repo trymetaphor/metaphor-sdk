@@ -3,12 +3,12 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
 //   src/recall-hook.ts c43b9f201736634b189db1bec86423682cd624e4
-//   src/run.ts 04c78dff3f760be894824a4fe000f60b43e347d9
+//   src/run.ts 583e46331f3729ffa8b61ea8c8075388eb781aa7
 //   src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 
-import { A as PLUGIN_VERSION, B as host, F as readControls, I as readRemotes, L as remotesNeeded, N as captureEnvOff, R as remotesRootOf, S as handle, T as isSmallTalk, V as useHost, f as recallSignedIn, x as dataDirOf, z as signedIn } from "./sender.mjs";
+import { B as readRemotes, H as remotesRootOf, L as captureEnvOff, P as PLUGIN_VERSION, S as handle, U as signedIn, V as remotesNeeded, X as useHost, Y as host, f as recallSignedIn, k as isSmallTalk, x as dataDirOf, z as readControls } from "./sender.mjs";
+import { Ct as claimNotice, F as addedBefore, H as marked, I as blockOf, J as recallOn, T as readBrief, U as noteAdded, W as pick, Y as recallWith, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, i as dropLate, j as RECALLED_TAG, k as takeCarry, l as noteTurn, n as claimLate, p as briefFailedAt, q as recallAllowed, s as forgotten, yt as discardCached, z as dropCache } from "./recall-late.mjs";
 import { _ as sessionIdOf, a as count, g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
-import { F as addedBefore, H as marked, I as blockOf, J as recallOn, T as readBrief, U as noteAdded, W as pick, Y as recallWith, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, i as dropLate, j as RECALLED_TAG, k as takeCarry, l as noteTurn, n as claimLate, p as briefFailedAt, q as recallAllowed, s as forgotten, yt as discardCached, z as dropCache } from "./recall-late.mjs";
 import { n as BRIEF_NOTE } from "./brief.mjs";
 import { n as takeHookStats, r as wholeOf, t as recordHookRun } from "./hook-stats.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
@@ -175,15 +175,15 @@ function countError(env) {
 	} catch {}
 }
 /** Captures `input`. Never throws: a failure is counted and the turn is lost. */
-function capture(input, env, home, now) {
+function capture(input, env, at) {
 	try {
-		handle(input, {
+		return handle(input, {
 			env,
-			home,
-			now
+			...at
 		});
 	} catch {
 		countError(env);
+		return;
 	}
 }
 /**
@@ -227,26 +227,47 @@ async function readRemotesAhead(dataDir, cwd, ms) {
 	});
 	return () => useHost(previous);
 }
-/** Claude Code's answer adding `text` as context to `event`, or nothing to print. */
-function added(event, text) {
-	if (text === void 0) return void 0;
-	return JSON.stringify({ hookSpecificOutput: {
-		hookEventName: event,
-		additionalContext: text
-	} });
+/**
+* Claude Code's answer adding `text` as context to `event` and showing the person `line`, or
+* nothing to print.
+*/
+function added(event, text, line) {
+	if (text === void 0 && line === void 0) return void 0;
+	return JSON.stringify({
+		...text === void 0 ? {} : { hookSpecificOutput: {
+			hookEventName: event,
+			additionalContext: text
+		} },
+		...line === void 0 ? {} : { systemMessage: line }
+	});
 }
-/** Runs every part of the hook on `stdin`: what to print, or undefined for nothing. Never throws. */
-async function runHook(stdin, env, options = {}) {
+/** The notice to print with a prompt that was just kept. Never throws: recall's answer goes out. */
+function noticeWith(dataDir, env) {
+	if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return void 0;
+	try {
+		return claimNotice(dataDir);
+	} catch {
+		countError(env);
+		return;
+	}
+}
+const NOTHING = { out: void 0 };
+/** Runs every part of the hook on `stdin`. Never throws. */
+async function answerHook(stdin, env, options = {}) {
 	const home = options.home ?? homedir();
 	const now = options.now ?? Date.now();
+	const at = {
+		home,
+		now
+	};
 	try {
 		const input = parsed(stdin);
 		marked(options.trace, "parsed");
-		if (input === void 0) return void 0;
+		if (input === void 0) return NOTHING;
 		tidyTyped(input.raw, env);
 		if (otherAgentRan(input.raw, env)) {
-			capture({ kind: "other-agent" }, env, home, now);
-			return;
+			capture({ kind: "other-agent" }, env, at);
+			return NOTHING;
 		}
 		const dataDir = dataDirOf(env);
 		const context = (dir) => ({
@@ -265,44 +286,50 @@ async function runHook(stdin, env, options = {}) {
 		});
 		const recallInput = recallHookInputOf(input.raw);
 		if (recallInput !== void 0) {
-			if (dataDir === void 0) return void 0;
+			if (dataDir === void 0) return NOTHING;
 			if (recallInput.kind === "forget-tool") {
 				forgotten(dataDir);
-				return;
+				return NOTHING;
 			}
 			const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);
 			try {
-				return added("SessionStart", sessionStart(recallInput, context(dataDir)));
+				return { out: added("SessionStart", sessionStart(recallInput, context(dataDir))) };
 			} finally {
 				restore();
 			}
 		}
 		const hook = hookInputOf(input.raw);
-		if (hook === void 0) return void 0;
+		if (hook === void 0) return NOTHING;
 		if (hook.kind !== "prompt") {
-			capture(hook, env, home, now);
+			capture(hook, env, at);
 			if (dataDir !== void 0 && hook.kind === "session-end") endSession(dataDir, hook.session);
-			return;
+			return NOTHING;
 		}
 		const clock = options.clock ?? (() => performance.now());
 		const left = 240 - (clock() - (options.startedAt ?? 0));
 		const restore = await readRemotesAhead(dataDir, hook.cwd, left);
 		try {
-			capture(hook, env, home, now);
+			const handled = capture(hook, env, at);
 			marked(options.trace, "spooled");
-			if (dataDir === void 0 || hook.subagent) return void 0;
-			return added("UserPromptSubmit", (await promptRecall({
+			if (dataDir === void 0 || hook.subagent) return NOTHING;
+			const result = await promptRecall({
 				session: hook.session,
 				turn: hook.turn,
 				cwd: hook.cwd,
 				text: hook.text
-			}, context(dataDir))).block);
+			}, context(dataDir));
+			const notice = handled === "kept" ? noticeWith(dataDir, env) : void 0;
+			const out = added("UserPromptSubmit", result.block, notice?.line);
+			return notice === void 0 ? { out } : {
+				out,
+				done: notice.done
+			};
 		} finally {
 			restore();
 		}
 	} catch {
 		countError(env);
-		return;
+		return NOTHING;
 	}
 }
 /**
@@ -320,9 +347,15 @@ async function main() {
 	} catch {
 		stdin = void 0;
 	}
-	const out = await runHook(stdin, process.env);
+	const { out, done } = await answerHook(stdin, process.env);
 	if (out === void 0) process.exit(0);
-	process.stdout.write(`${out}\n`, () => process.exit(0));
+	process.stdout.write(`${out}\n`, (error) => {
+		try {
+			done?.(error === void 0 || error === null);
+		} finally {
+			process.exit(0);
+		}
+	});
 }
 
 // src/hook.ts

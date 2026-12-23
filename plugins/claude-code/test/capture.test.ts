@@ -38,6 +38,7 @@ import {
   sessionEndPayload,
   stopPayload,
   subagentStopPayload,
+  toldLongAgo,
 } from "./fixtures.ts";
 
 let root: string;
@@ -466,6 +467,7 @@ describe("the hook process", () => {
 
   it("runs as a command: exit 0, no output, the turn spooled", () => {
     turnOn();
+    toldLongAgo(dataDir);
     const hookFile = new URL("../src/hook.ts", import.meta.url);
     const result = spawnSync(process.execPath, [hookFile.pathname], {
       input: JSON.stringify(promptPayload("Run as a command.", { cwd: repo })),
@@ -484,5 +486,160 @@ describe("the hook process", () => {
       readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8"),
     );
     expect(manifest).toMatchObject({ version: PLUGIN_VERSION });
+  });
+});
+
+describe("the pasted parts a turn is kept with", () => {
+  const version = (agent: string) => ({ ...env, AI_AGENT: agent });
+  /** What Claude Code 2.1.353 gives a hook in the terminal. */
+  const marking = () => version("claude-code_2-1-353_harness");
+  const PASTE = 'Why?\n\n<pasted_content id="3a56">\nthe log\n</pasted_content id="3a56">\n';
+
+  function kept(text: string, withEnv: Record<string, string>) {
+    turnOn();
+    toldLongAgo(dataDir);
+    hook(promptPayload(text, { cwd: repo }), withEnv);
+    const [turn] = spooled(dataDir);
+    if (turn === undefined) throw new Error("nothing was spooled");
+    return turn;
+  }
+
+  it("are an empty list for a typed prompt, and the parts for a marked paste", () => {
+    expect(kept("Use pnpm in this repo.", marking()).pasted).toEqual([]);
+    rmSync(dataDir, { recursive: true });
+    const turn = kept(PASTE, marking());
+    expect(turn.text).toBe("Why?\n\nthe log");
+    expect(turn.pasted).toHaveLength(1);
+    const [part] = turn.pasted ?? [];
+    expect(turn.text.slice(part?.from, part?.to).trim()).toBe("the log");
+  });
+
+  it.each([
+    ["the oldest version seen to mark", "claude-code_2-1-348_harness", true],
+    ["a later minor version", "claude-code_2-2-0_harness", true],
+    ["a later major version", "claude-code_3-0-0_agent", true],
+    ["the version before it", "claude-code_2-1-347_harness", false],
+    ["an old version with a high patch number", "claude-code_1-9-999_harness", false],
+    ["no version", undefined, false],
+    ["another agent's name", "other-agent_2-1-353_harness", false],
+    ["a version that can't be read", "claude-code_2-1_harness", false],
+  ])("are known or not for %s", (_, agent, known) => {
+    const withEnv = agent === undefined ? env : version(agent);
+    expect("pasted" in kept("Use pnpm in this repo.", withEnv)).toBe(known);
+    rmSync(dataDir, { recursive: true });
+    expect("pasted" in kept(PASTE, withEnv)).toBe(known);
+  });
+
+  it("are left out for a slash command, where Claude Code marks no paste", () => {
+    expect("pasted" in kept(`/review ${"x".repeat(900)}`, marking())).toBe(false);
+    rmSync(dataDir, { recursive: true });
+    const wrapped = "<command-name>/review</command-name><command-args>the parser</command-args>";
+    const turn = kept(wrapped, marking());
+    expect(turn.text).toBe("/review the parser");
+    expect("pasted" in turn).toBe(false);
+  });
+
+  // Claude Code marks nothing in some sessions, such as one whose feature flags never loaded, and
+  // never marks a paste that is the whole first prompt, or two pastes that are each short.
+  const LONG = "x".repeat(801);
+  const MARKED = 'Why?\n\n<pasted_content id="3a56">\na\nb\nc\nd\n</pasted_content id="3a56">\n';
+  it.each([
+    ["more than 800 units", LONG],
+    ["800 units and a space that is trimmed off", `${"x".repeat(800)} `],
+    ["401 characters past U+FFFF, which are 802 units", "𠮷".repeat(401)],
+    ["more than two line breaks", "a\nb\nc\nd"],
+    ["three line breaks that are trimmed off", "ask\n\n\n"],
+    ["three line breaks of another kind", "a\r\nb\rc\u2028d"],
+    ["a marked paste and a long text after it", `${MARKED}\n${LONG}`],
+    ["a marked paste and a long text before it", `${LONG}${MARKED}`],
+    ["a marked paste and lines after it", `${MARKED}\none\ntwo\nthree`],
+    ["a marked paste and lines before it", `one\ntwo\nthree\n${MARKED}`],
+    [
+      "text over the limit only when both sides of a paste are counted",
+      `${"x".repeat(500)}${MARKED}\n${"y".repeat(500)}`,
+    ],
+    ["a marker line with more after it", MARKED.replaceAll('id="3a56">', 'id="3a56"> x')],
+    ["a marker by another name", MARKED.replaceAll("pasted_content", "pasted-content")],
+    ["a marker in capitals", MARKED.replaceAll("pasted_content", "PASTED_CONTENT")],
+    ["a short marker in capitals", 'Why? <PASTED_CONTENT id="1">the log'],
+    // A session that marks no paste escapes no marker line in one, so these pairs may be copied.
+    [
+      "a long unmarked paste that holds a copied marker pair",
+      `${"HEAD ".repeat(140)}\n<pasted_content id="x">\n${LONG}\n</pasted_content id="x">\n`,
+    ],
+    ["an opener after one line break", MARKED.replace("Why?\n\n", "Why?\n")],
+    ["an opener that starts the prompt", MARKED.replace("Why?\n\n", "")],
+    ["an opener after one line break that starts the prompt", MARKED.replace("Why?\n\n", "\n")],
+    ["an opener after a line of spaces", MARKED.replace("Why?\n\n", "Why?\n \n")],
+    ["a copied pair after a marked paste", `${MARKED}${MARKED.replace("Why?\n\n", "")}`],
+    ["three typed line breaks right before a marked paste", MARKED.replace("Why?", "Why?\n\n\n")],
+    ["a marker line inside a line", 'Why? <pasted_content id="1">the log</pasted_content id="1">'],
+    ["a marker it can read and one it can't", `${MARKED}\n<pasted-content id="1">\nlog`],
+    ["a close with no opener", 'the log\n</pasted_content id="1">\ntyped'],
+    ["an opener with no close", 'Why?\n\n<pasted_content id="1">\nthe log'],
+    [
+      "a close with another paste's ID",
+      MARKED.replace('</pasted_content id="3a56">', '</pasted_content id="1">'),
+    ],
+    [
+      "another paste's close inside a marked paste",
+      MARKED.replace("b\nc", '</pasted_content id="1">'),
+    ],
+    ["an opener inside a marked paste", MARKED.replace("b\nc", '<pasted_content id="1">')],
+    ["an escaped marker outside a paste", 'Why? <\\/pasted_content id="1">'],
+  ])("are left out for %s", (_, text) => {
+    expect("pasted" in kept(text, marking())).toBe(false);
+  });
+
+  it.each([
+    ["800 units", "x".repeat(800), 0],
+    ["400 characters past U+FFFF", "𠮷".repeat(400), 0],
+    ["two line breaks", "a\nb\nc", 0],
+    ["two line breaks as CRLF, which count once each", "a\r\nb\r\nc", 0],
+    ["a marked paste that starts the prompt", MARKED.replace("Why?", ""), 1],
+    ["a marked paste right after another", `${MARKED}${MARKED.replace("Why?\n", "")}`, 2],
+    ["a long marked paste and a short text", MARKED.replace("a\nb", LONG), 1],
+    ["two typed line breaks before a marked paste", `one\ntwo\n${MARKED.replace("Why?", "")}`, 1],
+    ["two typed line breaks after a marked paste", `${MARKED}\none\ntwo`, 1],
+    [
+      "an escaped marker inside a marked paste",
+      MARKED.replace("b\nc", '<\\/pasted_content id="3a56">'),
+      1,
+    ],
+  ])("are said for %s", (_, text, parts) => {
+    expect(kept(text, marking()).pasted).toHaveLength(parts);
+  });
+
+  it("are left out when an opener sits inside a part that is still open", () => {
+    const nested = `Why?\n\n<pasted_content id="3a56">\nlog\n\n<pasted_content id="77aa">\nq\n</pasted_content id="3a56">\n`;
+    expect("pasted" in kept(nested, marking())).toBe(false);
+  });
+
+  it("are left out in the VS Code panel, which was not tried", () => {
+    const panel = { ...marking(), CLAUDE_CODE_ENTRYPOINT: "claude-vscode" };
+    expect("pasted" in kept("Use pnpm in this repo.", panel)).toBe(false);
+  });
+
+  it("are left out for a reply", () => {
+    turnOn();
+    toldLongAgo(dataDir);
+    hook(promptPayload("Use pnpm in this repo.", { cwd: repo }), marking());
+    hook(stopPayload("Done.", { cwd: repo }), marking());
+    // The files themselves: reading them back would drop the field from a reply.
+    const dir = join(dataDir, SPOOL_DIR);
+    const files = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
+    const reply = files.find((file) => file.role === "assistant");
+    expect(files).toHaveLength(2);
+    expect(reply.context).toBe(true);
+    expect("pasted" in reply).toBe(false);
+  });
+
+  it("keep no turn at all while capture is off or signed out", () => {
+    hook(promptPayload(PASTE, { cwd: repo }), marking());
+    expect(existsSync(dataDir)).toBe(false);
+    turnOn();
+    rmSync(join(dataDir, SIGNED_IN_FILE));
+    hook(promptPayload(PASTE, { cwd: repo }), marking());
+    expect(spooled(dataDir)).toEqual([]);
   });
 });

@@ -57,6 +57,8 @@ export type HookInput =
     }
   | { readonly kind: "subagent-reply" }
   | { readonly kind: "other-agent" }
+  /** A new session or a resumed one: never a clear, a compaction or a fork (told.ts). */
+  | { readonly kind: "session-start"; readonly session: SessionId }
   | { readonly kind: "session-end"; readonly session: SessionId };
 
 /**

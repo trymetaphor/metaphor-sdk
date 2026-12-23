@@ -1,13 +1,13 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/command-main.ts 61c07d0d99cd4988b10dce53276d0a723ab7c41b
-//   src/controls.ts 336c331e417c9762045ecf65aeb48aa045050850
+//   src/command-main.ts a60b9d35ce57723e56ef5b6acedecb361f46fdab
+//   src/controls.ts 70adfb25a6bd152983544e73d3cac0a2f3f7c4cc
 //   src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 
-import { A as useGrantId, J as recallOn, M as RECALL_DEADLINE_MS, N as RECALL_LOCK, T as readBrief, X as setRecall, _t as unreadableText, at as heldText, ct as notKnownText, dt as runOff, ft as standing, gt as unreadText, ht as turnCaptureOff, i as dropLate, it as failedText, lt as offTargets, m as clearRecallContent, mt as tooLongText, nt as argsOf, ot as holdsOff, pt as tooLong, r as clearedAround, rt as exitCodeOf, s as forgotten, st as noDataText, ut as runCommand, vt as RECALL_CACHE_DIR, y as grantIdOf } from "./recall-late.mjs";
+import { M as CaptureError, Y as host, Z as mayBeRead, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke, z as readControls } from "./sender.mjs";
+import { A as useGrantId, J as recallOn, M as RECALL_DEADLINE_MS, N as RECALL_LOCK, T as readBrief, X as setRecall, _t as unreadableText, at as heldText, ct as notKnownText, dt as runOff, ft as standing, gt as unreadText, ht as turnCaptureOff, i as dropLate, it as failedText, lt as offTargets, m as clearRecallContent, mt as tooLongText, nt as printAnswer, ot as holdsOff, pt as tooLong, r as clearedAround, rt as argsOf, s as forgotten, st as noDataText, ut as runCommand, vt as RECALL_CACHE_DIR, y as grantIdOf } from "./recall-late.mjs";
 import { r as refreshBrief } from "./brief.mjs";
-import { B as host, F as readControls, O as CaptureError, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke } from "./sender.mjs";
 import { a as takeTyped } from "./typed.mjs";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
@@ -222,6 +222,7 @@ async function runControls(words, context) {
 			dataDir,
 			session: context.session,
 			store: context.store,
+			...context.onNotice === void 0 ? {} : { onNotice: context.onNotice },
 			...context.now === void 0 ? {} : { now: context.now },
 			...context.fetch === void 0 ? {} : { fetch: context.fetch }
 		};
@@ -249,7 +250,7 @@ const keychainStore = (dataDir, slot) => slot === "recall" ? new GrantStore(data
 * in a terminal gives them after `--`. An unexpected error prints a fixed line, never its
 * message, which could hold a path.
 */
-async function commandOutput(argv, env, storeOf = keychainStore, now = Date.now) {
+async function commandOutput(argv, env, storeOf = keychainStore, now = Date.now, onNotice) {
 	const { dataDir, session, typed, words } = argsOf(argv, env);
 	if (dataDir === void 0) return noDataText();
 	try {
@@ -266,6 +267,7 @@ async function commandOutput(argv, env, storeOf = keychainStore, now = Date.now)
 			session,
 			store: storeOf(dataDir, "capture"),
 			recallStore: storeOf(dataDir, "recall"),
+			...onNotice === void 0 || !mayBeRead(env) ? {} : { onNotice },
 			now
 		});
 	} catch {
@@ -274,9 +276,8 @@ async function commandOutput(argv, env, storeOf = keychainStore, now = Date.now)
 }
 
 // src/command-main.ts
-commandOutput(process.argv.slice(2), process.env).then((text) => {
-	process.stdout.write(`${text}\n`);
-	process.exitCode = exitCodeOf(text);
+printAnswer((onNotice) => commandOutput(process.argv.slice(2), process.env, void 0, void 0, onNotice)).then((code) => {
+	process.exitCode = code;
 });
 
 export {  };

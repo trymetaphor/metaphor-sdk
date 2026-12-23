@@ -13,7 +13,12 @@
 //   waits as long as it says, up to an hour. The wait is kept in `send-state.json`, so a sender
 //   started before it is over exits without a request. A wait that fits in what is left of
 //   MAX_RUN_MS is slept in this run. No run makes more than MAX_REQUESTS_PER_RUN requests.
-// - 401 refreshes the token once and sends again. A second 401 stops the run.
+// - 400 `invalid-request` to turns that say their conversation or pasted parts may only mean a
+//   server from before those fields, such as one rolled back. The rest of the run goes without
+//   them, the refused batch first, so nothing is lost. The next run says them again.
+// - 401 refreshes the token once and sends again. A 401 to the first request with tokens just
+//   issued means the sign-in is over. One that comes later, after any other answer or none, only
+//   refreshes again or stops the run: the server had taken the token, or time had passed.
 // - 403 `capture-off` turns capture off: the controls say off, the spool is deleted, and a
 //   marker says the server turned it off (SERVER_OFF_FILE). The grant stays, so the person can
 //   still forget the session's turns; the server lets a capture-off grant forget and nothing else.
@@ -652,6 +657,8 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
     };
     let sent = 0;
     let requests = 0;
+    // Never set back in a run, so a batch is sent again without its context at most once.
+    let withContext = true;
 
     for (;;) {
       if (now() - started > MAX_RUN_MS) return "out-of-time";
@@ -715,10 +722,17 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
           },
         },
         (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()),
+        withContext ? grant.clientId : undefined,
       );
       switch (outcome) {
         case "empty":
           return "sent";
+        case "context-refused":
+          withContext = false;
+          // The server read the body, so it took the token: a 401 after this is a new one.
+          refreshedFor401 = false;
+          fresh = false;
+          continue;
         case "answered":
         case "refused":
           sent += 1;
@@ -762,6 +776,9 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
           backOff(state.failures + 1, "sender.stopped");
           return "stopped";
         case "retry": {
+          // Not the first request with these tokens any more. refreshedFor401 stays: nothing says
+          // the server took them, and the run stops at the next 401 with every turn kept.
+          fresh = false;
           const failures = state.failures + 1;
           const answer: SendAnswer | undefined = last;
           const retryAfterMs = answer?.kind === "retry" ? answer.retryAfterMs : undefined;

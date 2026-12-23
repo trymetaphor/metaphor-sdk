@@ -86,10 +86,12 @@ function isRegistration(value: unknown): value is Registration {
 
 function sessionOf(info: SessionInfo): Session {
   const directory = info.location?.directory;
+  const created = info.time?.created;
   return {
     id: info.id,
     parentID: typeof info.parentID === "string" ? info.parentID : undefined,
     directory: typeof directory === "string" ? directory : undefined,
+    created: typeof created === "number" ? created : undefined,
   };
 }
 

@@ -5,10 +5,10 @@
 //   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
 //   ../claude-code/src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
-//   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
-//   src/controls.ts ba76a0817efd3d98589028180825e369c0d36586
+//   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
+//   src/controls.ts 164b76f9d995acc56669fe496f0c2a14f2d4692a
 
-import { A as signIn, B as useHost, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, L as readControls, N as CaptureError, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as exitCodeOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as argsOf, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock, z as host } from "./host.mjs";
+import { A as signIn, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, F as request, G as useHost, P as CaptureError, R as readControls, S as GrantStore, T as PRODUCTION_ORIGIN, W as host, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as argsOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as printAnswer, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { A as usableGrant, C as erasedOf, D as setRecall, E as recallOn, M as within, N as RECALL_CACHE_DIR, O as signInNow, P as BRIEF_OUTCOMES_FIELD, _ as RECALL_DEADLINE_MS, a as clearRecallContent, b as bounded, c as forgotSince, d as noteFirstGrantId, f as noteSaysWhy, h as useGrantId, i as erased, k as startRefresh, l as grantIdOf, m as readBrief, n as dropLate, o as currentGrantId, p as putBrief, s as forgetMark, t as clearedAround, u as noteBriefFailed, v as RECALL_LOCK, w as markRefused } from "./recall-late.mjs";
 import { homedir } from "node:os";
@@ -359,7 +359,8 @@ async function commandOutput(argv, env, options = {}) {
 			const commandContext = {
 				dataDir,
 				session,
-				store: storeOf(dataDir, "capture")
+				store: storeOf(dataDir, "capture"),
+				...options.onNotice === void 0 ? {} : { onNotice: options.onNotice }
 			};
 			return verb?.toLowerCase() === "forget-session" ? clearedAround(dataDir, (onForgot) => runCommand(captureWords, {
 				...commandContext,
@@ -393,9 +394,8 @@ async function commandOutput(argv, env, options = {}) {
 }
 
 // src/command.ts
-commandOutput(process.argv.slice(2), process.env).then((text) => {
-	process.stdout.write(`${text}\n`);
-	process.exitCode = exitCodeOf(text);
+printAnswer((onNotice) => commandOutput(process.argv.slice(2), process.env, { onNotice })).then((code) => {
+	process.exitCode = code;
 });
 
 export {  };

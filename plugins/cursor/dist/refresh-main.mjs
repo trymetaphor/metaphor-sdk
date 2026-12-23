@@ -5,7 +5,7 @@
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   src/refresh-main.ts 02ff2a68da9962ca106e4b7cff020e5d359d6f99
 
-import { B as useHost, D as RECALL_SCOPE, O as refresh, S as GrantStore, j as dataDirOf, k as revoke, n as CURSOR, x as takeLock, y as claimSpend } from "./host.mjs";
+import { D as RECALL_SCOPE, G as useHost, O as refresh, S as GrantStore, j as dataDirOf, k as revoke, n as CURSOR, x as takeLock, y as claimSpend } from "./host.mjs";
 import { E as recallOn, a as clearRecallContent, j as wasRefused, n as dropLate, v as RECALL_LOCK, x as clearRefused, y as REFRESH_MARGIN_MS } from "./recall-late.mjs";
 
 // ../claude-code/src/refresh.ts

@@ -48,11 +48,15 @@ export const MAX_SESSIONS = 1000;
 /** An automation's run, which no person is at (OpenCode's own `isRunSession`). */
 export const RUN_SESSION_PREFIX = "ses_aut_";
 
-/** What OpenCode says of a session: its ID, its parent if it is a subagent's, and its folder. */
+/**
+ * What OpenCode says of a session: its ID, its parent if it is a subagent's, its folder, and when it
+ * was created, in milliseconds.
+ */
 export interface Session {
   readonly id: string;
   readonly parentID?: string | undefined;
   readonly directory?: string | undefined;
+  readonly created?: number | undefined;
 }
 
 /** One entry of what a session holds, as OpenCode's `session.context` lists it. */
@@ -249,6 +253,8 @@ export class Core {
     const cwd = input.session.directory;
     const turn = promptIdOf(input.messageID);
     const startedAt = input.startedAt ?? this.#clock();
+    // The same moment by the wall clock: reading the remotes can take a while.
+    const started = Math.floor(this.#now() - (this.#clock() - startedAt));
     try {
       await this.#readRemotes(dataDir, cwd, startedAt);
     } catch {
@@ -264,7 +270,17 @@ export class Core {
           subagent: input.session.parentID !== undefined,
           text: input.text,
         },
-        { env, home, now: this.#now() },
+        // OpenCode's hook runs at Enter, but its desktop app sends a queued prompt again when one
+        // before it is edited. So a prompt carries the new fields only in a session created after
+        // the person was told (told.ts in the core). The queue is OpenCode's own and outlives it,
+        // so opening a session again is no start. With no time, the ledger holds none either.
+        {
+          env,
+          home,
+          now: this.#now(),
+          started,
+          ...(input.session.created === undefined ? {} : { sessionStarted: input.session.created }),
+        },
       );
       // Only a prompt capture kept, or skipped as small talk, has a reply to wait for. So a reply
       // is never kept alone when capture was off at the prompt and turned on before the reply, nor
@@ -389,6 +405,7 @@ export class Core {
       return;
     }
     read();
+    const now = this.#now();
     try {
       handle(
         {
@@ -399,7 +416,7 @@ export class Core {
           subagent: input.session.parentID !== undefined,
           text,
         },
-        { env: envFor(dataDir, true, this.#options.env), home, now: this.#now() },
+        { env: envFor(dataDir, true, this.#options.env), home, now, started: now },
       );
       if (!captureOn(dataDir)) return;
     } catch {

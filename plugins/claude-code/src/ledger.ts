@@ -6,6 +6,10 @@
 // nothing of the text (keys.ts). A key is written when its turn is spooled, whether or not it
 // reaches the server: forgetting a key the server never kept forgets nothing.
 //
+// For an agent whose session's start decides what a turn may carry (told.ts), it also holds the
+// starts since the person was told, `start <time>`, and the prompts sent after that, `told <key>`,
+// so a reply follows its own prompt. Readers of keys pass over both.
+//
 // An append of a short line is atomic, as counts.log is, so hooks running at once don't lose
 // each other's keys. A forget moves a ledger aside before it reads it (takeKeys). Files are 0600
 // in a 0700 directory. A ledger not written for 30 days is deleted, and turning capture off
@@ -35,7 +39,7 @@ import { writeAtomic } from "./spool.ts";
 export const LEDGER_DIR = "sessions";
 /** A ledger not written for this long is deleted. */
 export const LEDGER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-/** One ledger stops growing here: about 27,000 keys. Keys past it can't be forgotten by session. */
+/** One ledger stops growing here: about 18,000 keys. Keys past it can't be forgotten by session. */
 const MAX_LEDGER_BYTES = 1024 * 1024;
 
 /** Keys taken by a forget-session that has not finished. */
@@ -60,6 +64,54 @@ function fileOf(session: SessionId): string {
 
 /** Notes that `session` spooled the turn `key`. */
 export function record(dataDir: string, session: SessionId, key: TurnKey): void {
+  append(dataDir, session, key);
+}
+
+const TOLD = "told ";
+
+/**
+ * Notes that the person had been told before they sent the prompt `key`. False when it can't be
+ * written: the turn then goes without the fields, and is still kept.
+ */
+export function recordTold(dataDir: string, session: SessionId, key: TurnKey): boolean {
+  try {
+    append(dataDir, session, `${TOLD}${key}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether recordTold noted `key`. False when it can't be read, or a forget took it. */
+export function wasTold(dataDir: string, session: SessionId, key: TurnKey): boolean {
+  return linesOf(dataDir, session).includes(`${TOLD}${key}`);
+}
+
+const START = /^start (\d{1,16})$/;
+
+/** Notes that `session` was started or resumed at `at`. */
+export function recordStart(dataDir: string, session: SessionId, at: number): void {
+  append(dataDir, session, `start ${at}`);
+}
+
+/** When `session` was last started, or undefined with no start that can be read. */
+export function startedAt(dataDir: string, session: SessionId): number | undefined {
+  const last = linesOf(dataDir, session)
+    .flatMap((line) => START.exec(line)?.[1] ?? [])
+    .at(-1);
+  return last === undefined ? undefined : Number(last);
+}
+
+function linesOf(dataDir: string, session: SessionId): string[] {
+  try {
+    const path = join(dataDir, LEDGER_DIR, fileOf(session));
+    return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
+  } catch {
+    return [];
+  }
+}
+
+function append(dataDir: string, session: SessionId, line: string): void {
   const path = join(ledgerDir(dataDir), fileOf(session));
   // O_NOFOLLOW refuses a ledger that is a symlink, which could append somewhere else.
   const fd = openSync(
@@ -71,7 +123,7 @@ export function record(dataDir: string, session: SessionId, key: TurnKey): void 
     const stat = fstatSync(fd);
     if (!stat.isFile()) throw new Error("A ledger is not a file");
     if (stat.size >= MAX_LEDGER_BYTES) return;
-    writeSync(fd, `${key}\n`);
+    writeSync(fd, `${line}\n`);
   } finally {
     closeSync(fd);
   }

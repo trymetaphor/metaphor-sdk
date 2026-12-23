@@ -3,13 +3,14 @@
 // passes `--typed`: the person's words come from the UserPromptExpansion hook (typed.ts), never
 // from the command line, which a shell reads.
 //
-// It prints what the controls say, and exits 1 for words it doesn't know or an
-// unexpected error. Claude Code then shows the person the text as a failed command.
+// It prints what the controls say, and exits 1 for words it doesn't know, an unexpected error or
+// a text that couldn't be printed. Claude Code then shows the person the text as a failed command.
 
-import { exitCodeOf } from "./command.ts";
 import { commandOutput } from "./controls.ts";
+import { printAnswer } from "./print.ts";
 
-void commandOutput(process.argv.slice(2), process.env).then((text) => {
-  process.stdout.write(`${text}\n`);
-  process.exitCode = exitCodeOf(text);
+void printAnswer((onNotice) =>
+  commandOutput(process.argv.slice(2), process.env, undefined, undefined, onNotice),
+).then((code) => {
+  process.exitCode = code;
 });

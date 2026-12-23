@@ -9,6 +9,10 @@
 //   as a retry. Backoff and Retry-After are the run loop's (src/sender.ts).
 // - 401 keeps everything: the run loop refreshes the token once and sends again.
 // - any other 403 keeps everything and stops, since it may be about the token, not the turns.
+// - a 400 `invalid-request` to a batch that said its conversation or pasted parts keeps
+//   everything: a server from before those fields refuses the whole body for them. The run loop
+//   sends the rest of its run without them, so the batch goes once more, and a second 400 is any
+//   other refusal.
 // - any other refusal drops the batch, counted, since sending it again gets the same answer.
 //
 // A run killed during a send leaves the spool as it was, so the next flush sends the same turns
@@ -23,11 +27,19 @@ import {
   CAPTURE_ANCHOR,
   type CaptureClient,
   MAX_CAPTURE_COUNT,
+  type PastedPart,
 } from "@metaphorlabs/contract/capture";
 import { MAX_TURN_TEXT } from "./clean.ts";
 import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";
-import { isTurnKey, type Role, type TurnKey, turnKey } from "./keys.ts";
+import {
+  type ConversationId,
+  conversationId,
+  isTurnKey,
+  type Role,
+  type TurnKey,
+  turnKey,
+} from "./keys.ts";
 import { type Exclusions, stillAllowed } from "./policy.ts";
 import {
   answeredCounts,
@@ -46,10 +58,19 @@ import { PLUGIN_VERSION } from "./version.ts";
 export const MAX_BATCH_TURNS = 20;
 export const MAX_BATCH_BYTES = 256 * 1024;
 
+/** One turn as it is sent. The two optional fields are what a client ID adds (bodyOf). */
+export interface CaptureTurn {
+  readonly key: TurnKey;
+  readonly role: Role;
+  readonly text: string;
+  readonly conversation?: ConversationId;
+  readonly pasted?: readonly PastedPart[];
+}
+
 export interface CaptureBody {
   readonly client: CaptureClient;
   readonly plugin_version: string;
-  readonly turns: readonly { readonly key: TurnKey; readonly role: Role; readonly text: string }[];
+  readonly turns: readonly CaptureTurn[];
   readonly counts?: Partial<Record<(typeof SENT_COUNTS)[number], number>> & { anchor?: string };
 }
 
@@ -67,7 +88,8 @@ export type SendAnswer =
   | { readonly kind: "unauthorized" }
   /** A refusal that may be about the sign-in rather than the turns: keep them, and stop. */
   | { readonly kind: "stop" }
-  | { readonly kind: "refused" };
+  /** `invalid` when the server couldn't read the body as a capture: 400 `invalid-request`. */
+  | { readonly kind: "refused"; readonly invalid?: true };
 
 export interface Sender {
   send(body: CaptureBody): Promise<SendAnswer>;
@@ -76,10 +98,13 @@ export interface Sender {
 /**
  * The request body for `turns`, with the counts the server reads. A count is sent as at most
  * MAX_CAPTURE_COUNT, which the server takes; the rest of it is lost once the server answers.
+ * With `clientId`, the sign-in's, each turn kept after the person was told of them (told.ts) also
+ * says its conversation and pasted parts, where they are known.
  */
 export function bodyOf(
   turns: readonly SpooledTurn[],
   counts: Partial<Record<Count, number>> & { readonly anchor?: string },
+  clientId?: string,
 ): CaptureBody {
   const sent: Partial<Record<(typeof SENT_COUNTS)[number], number>> & { anchor?: string } = {};
   for (const name of SENT_COUNTS) {
@@ -97,7 +122,17 @@ export function bodyOf(
   return {
     client: host().client,
     plugin_version: PLUGIN_VERSION,
-    turns: turns.map(({ key, role, text }) => ({ key, role, text })),
+    turns: turns.map(({ key, role, text, context, session, pasted }) => ({
+      key,
+      role,
+      text,
+      ...(clientId === undefined || context !== true
+        ? {}
+        : {
+            ...(session === undefined ? {} : { conversation: conversationId(clientId, session) }),
+            ...(pasted === undefined ? {} : { pasted }),
+          }),
+    })),
     ...(Object.keys(sent).length > 0 ? { counts: sent } : {}),
   };
 }
@@ -105,12 +140,12 @@ export function bodyOf(
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
 /** The oldest turns that fit one request. A turn is at most MAX_TURN_TEXT, so one always fits. */
-export function nextBatch(turns: readonly SpooledTurn[]): SpooledTurn[] {
+export function nextBatch(turns: readonly SpooledTurn[], clientId?: string): SpooledTurn[] {
   const batch: SpooledTurn[] = [];
   for (const turn of turns) {
     if (batch.length === MAX_BATCH_TURNS) break;
     // Room for the envelope and the counts: a few hundred bytes.
-    if (bytes(bodyOf([...batch, turn], {})) > MAX_BATCH_BYTES - 1024) break;
+    if (bytes(bodyOf([...batch, turn], {}, clientId)) > MAX_BATCH_BYTES - 1024) break;
     batch.push(turn);
   }
   return batch;
@@ -151,26 +186,31 @@ function sendable(turn: SpooledTurn): boolean {
 /**
  * Sends one batch of the spool through `sender` and applies the answer. Returns what happened,
  * so the run loop can decide whether to send the next batch now. The turns `held` names, of
- * those read for this batch, stay spooled and are not sent.
+ * those read for this batch, stay spooled and are not sent. `context-refused` keeps the batch, to
+ * be flushed again with no `clientId`.
  */
 export async function flush(
   dataDir: string,
   sender: Sender,
   held: (turns: readonly SpooledTurn[]) => ReadonlySet<TurnKey>,
-): Promise<SendAnswer["kind"] | "empty"> {
+  clientId?: string,
+): Promise<SendAnswer["kind"] | "empty" | "context-refused"> {
   const all = spooled(dataDir);
   const bad = all.filter((turn) => !sendable(turn));
   unspoolSent(dataDir, bad);
   const good = all.filter(sendable);
   const out = held(good);
-  const batch = nextBatch(good.filter((turn) => !out.has(turn.key)));
+  const batch = nextBatch(
+    good.filter((turn) => !out.has(turn.key)),
+    clientId,
+  );
   if (batch.length === 0) return "empty";
   const counts = takeCounts(
     dataDir,
     batch.map((turn) => turn.key),
     all.filter(sendable).map((turn) => turn.key),
   );
-  const body = bodyOf(batch, counts);
+  const body = bodyOf(batch, counts, clientId);
   const answer = await sender.send(body);
   switch (answer.kind) {
     case "answered": {
@@ -204,6 +244,12 @@ export async function flush(
     case "stop":
       return answer.kind;
     case "refused":
+      if (
+        answer.invalid === true &&
+        body.turns.some((turn) => turn.conversation !== undefined || turn.pasted !== undefined)
+      ) {
+        return "context-refused";
+      }
       unspoolSent(dataDir, batch);
       for (const _ of batch) count(dataDir, "spool_dropped");
       return answer.kind;
@@ -262,7 +308,9 @@ export function answerOf(
     const wait = retryAfterOf(retryAfter, now);
     return wait === undefined ? { kind: "retry" } : { kind: "retry", retryAfterMs: wait };
   }
-  return { kind: "refused" };
+  return status === 400 && fieldOf(fieldOf(json, "error"), "code") === "invalid-request"
+    ? { kind: "refused", invalid: true }
+    : { kind: "refused" };
 }
 
 /** Sends captures to the MCP host `origin` with `accessToken`. */

@@ -12,6 +12,7 @@ import {
   argsOf,
   failedText,
   GrantStore,
+  type Notice,
   noDataText,
   offTargets,
   runCommand,
@@ -43,6 +44,8 @@ export interface ControlsOptions {
   readonly platform?: NodeJS.Platform;
   /** Builds the store for `dataDir`'s capture or recall sign-in. The keychain's by default. */
   readonly storeOf?: (dataDir: string, slot: "capture" | "recall") => GrantStore;
+  /** Takes the notice the answer holds, to say later whether it went out (printAnswer). */
+  readonly onNotice?: (notice: Notice) => void;
 }
 
 const keychainStore = (dataDir: string, slot: "capture" | "recall"): GrantStore =>
@@ -70,7 +73,12 @@ export async function commandOutput(
     const recall = (recallWords: readonly string[]) =>
       runRecallCommand(recallWords, { dataDir, store: storeOf(dataDir, "recall") });
     const capture = (captureWords: readonly string[]) => {
-      const commandContext = { dataDir, session, store: storeOf(dataDir, "capture") };
+      const commandContext = {
+        dataDir,
+        session,
+        store: storeOf(dataDir, "capture"),
+        ...(options.onNotice === undefined ? {} : { onNotice: options.onNotice }),
+      };
       // What recall holds here, or is still asking for, may be what the command forgets.
       return verb?.toLowerCase() === "forget-session"
         ? clearedAround(dataDir, (onForgot) =>

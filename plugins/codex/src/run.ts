@@ -12,6 +12,7 @@ import {
   count,
   dataDirOf,
   handle,
+  processStarted,
   readControls,
   signedIn,
   useHost,
@@ -65,7 +66,7 @@ export function run(stdin: string | undefined, env: Env): void {
       countUnreadable(env);
       return;
     }
-    handle(input, { env, home: homedir(), now: Date.now() });
+    handle(input, { env, home: homedir(), now: Date.now(), started: processStarted() });
   } catch {
     // The turn is lost; the count says so. The error may hold a path or text, so it is not
     // written anywhere.

@@ -19,6 +19,7 @@ import {
   type Grant,
   GrantStore,
   SIGNED_IN_FILE,
+  SPOOL_DIR,
   spooled,
   takeCounts,
   useHost,
@@ -28,6 +29,9 @@ import { RECALL_CACHE_DIR, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { runRecallCommand } from "@metaphorlabs/plugin-core/recall-command";
 import { erased, forgotten } from "@metaphorlabs/plugin-core/recall-late";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LEDGER_DIR } from "../../claude-code/src/ledger.ts";
+import { TOLD_FILE } from "../../claude-code/src/told.ts";
+import { toldLongAgo } from "../../claude-code/test/fixtures.ts";
 import { commandOutput } from "../src/controls.ts";
 import {
   attendedSession,
@@ -247,6 +251,73 @@ describe("capture", () => {
     expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
   });
 
+  it("keeps the reply to small talk when the telling can't be noted, without the fields", async () => {
+    captureOn();
+    toldLongAgo(dataDir);
+    // A file where the ledgers' folder goes.
+    writeFileSync(join(dataDir, LEDGER_DIR), "");
+    const plugin = core();
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: "go ahead" });
+    expect(plugin.idleTurn(SESSION, [])).toBe(MESSAGE);
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    const kept = spooled(dataDir);
+    expect(kept.map((entry) => [entry.role, entry.text])).toEqual([["assistant", REPLY]]);
+    expect(kept.some((entry) => "context" in entry)).toBe(false);
+  });
+
+  it("keeps a prompt without the conversation when the telling can't be noted for its reply", async () => {
+    captureOn();
+    toldLongAgo(dataDir);
+    // A file where the ledgers' folder goes.
+    writeFileSync(join(dataDir, LEDGER_DIR), "");
+    const plugin = core();
+    const since = session({ created: NOW - 1 });
+    await plugin.onPrompt({ session: since, messageID: MESSAGE, text: PROMPT });
+    expect(spooled(dataDir).map((entry) => [entry.text, "context" in entry])).toEqual([
+      [PROMPT, false],
+    ]);
+  });
+
+  it("sends no conversation with a prompt whose hook started before the person was told", async () => {
+    captureOn();
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${NOW - 50}\n`);
+    // The hook has run for `ran` ms when the prompt reaches capture.
+    const carries = async (ran: number) => {
+      rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+      const plugin = core({ clock: () => 1000 });
+      const startedAt = 1000 - ran;
+      const since = session({ created: NOW - 49 });
+      await plugin.onPrompt({ session: since, messageID: MESSAGE, text: PROMPT, startedAt });
+      return spooled(dataDir).map((turn) => turn.context === true);
+    };
+    expect(await carries(51)).toEqual([false]);
+    expect(await carries(50)).toEqual([false]);
+    expect(await carries(49)).toEqual([true]);
+  });
+
+  it("sends the conversation only in a session created after the person was told", async () => {
+    captureOn();
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${NOW - 50}\n`);
+    const carries = async (created: number | undefined) => {
+      rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+      const plugin = core();
+      const own = session({ created });
+      await plugin.onPrompt({ session: own, messageID: MESSAGE, text: PROMPT });
+      plugin.onReply({ session: own, turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+      return spooled(dataDir).map((turn) => [turn.role, turn.context === true]);
+    };
+    const both = (carried: boolean) => [
+      ["user", carried],
+      ["assistant", carried],
+    ];
+    expect(await carries(undefined)).toEqual(both(false));
+    expect(await carries(NOW - 51)).toEqual(both(false));
+    expect(await carries(NOW - 50)).toEqual(both(false));
+    expect(await carries(Date.now() + HOUR)).toEqual(both(false));
+    rmSync(join(dataDir, LEDGER_DIR), { recursive: true, force: true });
+    expect(await carries(NOW - 49)).toEqual(both(true));
+  });
+
   it("keeps a turn once, however often it is handed over", async () => {
     captureOn();
     const plugin = core();
@@ -296,6 +367,16 @@ describe("capture", () => {
       text: PROMPT,
     });
     expect(spooled(dataDir).map((turn) => turn.text)).toEqual([PROMPT]);
+  });
+
+  it("says nothing of pastes, which OpenCode doesn't mark", async () => {
+    captureOn();
+    const env = { AI_AGENT: "claude-code_2-1-353_harness", CLAUDE_CODE_ENTRYPOINT: "cli" };
+    const text = 'Why?\n<pasted_content id="1">\nthe log\n</pasted_content id="1">';
+    await core({ env }).onPrompt({ session: session(), messageID: MESSAGE, text });
+    const kept = spooled(dataDir);
+    expect(kept.map((turn) => turn.text)).toEqual(["Why?\nthe log"]);
+    expect(kept.some((turn) => "pasted" in turn)).toBe(false);
   });
 
   it("keeps nothing and sends nothing while capture is off", async () => {

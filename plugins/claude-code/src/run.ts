@@ -1,18 +1,20 @@
 // What every hook's command (src/hook.ts) does with the hook's JSON on stdin.
 //
 // A hook must never block, slow or change the person's session beyond what it adds. It prints
-// one thing only: for SessionStart and UserPromptSubmit, when recall has lines or notes to add,
-// Claude Code's JSON with them as additionalContext, which the interface doesn't show. Otherwise
-// it prints nothing, to stdout or stderr: Claude Code reads a hook's stdout as instructions, and
+// Claude Code's JSON, with at most two things in it. For SessionStart and UserPromptSubmit, when
+// recall has lines or notes to add, they go as additionalContext, which the interface doesn't
+// show. Once, a prompt's hook also tells the person what capture now sends (notice.ts), as
+// systemMessage, which the interface shows and the agent isn't given. Otherwise it prints nothing, to stdout or stderr: Claude Code reads a hook's stdout as instructions, and
 // its stderr can reach the person or the model. It always exits 0, as soon as its answer is out.
 // An error is counted as `hook_errors` and the turn is skipped, so a failure stops capture rather
 // than the session. No turn text is ever printed but recalled lines, in the JSON.
 
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
-import { dataDirOf, handle } from "./capture.ts";
+import { dataDirOf, type Handled, handle } from "./capture.ts";
 import type { Fetch, GrantStore, HookInput } from "./core.ts";
 import { host, useHost } from "./host.ts";
+import { claimNotice, type Notice } from "./notice.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf, sessionIdOf } from "./payload.ts";
 import { readControls, readRemotes, remotesNeeded, remotesRootOf } from "./policy.ts";
 import { marked, type StartRefresh, type Trace } from "./recall.ts";
@@ -41,12 +43,17 @@ function countError(env: Env): void {
 }
 
 /** Captures `input`. Never throws: a failure is counted and the turn is lost. */
-function capture(input: HookInput, env: Env, home: string, now: number): void {
+function capture(
+  input: HookInput,
+  env: Env,
+  at: { readonly home: string; readonly now: number },
+): Handled | undefined {
   try {
-    handle(input, { env, home, now });
+    return handle(input, { env, ...at });
   } catch {
     // The error itself may hold a path or text, so it is not written anywhere.
     countError(env);
+    return undefined;
   }
 }
 
@@ -79,7 +86,7 @@ export function run(stdin: string | undefined, env: Env): void {
   const hook = otherAgentRan(input.raw, env)
     ? { kind: "other-agent" as const }
     : hookInputOf(input.raw);
-  if (hook !== undefined) capture(hook, env, homedir(), Date.now());
+  if (hook !== undefined) capture(hook, env, { home: homedir(), now: Date.now() });
   tidyTyped(input.raw, env);
 }
 
@@ -123,33 +130,73 @@ async function readRemotesAhead(
   return () => useHost(previous);
 }
 
-/** Claude Code's answer adding `text` as context to `event`, or nothing to print. */
+/**
+ * Claude Code's answer adding `text` as context to `event` and showing the person `line`, or
+ * nothing to print.
+ */
 function added(
   event: "SessionStart" | "UserPromptSubmit",
   text: string | undefined,
+  line?: string,
 ): string | undefined {
-  if (text === undefined) return undefined;
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+  if (text === undefined && line === undefined) return undefined;
+  return JSON.stringify({
+    ...(text === undefined
+      ? {}
+      : { hookSpecificOutput: { hookEventName: event, additionalContext: text } }),
+    ...(line === undefined ? {} : { systemMessage: line }),
+  });
 }
 
-/** Runs every part of the hook on `stdin`: what to print, or undefined for nothing. Never throws. */
+/** The notice to print with a prompt that was just kept. Never throws: recall's answer goes out. */
+function noticeWith(dataDir: string, env: Env): Notice | undefined {
+  if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return undefined;
+  try {
+    return claimNotice(dataDir);
+  } catch {
+    countError(env);
+    return undefined;
+  }
+}
+
+/** What a hook prints, and what to call once it is out, or failed to go out. */
+export interface HookAnswer {
+  readonly out: string | undefined;
+  readonly done?: (shown: boolean) => void;
+}
+
+const NOTHING: HookAnswer = { out: undefined };
+
+/** answerHook, for a caller that has shown the answer once it has it. */
 export async function runHook(
   stdin: string | undefined,
   env: Env,
   options: RunOptions = {},
 ): Promise<string | undefined> {
+  const { out, done } = await answerHook(stdin, env, options);
+  done?.(true);
+  return out;
+}
+
+/** Runs every part of the hook on `stdin`. Never throws. */
+export async function answerHook(
+  stdin: string | undefined,
+  env: Env,
+  options: RunOptions = {},
+): Promise<HookAnswer> {
   const home = options.home ?? homedir();
   const now = options.now ?? Date.now();
+  const at = { home, now };
   try {
     const input = parsed(stdin);
     marked(options.trace, "parsed");
-    if (input === undefined) return undefined;
+    if (input === undefined) return NOTHING;
     // First, before recall can take its time.
     tidyTyped(input.raw, env);
     // Another agent running this plugin's hooks gets nothing from recall, and capture counts it.
     if (otherAgentRan(input.raw, env)) {
-      capture({ kind: "other-agent" }, env, home, now);
-      return undefined;
+      capture({ kind: "other-agent" }, env, at);
+      return NOTHING;
     }
     const dataDir = dataDirOf(env);
     const context = (dir: string): HookContext => ({
@@ -169,25 +216,25 @@ export async function runHook(
 
     const recallInput = recallHookInputOf(input.raw);
     if (recallInput !== undefined) {
-      if (dataDir === undefined) return undefined;
+      if (dataDir === undefined) return NOTHING;
       if (recallInput.kind === "forget-tool") {
         forgotten(dataDir);
-        return undefined;
+        return NOTHING;
       }
       const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);
       try {
-        return added("SessionStart", sessionStart(recallInput, context(dataDir)));
+        return { out: added("SessionStart", sessionStart(recallInput, context(dataDir))) };
       } finally {
         restore();
       }
     }
 
     const hook = hookInputOf(input.raw);
-    if (hook === undefined) return undefined;
+    if (hook === undefined) return NOTHING;
     if (hook.kind !== "prompt") {
-      capture(hook, env, home, now);
+      capture(hook, env, at);
       if (dataDir !== undefined && hook.kind === "session-end") endSession(dataDir, hook.session);
-      return undefined;
+      return NOTHING;
     }
     const clock = options.clock ?? (() => performance.now());
     // Git has a bound of its own: recall waits for nothing, but a list that names a remote can't
@@ -195,20 +242,23 @@ export async function runHook(
     const left = PROMPT_REMOTES_MS - (clock() - (options.startedAt ?? 0));
     const restore = await readRemotesAhead(dataDir, hook.cwd, left);
     try {
-      capture(hook, env, home, now);
+      const handled = capture(hook, env, at);
       marked(options.trace, "spooled");
-      if (dataDir === undefined || hook.subagent) return undefined;
+      if (dataDir === undefined || hook.subagent) return NOTHING;
       const result = await promptRecall(
         { session: hook.session, turn: hook.turn, cwd: hook.cwd, text: hook.text },
         context(dataDir),
       );
-      return added("UserPromptSubmit", result.block);
+      // After recall, so it takes none of recall's time.
+      const notice = handled === "kept" ? noticeWith(dataDir, env) : undefined;
+      const out = added("UserPromptSubmit", result.block, notice?.line);
+      return notice === undefined ? { out } : { out, done: notice.done };
     } finally {
       restore();
     }
   } catch {
     countError(env);
-    return undefined;
+    return NOTHING;
   }
 }
 
@@ -227,7 +277,13 @@ export async function main(): Promise<void> {
   } catch {
     stdin = undefined;
   }
-  const out = await runHook(stdin, process.env);
+  const { out, done } = await answerHook(stdin, process.env);
   if (out === undefined) process.exit(0);
-  process.stdout.write(`${out}\n`, () => process.exit(0));
+  process.stdout.write(`${out}\n`, (error) => {
+    try {
+      done?.(error === undefined || error === null);
+    } finally {
+      process.exit(0);
+    }
+  });
 }

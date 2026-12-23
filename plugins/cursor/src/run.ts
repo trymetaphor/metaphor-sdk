@@ -22,10 +22,14 @@
 
 import { homedir } from "node:os";
 import {
+  type Context,
   count,
+  dataDirOf,
   type Fetch,
   type GrantStore,
   handle,
+  processStarted,
+  type SessionId,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { dropCache, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
@@ -46,6 +50,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export interface RunOptions {
   readonly home?: string;
   readonly now?: number;
+  /** When the hook started, by the wall clock, in whole milliseconds. `now` unless given. */
+  readonly started?: number;
   readonly platform?: NodeJS.Platform;
   /** Recall's, for tests. */
   readonly fetch?: Fetch;
@@ -63,6 +69,24 @@ function quietFor(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "object" || raw === null) return {};
   const event = Object.getOwnPropertyDescriptor(raw, "hook_event_name")?.value;
   return event === "beforeSubmitPrompt" || event === "sessionStart" ? { ...PROCEED } : {};
+}
+
+/**
+ * Notes when a session a person is at started. Cursor doesn't say when a prompt sent while it is
+ * busy reaches its hook, so only a session begun after the person was told what capture sends
+ * carries it (told.ts in the core). A failure is counted, and the session is still marked attended.
+ */
+function noteStart(session: SessionId, context: Context): void {
+  const { env } = context;
+  try {
+    handle(
+      { kind: "session-start", session },
+      { ...context, env: { ...env, [ATTENDED_ENV]: "1" } },
+    );
+  } catch {
+    const dataDir = dataDirOf(env);
+    if (dataDir !== undefined) count(dataDir, "hook_errors");
+  }
 }
 
 /** Counts an unreadable input, only while capture is on, so nothing piles up while it is off. */
@@ -109,12 +133,13 @@ export async function run(
     }
     // A reply held while capture was on is never kept once it is off.
     if (dataDir !== undefined && !captureOn(dataDir)) dropAll(dataDir);
-    const context = { env: hookEnv, home, now };
+    const context = { env: hookEnv, home, now, started: options.started ?? now };
 
     switch (input.kind) {
       case "session-start": {
         // Only Cursor's own word that a person is at the session marks it attended.
         if (input.background) return JSON.stringify(PROCEED);
+        if (input.session !== undefined) noteStart(input.session, context);
         const said = dataDir === undefined ? undefined : sessionContextOf(dataDir, hookEnv);
         return JSON.stringify({
           ...PROCEED,
@@ -235,6 +260,6 @@ export async function main(): Promise<void> {
   } catch {
     stdin = undefined;
   }
-  const out = await run(stdin, process.env);
+  const out = await run(stdin, process.env, { started: processStarted() });
   process.stdout.write(`${out}\n`, () => process.exit(0));
 }

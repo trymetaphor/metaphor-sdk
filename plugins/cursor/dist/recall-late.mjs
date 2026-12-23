@@ -8,11 +8,11 @@
 //   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
 //   ../claude-code/src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
 
-import { G as clean, I as excluded, K as stripImagePlaceholders, L as readControls, P as request, S as GrantStore, T as PRODUCTION_ORIGIN, w as recallSignedIn, z as host } from "./host.mjs";
+import { F as request, K as clean, L as excluded, R as readControls, S as GrantStore, T as PRODUCTION_ORIGIN, W as host, q as stripImagePlaceholders, w as recallSignedIn } from "./host.mjs";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 // ../../contract/src/hooks.ts

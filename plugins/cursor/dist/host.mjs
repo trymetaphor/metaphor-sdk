@@ -4,25 +4,31 @@
 //   ../../contract/src/capture.ts 44de45f6a9b0565e9451dbcea05285d000c3961f
 //   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
-//   ../claude-code/src/attended.ts d0beaf7ee9f83d8cf2e81a68418a42acb6007a45
-//   ../claude-code/src/capture.ts 74435cd578b5f8595caf8aa4d8288601d80be45e
-//   ../claude-code/src/clean.ts 368175c1033df672761c983af0585c52592e0115
-//   ../claude-code/src/command.ts 3b08309cec992b2d2384be952fcc452296b7c2cf
-//   ../claude-code/src/core.ts d147ff6b5a3737215dda5a97b94d42a0933b9245
+//   ../claude-code/src/agent-process.ts 76f4109a680b0fc956ed0a918b5c90a0acdcd8c3
+//   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
+//   ../claude-code/src/capture.ts daef470f42853aa392b8e9a4ed13263d02217259
+//   ../claude-code/src/clean.ts 6c21b0786c0c7645aaf32b53c2df3573be7d2c28
+//   ../claude-code/src/command.ts f6a651eea0b6b476baa130082020fb7779c000a4
+//   ../claude-code/src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   ../claude-code/src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
-//   ../claude-code/src/host.ts 8215ef1da64eb5cd5de2f2ad8e51f1073c88a0ab
+//   ../claude-code/src/host.ts 1d4722a30a06a17fd64b1571e5051acc24c6e857
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
-//   ../claude-code/src/keys.ts 9f6155b932fac707f104997be110543c78005cd7
-//   ../claude-code/src/ledger.ts 676284cdc11759d1fc5846fc39cc858a6c924d09
+//   ../claude-code/src/keys.ts 67412b58cb99c4d105856aa3a60ee736a7432ba4
+//   ../claude-code/src/ledger.ts 3aee0e17a880e86fa90d070b633982de8556de18
 //   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
+//   ../claude-code/src/notice.ts d397cd08b3996427fe27cf18215eaee7172fc0a8
 //   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
-//   ../claude-code/src/payload.ts 3aeac00ac5d20a06320ef51e29fb641ac832f315
+//   ../claude-code/src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
+//   ../claude-code/src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
+//   ../claude-code/src/payload.ts e84d51eb3bd186314f7dfa86903bf697033d996d
 //   ../claude-code/src/policy.ts 10431e1fc7af7babeed5994f76747f79d5095da2
-//   ../claude-code/src/send.ts 6682e9cab454251345d78d7eb84bb7743c9f2d9c
-//   ../claude-code/src/sender.ts 7ab7b646c655599e7fabae4b41b97859f5c2dfc8
+//   ../claude-code/src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
+//   ../claude-code/src/send.ts 81aa362f1cbebb428ac6b5e4070792ea9061ca6c
+//   ../claude-code/src/sender.ts fbeb88a83d2c3d5f0aea41e4a95c7affd4a3bde3
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   ../claude-code/src/spool.ts ecab171af3dd50010a8c635645a41087d7449b88
+//   ../claude-code/src/spool.ts f841495737c16181e3043b17161fb1a0813ae71f
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
+//   ../claude-code/src/told.ts 1233411fabbfcb0399b1ac6fd4cda56f87e53ac8
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
 //   ../claude-code/src/version.ts ea65bec641480b8a252fa7b59705e04f20c3fdc3
 //   src/host.ts ca58cd0fdce4b2520b6bf72272712c1b48ab98ed
@@ -30,8 +36,8 @@
 import { homedir } from "node:os";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 
@@ -240,6 +246,306 @@ function mostlySecret(text) {
 	return text.length >= 200 && maskedShare(text) > .5;
 }
 
+// ../../contract/src/capture.ts
+/** The most pasted parts a turn may name. A plugin with more joins the nearest ones first. */
+const MAX_PASTED_PARTS = 50;
+/**
+* Whether `value` is the pasted parts of a text of `characters` characters: at most
+* MAX_PASTED_PARTS, each holding something, in order, and none over another. An empty list says
+* the client marks pastes and marked none in this turn. It doesn't promise that nothing was
+* pasted: a client can leave a short paste unmarked. A turn with no list comes from a client that
+* doesn't mark pastes, or from a plugin that can't tell.
+*/
+function isPastedParts(value, characters) {
+	if (!Array.isArray(value) || value.length > 50) return false;
+	const parts = value;
+	let end = 0;
+	for (const part of parts) {
+		if (typeof part !== "object" || part === null || Object.keys(part).length !== 2) return false;
+		const from = Object.hasOwn(part, "from") ? Reflect.get(part, "from") : void 0;
+		const to = Object.hasOwn(part, "to") ? Reflect.get(part, "to") : void 0;
+		if (!isPlace(from) || !isPlace(to) || from < end || to <= from) return false;
+		end = to;
+	}
+	return end <= characters;
+}
+const isPlace = (value) => Number.isSafeInteger(value);
+/**
+* The counts a plugin keeps on the machine and sends with its next capture, for turns it did not
+* send and sends that did not get through:
+*
+* - `skipped_headless`: turns of a run with no person at the keyboard.
+* - `skipped_subagent`: turns of a subagent.
+* - `skipped_denied`: turns in a folder the person told it to leave out.
+* - `skipped_paused`: turns while the person paused capture.
+* - `skipped_secret`: turns that were mostly a credential.
+* - `truncated`: turns cut to the longest a turn may be.
+* - `spool_dropped`: turns dropped from the machine's queue unsent: too old, too many, or refused.
+* - `retries`: sends that did not get through and were tried again.
+* - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
+*   documents it, a field missing, unknown or of another type, so it sent nothing rather than
+*   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
+*   the Claude Code plugin's hooks.
+* - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
+*   added, such as a message from another session or a background task's notice, or nothing.
+* - `skipped_small_talk`: the person's prompts that only acknowledged, agreed or greeted, such as
+*   "ok" or "thanks", which hold no fact to keep. Their replies are still sent.
+*/
+const CAPTURE_COUNTS = [
+	"skipped_headless",
+	"skipped_subagent",
+	"skipped_denied",
+	"skipped_paused",
+	"skipped_secret",
+	"truncated",
+	"spool_dropped",
+	"retries",
+	"skipped_unreadable",
+	"skipped_empty",
+	"skipped_small_talk"
+];
+/** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
+const MAX_CAPTURE_COUNT = 1e5;
+/**
+* The name under which a body's `counts` carries its anchor: the key of one turn in the same body,
+* which the counts ride with. A plugin sends the same counts with the same anchor until a 200 for
+* them reaches it, so a 200 lost on the way back sends them again. The server writes the counts
+* only when the anchor turn is newly kept by this request (`accepted`): sent again, the anchor is
+* `same`, and the counts are not written twice. Counts with no anchor, from a plugin before it,
+* are written as they always were. An older server reads counts name by name and ignores it, so
+* either side may deploy first.
+*/
+const CAPTURE_ANCHOR = "anchor";
+/**
+* What each double holds, in order (double1 is the first). `count` is 1 on every point.
+* `turns` is how many the body held, once it was read as a capture; `accepted`, `same` and
+* `conflicts` what became of those answered before the request ended. `sourceTokens` estimates
+* the accepted turns' size as the meter does. The rest are the plugin's own counts
+* (CAPTURE_COUNTS), written only when the capture is `ok`: a plugin sends them again after any
+* other answer, so counting them then would count them twice.
+*/
+const CAPTURE_DOUBLES = [
+	"count",
+	"turns",
+	"accepted",
+	"same",
+	"conflicts",
+	"sourceTokens",
+	...CAPTURE_COUNTS
+];
+
+// ../claude-code/src/pasted.ts
+const MARKER_LINE = /^<(\/?)pasted_content( [^\n>]*)?>\s*$/;
+/** The ID a marker line carries. An opener can carry more than its ID, such as a path. */
+const markerId = (attributes = "") => /^ id="([^"]*)"/.exec(attributes)?.[1] ?? attributes.trim();
+/** The marker lines of `text`, in order. */
+const markerLines = (text) => text.split("\n").filter((line) => MARKER_LINE.test(line)).map((line) => line.trimEnd()).join("\n");
+/**
+* `text` without the marker lines around pasted text, and where that text now is. The pasted text
+* is the person's own and stays. A part ends only at the close with its opener's own id. In a
+* session that marks pastes, Claude Code escapes a marker line that is itself pasted
+* (`<\/pasted_content`, seen on 2.1.353), so an opener or a close out of turn is unexpected: a part
+* with no close runs to the end, and a close with no opener takes in all that is before it. In a
+* session that marks none it escapes none either, so a pasted pair reads as Claude Code's own.
+* outsideMarks finds the pair out unless the paste also copied the two line breaks before it.
+*
+* `text` is what stripping injected blocks left of `prompt`. A tag typed before a paste can pair
+* with one inside it, and the block between them then holds a marker line. With any marker line
+* gone, no part can be placed, so all of `text` is one.
+*/
+function takePasteMarkers(text, prompt) {
+	const { text: kept, pasted } = placeParts(text);
+	return markerLines(text) === markerLines(prompt) ? {
+		text: kept,
+		pasted
+	} : {
+		text: kept,
+		pasted: within$1([{
+			from: 0,
+			to: Infinity
+		}], 0, kept.length)
+	};
+}
+/**
+* The parts between marker lines, and whether any marker line is not as Claude Code writes them: it
+* has no pair, or is an opener that doesn't follow two line breaks. Every opener Claude Code wrote
+* in the runs of 2.1.348 to 2.1.353 did, also at the start of a prompt and right after a close.
+*/
+function placeParts(text) {
+	const pasted = [];
+	const kept = [];
+	let length = 0;
+	let open;
+	let misplaced = false;
+	const end = (from, to) => {
+		if (to > from) pasted.push({
+			from,
+			to
+		});
+	};
+	const lines = text.split("\n");
+	for (const [at, line] of lines.entries()) {
+		const marker = MARKER_LINE.exec(line);
+		if (marker === null) {
+			kept.push(line);
+			length += line.length + 1;
+			continue;
+		}
+		const id = markerId(marker[2]);
+		if (marker[1] === "") {
+			misplaced ||= open !== void 0 || at < 2 || lines[at - 1] !== "";
+			open ??= {
+				id,
+				from: length
+			};
+		} else if (open === void 0) {
+			misplaced = true;
+			pasted.length = 0;
+			end(0, length);
+		} else if (open.id === id) {
+			end(open.from, length);
+			open = void 0;
+		} else misplaced = true;
+	}
+	if (open !== void 0) {
+		misplaced = true;
+		end(open.from, length);
+	}
+	const joined = kept.join("\n");
+	return {
+		text: joined,
+		pasted: within$1(pasted, 0, joined.length),
+		misplaced
+	};
+}
+/** A tag that names pasted text, however it is written: a marker line this file didn't read. */
+const PASTE_TAG = /<[\s\\/]*pasted[\s_-]*content/i;
+/** One line break, CRLF counting once. */
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/g;
+/**
+* What of the raw `prompt` lies outside its marked parts: its length in UTF-16 units, as Claude
+* Code counts a paste, its line breaks, and whether a paste tag is left that can't be taken for
+* Claude Code's own: one in it, or a marker line anywhere that is misplaced. The two breaks
+* Claude Code always adds before an opener are left out (measured on 2.1.353, also after breaks the
+* person typed). The one it adds after a close, when what follows starts with none, can't be told
+* from a typed one, so it counts.
+*/
+function outsideMarks(prompt) {
+	const { text, pasted, misplaced } = placeParts(prompt);
+	let length = 0;
+	let breaks = 0;
+	let tag = misplaced;
+	let at = 0;
+	for (const part of [...pasted, void 0]) {
+		let stretch = text.slice(at, part?.from ?? text.length);
+		if (part !== void 0) stretch = stretch.replace(/\n\n$/, "");
+		length += stretch.length;
+		breaks += stretch.match(LINE_BREAK)?.length ?? 0;
+		tag ||= PASTE_TAG.test(stretch);
+		at = part?.to ?? at;
+	}
+	return {
+		length,
+		breaks,
+		tag
+	};
+}
+/** `parts` cut to `from`..`to` and counted from `from`. */
+function within$1(parts, from, to) {
+	return parts.map((part) => ({
+		from: Math.max(part.from, from) - from,
+		to: Math.min(part.to, to) - from
+	})).filter((part) => part.to > part.from);
+}
+/** `marked` cut to `from`..`to`. */
+function sliceMarked(marked, from, to) {
+	return {
+		text: marked.text.slice(from, to),
+		pasted: within$1(marked.pasted, from, to)
+	};
+}
+/** `marked` without the white space at its ends, as `trim` takes it. */
+function trimMarked(marked) {
+	const from = marked.text.length - marked.text.trimStart().length;
+	return sliceMarked(marked, from, Math.max(from, marked.text.trimEnd().length));
+}
+/**
+* `rewrite` run on `marked`, for a rewrite that can only be run, not followed, such as masking
+* secrets. The text is always what `rewrite` makes of the whole. Rewriting it a stretch at a time,
+* cut where a part starts or ends, gives each part's new place, as long as the stretches join to
+* the same text. When they don't, a secret lies across a cut, and all of the text is one part.
+*/
+function rewriteMarked(marked, rewrite) {
+	const text = rewrite(marked.text);
+	if (marked.pasted.length === 0) return {
+		text,
+		pasted: []
+	};
+	if (text === marked.text) return marked;
+	const pasted = [];
+	let joined = "";
+	let at = 0;
+	for (const part of marked.pasted) {
+		joined += rewrite(marked.text.slice(at, part.from));
+		const from = joined.length;
+		joined += rewrite(marked.text.slice(part.from, part.to));
+		if (joined.length > from) pasted.push({
+			from,
+			to: joined.length
+		});
+		at = part.to;
+	}
+	joined += rewrite(marked.text.slice(at));
+	if (joined === text) return {
+		text,
+		pasted
+	};
+	return {
+		text,
+		pasted: within$1([{
+			from: 0,
+			to: text.length
+		}], 0, text.length)
+	};
+}
+/**
+* `marked`'s parts as the server reads them: counted in characters (code points), and at most
+* MAX_PASTED_PARTS, the parts with the least between them joined first.
+*/
+function pastedPartsOf(marked) {
+	const parts = [];
+	let unit = 0;
+	let points = 0;
+	const pointsAt = (to) => {
+		while (unit < to) {
+			unit += (marked.text.codePointAt(unit) ?? 0) > 65535 ? 2 : 1;
+			points += 1;
+		}
+		return points;
+	};
+	for (const part of marked.pasted) {
+		const from = pointsAt(part.from);
+		const to = pointsAt(part.to);
+		if (to > from) parts.push({
+			from,
+			to
+		});
+	}
+	const extra = parts.length - 50;
+	if (extra <= 0) return parts;
+	const gapBefore = (at) => (parts[at]?.from ?? 0) - (parts[at - 1]?.to ?? 0);
+	const joins = new Set(parts.map((_, at) => at).slice(1).sort((a, b) => gapBefore(a) - gapBefore(b)).slice(0, extra));
+	const joined = [];
+	parts.forEach((part, at) => {
+		const before = joins.has(at) ? joined.pop() : void 0;
+		joined.push({
+			from: before?.from ?? part.from,
+			to: part.to
+		});
+	});
+	return joined;
+}
+
 // ../claude-code/src/clean.ts
 /** The longest text the server keeps for one turn, in characters (code points). */
 const MAX_TURN_TEXT = 32e3;
@@ -392,13 +698,6 @@ function stripPeerLead(text) {
 function stripSentinels(text) {
 	return text.replace(/<<[A-Za-z][A-Za-z0-9_-]{0,63}>>/g, "");
 }
-/**
-* `text` without the marker lines Claude Code puts around pasted text. The pasted text is the
-* person's own and stays.
-*/
-function stripPasteMarkers(text) {
-	return text.split("\n").filter((line) => !/^<\/?pasted_content(?: [^\n>]*)?>\s*$/.test(line)).join("\n");
-}
 /** The inner text of the first `<name>` block, or undefined. */
 function blockText(text, name) {
 	const tags = new TagReader(text);
@@ -413,28 +712,36 @@ function blockText(text, name) {
 const COMMAND_NAME = /^\/?[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
 /**
 * The line a person typed as a slash command, rebuilt from Claude Code's command wrapper in
-* `text`, which injected blocks were already stripped from. Undefined when there is no wrapper,
+* `text`, which injected blocks were already stripped from `prompt` to give. Undefined when there is no wrapper,
 * and "bad" when the wrapper doesn't hold a command name.
 */
-function typedCommand(text) {
+function typedCommand(text, prompt) {
 	const raw = blockText(text, "command-name");
 	if (raw === void 0) return void 0;
 	const name = raw.trim();
 	if (!COMMAND_NAME.test(name)) return "bad";
 	const command = name.startsWith("/") ? name : `/${name}`;
-	const args = stripPasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS)).replace(/\s+/g, " ").trim();
-	return args.length > 0 ? `${command} ${args}` : command;
+	const args = trimMarked(rewriteMarked(takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt), (part) => part.replace(/\s+/g, " ")));
+	if (args.text.length === 0) return {
+		text: command,
+		pasted: []
+	};
+	const lead = `${command} `;
+	return {
+		text: `${lead}${args.text}`,
+		pasted: args.pasted.map(({ from, to }) => ({
+			from: from + lead.length,
+			to: to + lead.length
+		}))
+	};
 }
-/**
-* `text` with every injected block and sentinel removed and a slash command cut to its typed
-* line. Undefined when what is left is not the person's words.
-*/
-function stripInjected(text) {
+/** stripInjected, with which parts of what is left were pasted. */
+function stripInjectedMarked(text) {
 	const stripped = stripSentinels(stripBlocks(stripPeerLead(text), INJECTED));
-	const command = typedCommand(stripped);
+	const command = typedCommand(stripped, text);
 	if (command === "bad") return void 0;
 	if (command !== void 0) return command;
-	return stripPasteMarkers(stripBlocks(stripped, COMMAND_TAGS)).trim();
+	return trimMarked(takePasteMarkers(stripBlocks(stripped, COMMAND_TAGS), text));
 }
 /**
 * Whether a prompt starts with something a person doesn't type: a `<<` sentinel or a tag not
@@ -487,19 +794,123 @@ function trivial(text) {
 }
 /** Cleans one side of a turn: what to spool, or why it is skipped. */
 function clean(text, role = "user") {
-	const injectedOut = stripInjected(text);
+	const injectedOut = stripInjectedMarked(text);
 	if (injectedOut === void 0) return { kind: "injected" };
-	const stripped = role === "user" ? stripImagePlaceholders(injectedOut).trim() : injectedOut;
+	const own = role === "user" ? trimMarked(rewriteMarked(injectedOut, stripImagePlaceholders)) : injectedOut;
+	const stripped = own.text;
 	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
 	if (mostlySecret(stripped)) return { kind: "secret" };
-	const masked = redactDeveloper(stripped).trim();
+	const marked = trimMarked(rewriteMarked(own, redactDeveloper));
+	const masked = marked.text;
 	if (trivial(masked.replaceAll("[secret]", ""))) return { kind: "empty" };
 	const cut = truncate(masked);
+	const pasted = pastedPartsOf(sliceMarked(marked, 0, cut.text.length));
 	return {
 		kind: "keep",
 		text: cut.text,
-		truncated: cut.truncated
+		truncated: cut.truncated,
+		...role === "user" && pasted.length > 0 ? { pasted } : {}
 	};
+}
+
+// ../claude-code/src/agent-process.ts
+const PS_TIMEOUT_MS = 500;
+const PID = /^[1-9]\d{0,9}$/;
+const LSTART = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}$/;
+/**
+* When `pid` started, in milliseconds, or undefined unless it is known to run this hook. `ps` is
+* set only by tests.
+*/
+function agentStartedAt(pid, ps = "/bin/ps") {
+	if (pid === void 0 || !PID.test(pid)) return void 0;
+	const said = (field, of) => execFileSync(ps, [
+		"-o",
+		`${field}=`,
+		"-p",
+		of
+	], {
+		encoding: "utf8",
+		env: {
+			LC_ALL: "C",
+			TZ: "UTC"
+		},
+		stdio: [
+			"ignore",
+			"pipe",
+			"ignore"
+		],
+		timeout: PS_TIMEOUT_MS,
+		killSignal: "SIGKILL"
+	}).trim();
+	try {
+		const parent = String(process.ppid);
+		if (parent !== pid && said("ppid", parent) !== pid) return void 0;
+		const started = said("lstart", pid);
+		const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
+		return Number.isNaN(at) ? void 0 : at;
+	} catch {
+		return;
+	}
+}
+
+// ../claude-code/src/attended.ts
+/** The entry points that are a person at an interactive session. */
+const INTERACTIVE_ENTRYPOINTS = /* @__PURE__ */ new Set(["cli", "claude-vscode"]);
+/** Whether a person is at this run. All three variables in the header must say so. */
+function attended(env) {
+	const entrypoint = env.CLAUDE_CODE_ENTRYPOINT;
+	return entrypoint !== void 0 && INTERACTIVE_ENTRYPOINTS.has(entrypoint) && env.CLAUDE_CODE_SESSION_ATTENDED === "1" && env.CLAUDE_JOB_DIR === void 0;
+}
+
+// ../claude-code/src/paste-marks.ts
+/** The longest paste Claude Code leaves unmarked, in UTF-16 units and in line breaks. */
+const MAX_UNMARKED = 800;
+const MAX_UNMARKED_BREAKS = 2;
+/** The oldest Claude Code that was seen to mark pastes. */
+const FIRST_MARKING = [
+	2,
+	1,
+	348
+];
+const AGENT = /^claude-code_(\d{1,6})-(\d{1,6})-(\d{1,6})(?:_[a-z_-]*)?$/;
+/**
+* Whether the pastes in a prompt were marked by the Claude Code that set `env`. `prompt` is the
+* cleaned text and `raw` the prompt as Claude Code gave it.
+*/
+function marksPastes(env, prompt, raw) {
+	if (env.CLAUDE_CODE_ENTRYPOINT !== "cli" || prompt.startsWith("/")) return false;
+	const version = AGENT.exec(env.AI_AGENT ?? "")?.slice(1).map(Number);
+	if (version === void 0) return false;
+	for (const [at, first] of FIRST_MARKING.entries()) {
+		const part = version[at] ?? 0;
+		if (part > first) break;
+		if (part < first) return false;
+	}
+	const { length, breaks, tag } = outsideMarks(raw);
+	return length <= 800 && breaks <= 2 && !tag;
+}
+
+// ../claude-code/src/host.ts
+const CLAUDE_CODE = {
+	client: "claude-code",
+	agent: "claude-code",
+	oauthClientName: "Metaphor capture for Claude Code",
+	keychainAccount: "claude-code",
+	assistant: "Claude",
+	product: "Claude Code",
+	command: "/metaphor:capture",
+	attended,
+	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
+	marksPastes
+};
+let current = CLAUDE_CODE;
+/** The host this process serves. */
+function host() {
+	return current;
+}
+/** Names the host for the rest of this process. Entry points call it first. */
+function useHost(next) {
+	current = next;
 }
 
 // ../claude-code/src/keys.ts
@@ -509,6 +920,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function isTurnKey(value) {
 	return typeof value === "string" && UUID.test(value);
 }
+/**
+* The namespace of every conversation's ID, apart from CAPTURE_NAMESPACE so an ID is never a
+* turn's key. Never change it: one conversation would become two.
+*/
+const CONVERSATION_NAMESPACE = "5b0f3c1e-7a64-4d0e-9c55-2e8d1f6b7a30";
 /** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
 function uuidV5(namespace, name) {
 	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
@@ -518,77 +934,25 @@ function uuidV5(namespace, name) {
 	const hex = bytes.toString("hex");
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+function isConversationId(value) {
+	return UUID.test(value);
+}
+/**
+* The conversation ID of every turn of `session` sent under the sign-in `clientId`. Each sign-in
+* registers its own client (oauth.ts), and a renewed token keeps it. So two accounts that carry on
+* one session never share an ID. Neither do two sign-ins of one person, or two machines.
+*/
+function conversationId(clientId, session) {
+	const id = uuidV5(CONVERSATION_NAMESPACE, JSON.stringify([clientId, session]));
+	if (!isConversationId(id)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return id;
+}
 /** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
 function turnKey(session, turn, role) {
 	const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
 	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
 	return key;
 }
-
-// ../../contract/src/capture.ts
-/**
-* The counts a plugin keeps on the machine and sends with its next capture, for turns it did not
-* send and sends that did not get through:
-*
-* - `skipped_headless`: turns of a run with no person at the keyboard.
-* - `skipped_subagent`: turns of a subagent.
-* - `skipped_denied`: turns in a folder the person told it to leave out.
-* - `skipped_paused`: turns while the person paused capture.
-* - `skipped_secret`: turns that were mostly a credential.
-* - `truncated`: turns cut to the longest a turn may be.
-* - `spool_dropped`: turns dropped from the machine's queue unsent: too old, too many, or refused.
-* - `retries`: sends that did not get through and were tried again.
-* - `skipped_unreadable`: turns whose hook event the plugin could not read as its agent
-*   documents it, a field missing, unknown or of another type, so it sent nothing rather than
-*   guess. It includes hooks another agent ran through the plugin, such as Grok Build running
-*   the Claude Code plugin's hooks.
-* - `skipped_empty`: turns with no words left once cleaned: they held only what the agent itself
-*   added, such as a message from another session or a background task's notice, or nothing.
-* - `skipped_small_talk`: the person's prompts that only acknowledged, agreed or greeted, such as
-*   "ok" or "thanks", which hold no fact to keep. Their replies are still sent.
-*/
-const CAPTURE_COUNTS = [
-	"skipped_headless",
-	"skipped_subagent",
-	"skipped_denied",
-	"skipped_paused",
-	"skipped_secret",
-	"truncated",
-	"spool_dropped",
-	"retries",
-	"skipped_unreadable",
-	"skipped_empty",
-	"skipped_small_talk"
-];
-/** The most one count may say in one capture. A plugin sends at most this; the server reads more as 0. */
-const MAX_CAPTURE_COUNT = 1e5;
-/**
-* The name under which a body's `counts` carries its anchor: the key of one turn in the same body,
-* which the counts ride with. A plugin sends the same counts with the same anchor until a 200 for
-* them reaches it, so a 200 lost on the way back sends them again. The server writes the counts
-* only when the anchor turn is newly kept by this request (`accepted`): sent again, the anchor is
-* `same`, and the counts are not written twice. Counts with no anchor, from a plugin before it,
-* are written as they always were. An older server reads counts name by name and ignores it, so
-* either side may deploy first.
-*/
-const CAPTURE_ANCHOR = "anchor";
-/**
-* What each double holds, in order (double1 is the first). `count` is 1 on every point.
-* `turns` is how many the body held, once it was read as a capture; `accepted`, `same` and
-* `conflicts` what became of those answered before the request ended. `sourceTokens` estimates
-* the accepted turns' size as the meter does. The rest are the plugin's own counts
-* (CAPTURE_COUNTS), written only when the capture is `ok`: a plugin sends them again after any
-* other answer, so counting them then would count them twice.
-*/
-const CAPTURE_DOUBLES = [
-	"count",
-	"turns",
-	"accepted",
-	"same",
-	"conflicts",
-	"sourceTokens",
-	...CAPTURE_COUNTS
-];
 
 // ../claude-code/src/payload.ts
 /**
@@ -719,10 +1083,14 @@ function turnOf(text) {
 		cwd
 	} : {};
 	const turn = promptIdOf(Reflect.get(raw, "turn"));
+	const parts = Reflect.get(raw, "pasted");
+	const pasted = role === "user" && parts !== void 0 && isPastedParts(parts, Array.from(body).length) ? { pasted: parts } : {};
 	return {
 		key,
 		role,
 		text: body,
+		...Reflect.get(raw, "context") === true ? { context: true } : {},
+		...pasted,
 		at,
 		...from,
 		...turn === void 0 ? {} : { turn }
@@ -1018,7 +1386,7 @@ function deleteSpool(dataDir) {
 const LEDGER_DIR = "sessions";
 /** A ledger not written for this long is deleted. */
 const LEDGER_MAX_AGE_MS = 2592e6;
-/** One ledger stops growing here: about 27,000 keys. Keys past it can't be forgotten by session. */
+/** One ledger stops growing here: about 18,000 keys. Keys past it can't be forgotten by session. */
 const MAX_LEDGER_BYTES = 1048576;
 /** Keys taken by a forget-session that has not finished. */
 const TAKING_SUFFIX = ".taking";
@@ -1044,13 +1412,51 @@ function fileOf(session) {
 }
 /** Notes that `session` spooled the turn `key`. */
 function record(dataDir, session, key) {
+	append(dataDir, session, key);
+}
+const TOLD = "told ";
+/**
+* Notes that the person had been told before they sent the prompt `key`. False when it can't be
+* written: the turn then goes without the fields, and is still kept.
+*/
+function recordTold(dataDir, session, key) {
+	try {
+		append(dataDir, session, `${TOLD}${key}`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+/** Whether recordTold noted `key`. False when it can't be read, or a forget took it. */
+function wasTold(dataDir, session, key) {
+	return linesOf(dataDir, session).includes(`${TOLD}${key}`);
+}
+const START = /^start (\d{1,16})$/;
+/** Notes that `session` was started or resumed at `at`. */
+function recordStart(dataDir, session, at) {
+	append(dataDir, session, `start ${at}`);
+}
+/** When `session` was last started, or undefined with no start that can be read. */
+function startedAt(dataDir, session) {
+	const last = linesOf(dataDir, session).flatMap((line) => START.exec(line)?.[1] ?? []).at(-1);
+	return last === void 0 ? void 0 : Number(last);
+}
+function linesOf(dataDir, session) {
+	try {
+		const path = join(dataDir, LEDGER_DIR, fileOf(session));
+		return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
+	} catch {
+		return [];
+	}
+}
+function append(dataDir, session, line) {
 	const path = join(ledgerDir(dataDir), fileOf(session));
 	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
 	try {
 		const stat = fstatSync(fd);
 		if (!stat.isFile()) throw new Error("A ledger is not a file");
 		if (stat.size >= MAX_LEDGER_BYTES) return;
-		writeSync(fd, `${key}\n`);
+		writeSync(fd, `${line}\n`);
 	} finally {
 		closeSync(fd);
 	}
@@ -1174,36 +1580,6 @@ function deleteLedgers(dataDir) {
 		recursive: true,
 		force: true
 	});
-}
-
-// ../claude-code/src/attended.ts
-/** The entry points that are a person at an interactive session. */
-const INTERACTIVE_ENTRYPOINTS = /* @__PURE__ */ new Set(["cli", "claude-vscode"]);
-/** Whether a person is at this run. All three variables in the header must say so. */
-function attended(env) {
-	const entrypoint = env.CLAUDE_CODE_ENTRYPOINT;
-	return entrypoint !== void 0 && INTERACTIVE_ENTRYPOINTS.has(entrypoint) && env.CLAUDE_CODE_SESSION_ATTENDED === "1" && env.CLAUDE_JOB_DIR === void 0;
-}
-
-// ../claude-code/src/host.ts
-const CLAUDE_CODE = {
-	client: "claude-code",
-	agent: "claude-code",
-	oauthClientName: "Metaphor capture for Claude Code",
-	keychainAccount: "claude-code",
-	assistant: "Claude",
-	product: "Claude Code",
-	command: "/metaphor:capture",
-	attended
-};
-let current = CLAUDE_CODE;
-/** The host this process serves. */
-function host() {
-	return current;
-}
-/** Names the host for the rest of this process. Entry points call it first. */
-function useHost(next) {
-	current = next;
 }
 
 // ../claude-code/src/policy.ts
@@ -1686,8 +2062,10 @@ const MAX_BATCH_TURNS = 20;
 /**
 * The request body for `turns`, with the counts the server reads. A count is sent as at most
 * MAX_CAPTURE_COUNT, which the server takes; the rest of it is lost once the server answers.
+* With `clientId`, the sign-in's, each turn kept after the person was told of them (told.ts) also
+* says its conversation and pasted parts, where they are known.
 */
-function bodyOf(turns, counts) {
+function bodyOf(turns, counts, clientId) {
 	const sent = {};
 	for (const name of SENT_COUNTS) {
 		const value = counts[name];
@@ -1697,21 +2075,25 @@ function bodyOf(turns, counts) {
 	return {
 		client: host().client,
 		plugin_version: PLUGIN_VERSION,
-		turns: turns.map(({ key, role, text }) => ({
+		turns: turns.map(({ key, role, text, context, session, pasted }) => ({
 			key,
 			role,
-			text
+			text,
+			...clientId === void 0 || context !== true ? {} : {
+				...session === void 0 ? {} : { conversation: conversationId(clientId, session) },
+				...pasted === void 0 ? {} : { pasted }
+			}
 		})),
 		...Object.keys(sent).length > 0 ? { counts: sent } : {}
 	};
 }
 const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 /** The oldest turns that fit one request. A turn is at most MAX_TURN_TEXT, so one always fits. */
-function nextBatch(turns) {
+function nextBatch(turns, clientId) {
 	const batch = [];
 	for (const turn of turns) {
 		if (batch.length === 20) break;
-		if (bytes(bodyOf([...batch, turn], {})) > 261120) break;
+		if (bytes(bodyOf([...batch, turn], {}, clientId)) > 261120) break;
 		batch.push(turn);
 	}
 	return batch;
@@ -1743,18 +2125,19 @@ function sendable(turn) {
 /**
 * Sends one batch of the spool through `sender` and applies the answer. Returns what happened,
 * so the run loop can decide whether to send the next batch now. The turns `held` names, of
-* those read for this batch, stay spooled and are not sent.
+* those read for this batch, stay spooled and are not sent. `context-refused` keeps the batch, to
+* be flushed again with no `clientId`.
 */
-async function flush(dataDir, sender, held) {
+async function flush(dataDir, sender, held, clientId) {
 	const all = spooled(dataDir);
 	const bad = all.filter((turn) => !sendable(turn));
 	unspoolSent(dataDir, bad);
 	const good = all.filter(sendable);
 	const out = held(good);
-	const batch = nextBatch(good.filter((turn) => !out.has(turn.key)));
+	const batch = nextBatch(good.filter((turn) => !out.has(turn.key)), clientId);
 	if (batch.length === 0) return "empty";
 	const counts = takeCounts(dataDir, batch.map((turn) => turn.key), all.filter(sendable).map((turn) => turn.key));
-	const body = bodyOf(batch, counts);
+	const body = bodyOf(batch, counts, clientId);
 	const answer = await sender.send(body);
 	switch (answer.kind) {
 		case "answered": {
@@ -1779,6 +2162,7 @@ async function flush(dataDir, sender, held) {
 		case "unauthorized":
 		case "stop": return answer.kind;
 		case "refused":
+			if (answer.invalid === true && body.turns.some((turn) => turn.conversation !== void 0 || turn.pasted !== void 0)) return "context-refused";
 			unspoolSent(dataDir, batch);
 			for (const _ of batch) count(dataDir, "spool_dropped");
 			return answer.kind;
@@ -1831,7 +2215,10 @@ function answerOf(status, json, retryAfter, now) {
 			retryAfterMs: wait
 		};
 	}
-	return { kind: "refused" };
+	return status === 400 && fieldOf(fieldOf(json, "error"), "code") === "invalid-request" ? {
+		kind: "refused",
+		invalid: true
+	} : { kind: "refused" };
 }
 /** Sends captures to the MCP host `origin` with `accessToken`. */
 function httpSender(options) {
@@ -1972,6 +2359,60 @@ function isSmallTalk(question) {
 	return words.length <= MAX_WORDS && words.every((word) => ACKNOWLEDGEMENTS.has(word));
 }
 
+// ../claude-code/src/told.ts
+const TOLD_FILE = "capture-context-told";
+const MARK = /^told (\d{1,16})\n$/;
+/** What the person is told, once. */
+function toldLine() {
+	const { marksPastes, command } = host();
+	return `Metaphor capture now also sends which conversation a message belongs to${marksPastes === void 0 ? "" : " and where in it you pasted text"}. ${command} off turns capture off.`;
+}
+/** When the person was told, or undefined with no mark that can be read, or one dated ahead. */
+function toldAt(dataDir) {
+	try {
+		const path = join(dataDir, TOLD_FILE);
+		if (!lstatSync(path).isFile()) return void 0;
+		const at = MARK.exec(readFileSync(path, "utf8"))?.[1];
+		return at === void 0 || Number(at) > Date.now() ? void 0 : Number(at);
+	} catch {
+		return;
+	}
+}
+/** Whether the person has been told. */
+function readTold(dataDir) {
+	return toldAt(dataDir) !== void 0;
+}
+/** Whether they had been told before `started`, in milliseconds. False when it isn't known. */
+function toldBefore(dataDir, started) {
+	const at = toldAt(dataDir);
+	return at !== void 0 && started !== void 0 && at < started && started <= Date.now();
+}
+/** When this process started, by the clock the mark is dated with: a hook's own start. */
+function processStarted() {
+	return Math.floor(performance.timeOrigin);
+}
+/**
+* Marks the person as told. A mark that can't be written leaves them untold.
+* Capture is read after the write, so an off that ran before or during it leaves no mark: an off
+* says so before it deletes the mark (capture.ts, turnOff).
+*/
+function markTold(dataDir) {
+	try {
+		writeAtomic(join(dataDir, TOLD_FILE), `told ${Date.now()}\n`);
+	} catch {}
+	if (!canTell(dataDir)) forgetTold(dataDir);
+}
+/** Whether capture is on and signed in, so there is something to tell. */
+function canTell(dataDir) {
+	return readControls(dataDir).on && signedIn(dataDir);
+}
+/** Deletes the mark, so turning capture on again tells the person again. */
+function forgetTold(dataDir) {
+	try {
+		rmSync(join(dataDir, TOLD_FILE), { force: true });
+	} catch {}
+}
+
 // ../claude-code/src/capture.ts
 /** The plugin's data directory, which Claude Code names in CLAUDE_PLUGIN_DATA. */
 function dataDirOf(env) {
@@ -1984,9 +2425,19 @@ const SKIP_COUNT = {
 	paused: "skipped_paused",
 	denied: "skipped_denied"
 };
+/** Whether a turn whose hook runs now may carry its conversation and pasted parts (told.ts). */
+function mayCarryContext(dataDir, session, prompt, role, at) {
+	if (!readTold(dataDir)) return false;
+	const { agentStarted } = host();
+	if (agentStarted !== void 0) return toldBefore(dataDir, agentStarted(at.env));
+	if (!toldBefore(dataDir, at.started ?? at.now)) return false;
+	if (role === "assistant") return wasTold(dataDir, session, prompt);
+	return toldBefore(dataDir, at.sessionStarted ?? startedAt(dataDir, session)) && recordTold(dataDir, session, prompt);
+}
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
-function handle(input, context) {
-	const dataDir = dataDirOf(context.env);
+function handle(input, at) {
+	const { env, home, now } = at;
+	const dataDir = dataDirOf(env);
 	if (dataDir === void 0) return "done";
 	const controls = readControls(dataDir);
 	if (!controls.on || !signedIn(dataDir)) {
@@ -2000,12 +2451,17 @@ function handle(input, context) {
 		case "other-agent":
 			count(dataDir, "skipped_unreadable");
 			return "done";
+		case "session-start": {
+			const started = at.started ?? now;
+			if (host().attended(env) && toldBefore(dataDir, started)) recordStart(dataDir, input.session, started);
+			return "done";
+		}
 		case "session-end":
 			startSend(dataDir);
 			return "done";
 		case "prompt":
 		case "reply": {
-			const verdict = decide(input, controls, context.env, context.home, context.now);
+			const verdict = decide(input, controls, env, home, now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
 				return "done";
@@ -2015,29 +2471,33 @@ function handle(input, context) {
 				return "done";
 			}
 			const role = input.kind === "prompt" ? "user" : "assistant";
+			const key = turnKey(input.session, input.turn, role);
 			const cleaned = clean(input.text, role);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
 			if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
 			if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
 			if (cleaned.kind !== "keep") return "done";
+			const prompt = turnKey(input.session, input.turn, "user");
+			const context = mayCarryContext(dataDir, input.session, prompt, role, at);
 			if (role === "user" && isSmallTalk(cleaned.text)) {
 				count(dataDir, "skipped_small_talk");
 				return "small-talk";
 			}
 			if (cleaned.truncated) count(dataDir, "truncated");
-			const key = turnKey(input.session, input.turn, role);
 			spool(dataDir, {
 				key,
 				role,
 				text: cleaned.text,
-				at: context.now,
+				...context ? { context } : {},
+				...context && role === "user" && host().marksPastes?.(env, cleaned.text, input.text) === true ? { pasted: cleaned.pasted ?? [] } : {},
+				at: now,
 				session: input.session,
 				turn: input.turn,
 				...input.cwd === void 0 ? {} : { cwd: input.cwd }
 			});
 			record(dataDir, input.session, key);
 			if (input.kind === "reply") startSend(dataDir);
-			return "done";
+			return "kept";
 		}
 	}
 }
@@ -2086,7 +2546,11 @@ function turnOff(dataDir) {
 	} catch (error) {
 		failed ??= { error };
 	} finally {
-		deleteSpool(dataDir);
+		try {
+			deleteSpool(dataDir);
+		} finally {
+			forgetTold(dataDir);
+		}
 	}
 	if (failed !== void 0) throw failed.error;
 }
@@ -3301,6 +3765,7 @@ async function runSender(options) {
 		};
 		let sent = 0;
 		let requests = 0;
+		let withContext = true;
 		for (;;) {
 			if (now() - started > 12e4) return "out-of-time";
 			if (!lock.held()) return "locked";
@@ -3353,8 +3818,13 @@ async function runSender(options) {
 				requests += 1;
 				last = await http.send(body);
 				return last;
-			} }, (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()))) {
+			} }, (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()), withContext ? grant.clientId : void 0)) {
 				case "empty": return "sent";
+				case "context-refused":
+					withContext = false;
+					refreshedFor401 = false;
+					fresh = false;
+					continue;
 				case "answered":
 				case "refused":
 					sent += 1;
@@ -3396,6 +3866,7 @@ async function runSender(options) {
 					backOff(state.failures + 1, "sender.stopped");
 					return "stopped";
 				case "retry": {
+					fresh = false;
 					const failures = state.failures + 1;
 					const answer = last;
 					const wait = retryWait(failures, answer?.kind === "retry" ? answer.retryAfterMs : void 0, random);
@@ -3786,6 +4257,29 @@ async function disconnectCapture(dataDir, options = {}) {
 	};
 }
 
+// ../claude-code/src/notice.ts
+const NOTICE_LOCK = "capture-context-told.lock";
+/** The line to print now, or undefined when they were told, or another process is telling them. */
+function claimNotice(dataDir) {
+	if (readTold(dataDir)) return void 0;
+	const lock = takeLock(dataDir, Date.now(), NOTICE_LOCK);
+	if (lock === void 0) return void 0;
+	if (readTold(dataDir) || !canTell(dataDir)) {
+		lock.release();
+		return;
+	}
+	return {
+		line: toldLine(),
+		done(shown) {
+			try {
+				if (shown) markTold(dataDir);
+			} finally {
+				lock.release();
+			}
+		}
+	};
+}
+
 // ../claude-code/src/typed.ts
 /** The most characters the controls read. A request to them is a short sentence. */
 const MAX_TYPED_CHARS = 1e3;
@@ -3833,6 +4327,15 @@ function heldText(dataDir, session, now) {
 function serverOff(dataDir) {
 	return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
+/** The line someone with capture on hasn't been told yet. */
+function untold(context) {
+	if (context.onNotice === void 0 || !signedIn(context.dataDir)) return [];
+	if (!readControls(context.dataDir).on) return [];
+	const notice = claimNotice(context.dataDir);
+	if (notice === void 0) return [];
+	context.onNotice(notice);
+	return [notice.line];
+}
 function status(context, origin) {
 	const { dataDir } = context;
 	const { on } = readControls(dataDir);
@@ -3846,6 +4349,7 @@ function status(context, origin) {
 	const kept = heldKeys(spool, exclusions, context.home ?? homedir(), now).size;
 	if (spool.length > kept) lines.push(`${turns(spool.length - kept)} waiting to be sent.`);
 	if (kept > 0) lines.push(`${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 864e5} days.`);
+	lines.push(...untold(context));
 	const failures = readState(dataDir).failures;
 	if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
 	if (serverOff(dataDir)) lines.push(serverOffText());
@@ -3862,12 +4366,17 @@ function notice(context, origin) {
 	if (on && signedIn(context.dataDir)) {
 		const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
 		const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
-		return held === void 0 ? already : `${already}\n${held}`;
+		return [
+			already,
+			...held === void 0 ? [] : [held],
+			...untold(context)
+		].join("\n");
 	}
 	return [
 		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
 		"",
 		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
 		`Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
 		"Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
 		"",
@@ -3906,7 +4415,8 @@ async function allow(context, origin) {
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
 	if (!readControls(dataDir).on || kept === void 0 || kept.origin !== origin.origin) deleteSpool(dataDir);
 	const lines = [];
-	if (kept === void 0 || kept.origin !== origin.origin) {
+	const sameSignIn = kept !== void 0 && kept.origin === origin.origin;
+	if (!sameSignIn) {
 		try {
 			await connectCapture(dataDir, {
 				store,
@@ -3927,7 +4437,14 @@ async function allow(context, origin) {
 	const held = heldText(dataDir, context.session, now());
 	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
-	lines.push(`${host().command} off turns it off.`);
+	const line = toldLine();
+	context.onNotice?.({
+		line,
+		done(shown) {
+			if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+		}
+	});
+	lines.push(line);
 	return lines.join("\n");
 }
 /**
@@ -4269,6 +4786,19 @@ function argsOf(argv, env) {
 	};
 }
 
+// ../claude-code/src/print.ts
+/** Prints what `answer` says to `out`, settles the notices it handed over, and gives the exit code. */
+async function printAnswer(answer, out = process.stdout) {
+	const notices = [];
+	const text = await answer((notice) => notices.push(notice));
+	const wrote = await new Promise((resolve) => {
+		out.on("error", () => resolve(false));
+		out.write(`${text}\n`, (error) => resolve(error === void 0 || error === null));
+	});
+	for (const { line, done } of notices) done(wrote && text.includes(line));
+	return wrote ? exitCodeOf(text) : 1;
+}
+
 // src/host.ts
 /** Set in a session's environment by the sessionStart hook when a person is at it. */
 const ATTENDED_ENV = "METAPHOR_CURSOR_ATTENDED";
@@ -4283,5 +4813,5 @@ const CURSOR = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { signIn as A, useHost as B, GrantUnreadableError as C, RECALL_SCOPE as D, RECALL_REQUESTED_SCOPE as E, captureEnvOff as F, clean as G, MAX_HOOK_TEXT as H, excluded as I, stripImagePlaceholders as K, readControls as L, handle as M, CaptureError as N, refresh as O, request as P, signedIn as R, GrantStore as S, PRODUCTION_ORIGIN as T, promptIdOf as U, count as V, sessionIdOf as W, unreadableText as _, failedText as a, runSender as b, noDataText as c, runCommand as d, runOff as f, turnCaptureOff as g, tooLongText as h, exitCodeOf as i, dataDirOf as j, revoke as k, notKnownText as l, tooLong as m, CURSOR as n, heldText as o, standing as p, argsOf as r, holdsOff as s, ATTENDED_ENV as t, offTargets as u, usageOf as v, recallSignedIn as w, takeLock as x, claimSpend as y, host as z };
+export { signIn as A, count as B, GrantUnreadableError as C, RECALL_SCOPE as D, RECALL_REQUESTED_SCOPE as E, request as F, useHost as G, promptIdOf as H, captureEnvOff as I, clean as K, excluded as L, handle as M, processStarted as N, refresh as O, CaptureError as P, readControls as R, GrantStore as S, PRODUCTION_ORIGIN as T, sessionIdOf as U, MAX_HOOK_TEXT as V, host as W, unreadableText as _, failedText as a, runSender as b, noDataText as c, runCommand as d, runOff as f, turnCaptureOff as g, tooLongText as h, argsOf as i, dataDirOf as j, revoke as k, notKnownText as l, tooLong as m, CURSOR as n, heldText as o, standing as p, stripImagePlaceholders as q, printAnswer as r, holdsOff as s, ATTENDED_ENV as t, offTargets as u, usageOf as v, recallSignedIn as w, takeLock as x, claimSpend as y, signedIn as z };
 //# sourceMappingURL=host.mjs.map

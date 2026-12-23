@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_NAMESPACE, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
+import { CAPTURE_NAMESPACE, conversationId, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
 import { hookInputOf } from "../src/payload.ts";
 import { PROMPT_ID, promptPayload, SESSION } from "./fixtures.ts";
 
@@ -66,5 +66,21 @@ describe("hook input", () => {
   it("marks a hook fired inside a subagent", () => {
     const input = hookInputOf(promptPayload("x", { agent_id: "def456", agent_type: "Explore" }));
     expect(input?.kind === "prompt" && input.subagent).toBe(true);
+  });
+});
+
+describe("conversation IDs", () => {
+  it("are one lowercase UUID per sign-in and session, which holds neither's ID", () => {
+    const { session, turn } = ids();
+    const other = ids("7f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+    const id = conversationId("client-one", session);
+    // Written out: a changed namespace would split every conversation in two.
+    expect(id).toBe("4c1698cd-f4f7-5c18-a7eb-a2796d69ca07");
+    expect(conversationId("client-one", other.session)).not.toBe(id);
+    // Two accounts that carry on one session.
+    expect(conversationId("client-two", session)).not.toBe(id);
+    expect(conversationId("client-one", session)).toBe(id);
+    expect(id).not.toBe(session);
+    expect(id).not.toBe(turnKey(session, turn, "user"));
   });
 });

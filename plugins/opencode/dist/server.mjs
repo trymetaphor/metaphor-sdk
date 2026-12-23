@@ -5,11 +5,11 @@
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
-//   src/core.ts c007019ccca990d867f65ea2482117b680a9a218
-//   src/plugin.ts b00d7ea84eef37db4f3f6b492294b43b0d4028cd
+//   src/core.ts 697195197dc5173cc2db5d87dda9edd0d9ab9615
+//   src/plugin.ts ea2a13b7a009c706ee2f4f5056e2baeb45dbd965
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { Ct as useHost, D as recallFor, Dt as sessionIdOf, Et as promptIdOf, L as pluginDataDir, N as wasRefused, O as recallOn, Ot as turnKey, S as REFRESH_MARGIN_MS, Tt as count, _t as readControls, a as eraseChecks, at as recallSignedIn, b as RECALL_DEADLINE_MS, bt as remotesRootOf, ct as RECALL_SCOPE, et as claimSpend, ft as handle, gt as captureEnvOff, ht as CAPTURE_ENV, i as dropLate, lt as refresh, n as OPENCODE, nt as takeLock, rt as GrantStore, s as clearRecallContent, t as ATTENDED_ENV, tt as runSender, ut as revoke, v as MAX_INJECTED_CHARS, vt as readRemotes, w as clearRefused, wt as SPOOL_DIR, x as RECALL_LOCK, xt as signedIn, y as RECALLED_TAG, yt as remotesNeeded } from "./host.mjs";
+import { Ct as count, D as recallFor, Et as turnKey, L as pluginDataDir, N as wasRefused, O as recallOn, Ot as useHost, S as REFRESH_MARGIN_MS, St as SPOOL_DIR, Tt as sessionIdOf, _t as readControls, a as eraseChecks, at as recallSignedIn, b as RECALL_DEADLINE_MS, bt as remotesRootOf, ct as RECALL_SCOPE, et as claimSpend, ft as handle, gt as captureEnvOff, ht as CAPTURE_ENV, i as dropLate, lt as refresh, n as OPENCODE, nt as takeLock, rt as GrantStore, s as clearRecallContent, t as ATTENDED_ENV, tt as runSender, ut as revoke, v as MAX_INJECTED_CHARS, vt as readRemotes, w as clearRefused, wt as promptIdOf, x as RECALL_LOCK, xt as signedIn, y as RECALLED_TAG, yt as remotesNeeded } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -229,6 +229,7 @@ var Core = class {
 		const cwd = input.session.directory;
 		const turn = promptIdOf(input.messageID);
 		const startedAt = input.startedAt ?? this.#clock();
+		const started = Math.floor(this.#now() - (this.#clock() - startedAt));
 		try {
 			await this.#readRemotes(dataDir, cwd, startedAt);
 		} catch {
@@ -245,7 +246,9 @@ var Core = class {
 			}, {
 				env,
 				home,
-				now: this.#now()
+				now: this.#now(),
+				started,
+				...input.session.created === void 0 ? {} : { sessionStarted: input.session.created }
 			});
 			if (turn !== void 0 && attended && (handled === "small-talk" || existsSync(join(dataDir, "spool", `${turnKey(session, turn, "user")}.json`)))) remember(this.#waiting, session, turn, this.maxSessions);
 			else this.#waiting.delete(session);
@@ -348,6 +351,7 @@ var Core = class {
 			return;
 		}
 		read();
+		const now = this.#now();
 		try {
 			handle({
 				kind: "reply",
@@ -359,7 +363,8 @@ var Core = class {
 			}, {
 				env: envFor(dataDir, true, this.#options.env),
 				home,
-				now: this.#now()
+				now,
+				started: now
 			});
 			if (!captureOn(dataDir)) return;
 		} catch {
@@ -427,10 +432,12 @@ function isRegistration(value) {
 }
 function sessionOf(info) {
 	const directory = info.location?.directory;
+	const created = info.time?.created;
 	return {
 		id: info.id,
 		parentID: typeof info.parentID === "string" ? info.parentID : void 0,
-		directory: typeof directory === "string" ? directory : void 0
+		directory: typeof directory === "string" ? directory : void 0,
+		created: typeof created === "number" ? created : void 0
 	};
 }
 function entriesOf(context) {

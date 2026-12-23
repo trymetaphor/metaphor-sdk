@@ -54,6 +54,8 @@ export interface SessionInfo {
   readonly id: string;
   readonly parentID?: string | undefined;
   readonly location?: { readonly directory?: string | undefined } | undefined;
+  /** When it was created, in milliseconds. */
+  readonly time?: { readonly created?: number | undefined } | undefined;
 }
 
 /** One entry of `session.context`: what the session holds, in order. */

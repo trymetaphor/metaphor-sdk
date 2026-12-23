@@ -3,7 +3,15 @@
 // directory, with capture and recall turned on by hand.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,12 +21,17 @@ import {
   GrantStore,
   host,
   SIGNED_IN_FILE,
+  SPOOL_DIR,
   spooled,
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { RECALL_CACHE_DIR, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LEDGER_DIR } from "../../claude-code/src/ledger.ts";
+import { markTold, TOLD_FILE } from "../../claude-code/src/told.ts";
+import { toldLongAgo } from "../../claude-code/test/fixtures.ts";
+import { captureOnIn, runProgram } from "../../claude-code/test/told-process.ts";
 import { cursorDataDir } from "../src/data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "../src/host.ts";
 import { PENDING_DIR } from "../src/pending.ts";
@@ -80,6 +93,97 @@ describe("a Cursor hook", () => {
     expect(host()).toBe(CURSOR);
     expect(spooled(dataDir)).toHaveLength(1);
     expect(readdirSync(root).sort()).toEqual(["data"]);
+  });
+
+  it("says nothing of pastes, which Cursor doesn't mark, even with Claude Code's marks", async () => {
+    captureOn();
+    env = { ...env, AI_AGENT: "claude-code_2-1-353_harness", CLAUDE_CODE_ENTRYPOINT: "cli" };
+    const prompt = 'Why?\n<pasted_content id="1">\nthe log\n</pasted_content id="1">';
+    await hook(beforeSubmitPrompt({ prompt }));
+    const kept = spooled(dataDir);
+    expect(kept.map((turn) => turn.text)).toEqual(["Why?\nthe log"]);
+    expect(kept.some((turn) => "pasted" in turn)).toBe(false);
+  });
+
+  it("sends no conversation with a prompt whose hook started before the person was told", async () => {
+    captureOn();
+    const told = NOW - 1000;
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${told}\n`);
+    await hook(sessionStart(), { started: told + 1 });
+    const carries = async (started: number) => {
+      rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+      await hook(beforeSubmitPrompt(), { started });
+      return spooled(dataDir).map((turn) => turn.context === true);
+    };
+    expect(await carries(told - 1)).toEqual([false]);
+    expect(await carries(told)).toEqual([false]);
+    expect(await carries(told + 1)).toEqual([true]);
+  });
+
+  it("sends the conversation only in a session begun after the person was told", async () => {
+    captureOn();
+    const told = NOW - 1000;
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${told}\n`);
+    // Cursor sets this once sessionStart has answered, so that hook doesn't have it.
+    const { [ATTENDED_ENV]: _, ...before } = env;
+    const carries = async (start: Record<string, unknown> | undefined, started = told + 1) => {
+      rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+      if (start !== undefined) {
+        await run(JSON.stringify(sessionStart(start)), before, { ...options, started });
+      }
+      await hook(beforeSubmitPrompt());
+      return spooled(dataDir).map((turn) => turn.context === true);
+    };
+    expect(await carries(undefined)).toEqual([false]);
+    expect(await carries({}, told)).toEqual([false]);
+    expect(await carries({ is_background_agent: true })).toEqual([false]);
+    expect(await carries({ conversation_id: "another" })).toEqual([false]);
+    expect(await carries({ conversation_id: undefined, session_id: SESSION })).toEqual([true]);
+  });
+
+  it("sends no conversation with a reply whose prompt went without it, though the session started again", async () => {
+    captureOn();
+    const told = NOW - 1000;
+    await hook(sessionStart(), { started: told - 2 });
+    await hook(beforeSubmitPrompt(), { started: told - 1 });
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${told}\n`);
+    await hook(sessionStart(), { started: told + 1 });
+    await hook(afterAgentResponse());
+    await hook(stop());
+    expect(spooled(dataDir).map((turn) => [turn.role, turn.context === true])).toEqual([
+      ["user", false],
+      ["assistant", false],
+    ]);
+  });
+
+  it("still marks a session attended when its start can't be noted", async () => {
+    captureOn();
+    toldLongAgo(dataDir);
+    writeFileSync(join(dataDir, LEDGER_DIR), "");
+    expect(await hook(sessionStart())).toMatchObject({ env: { [ATTENDED_ENV]: "1" } });
+    expect(takeCounts(dataDir)).toEqual({ hook_errors: 1 });
+  });
+
+  it("counts from its process's start, however long its input took to come", async () => {
+    const own = cursorDataDir(env, process.platform, root);
+    if (own === undefined) throw new Error("Cursor has no data folder here");
+    captureOnIn(own);
+    const ran = await runProgram(
+      new URL("../src/hook.ts", import.meta.url),
+      [],
+      { ...env, HOME: root },
+      {
+        input: JSON.stringify(beforeSubmitPrompt()),
+        whileWaiting: () => {
+          const since = Date.now();
+          while (Date.now() === since);
+          markTold(own);
+        },
+      },
+    );
+    expect(ran.code).toBe(0);
+    expect(existsSync(join(own, TOLD_FILE))).toBe(true);
+    expect(spooled(own).map((turn) => turn.context === true)).toEqual([false]);
   });
 
   it("always prints one JSON object that lets the prompt go on", async () => {

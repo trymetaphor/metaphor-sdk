@@ -1,7 +1,7 @@
 // Synthetic hook inputs, made by hand to match the shapes Codex publishes for its hooks:
 // openai/codex at 902eb4c08d10aea938a829d06a0ceeb065aea952,
-// codex-rs/hooks/schema/generated/<event>.command.input.schema.json, for UserPromptSubmit, Stop,
-// SubagentStop and SessionEnd. Every one of those schemas sets additionalProperties to false.
+// codex-rs/hooks/schema/generated/<event>.command.input.schema.json, for SessionStart,
+// UserPromptSubmit, Stop, SubagentStop and SessionEnd. Every one of those schemas sets additionalProperties to false.
 //
 // None of this came from a real session. The IDs, paths and text are made up.
 
@@ -56,6 +56,19 @@ export function sessionEnd(overrides: Record<string, unknown> = {}): Record<stri
     cwd: CWD,
     hook_event_name: "SessionEnd",
     reason: "other",
+    ...overrides,
+  };
+}
+
+export function sessionStart(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    session_id: SESSION,
+    transcript_path: null,
+    cwd: CWD,
+    hook_event_name: "SessionStart",
+    model: "example-model",
+    permission_mode: "default",
+    source: "startup",
     ...overrides,
   };
 }

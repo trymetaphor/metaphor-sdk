@@ -338,6 +338,15 @@ describe("time", () => {
       n: 60_000,
       run: (n) => () => clean(`x${" ".repeat(n)}[Image #1 x`),
     },
+    // The secret makes each part's place be found by masking it alone.
+    "pasted parts and a secret, whole turn": {
+      n: 500,
+      run: (n) => {
+        const part = '<pasted_content id="1">\na\n</pasted_content id="1">\nb\n';
+        const text = `${GITHUB_TOKEN}\n${part.repeat(n)}`;
+        return () => clean(text);
+      },
+    },
     "a recalled line of sources cut short": {
       n: 6_000,
       run: (n) => {

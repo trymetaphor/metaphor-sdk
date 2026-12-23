@@ -6,28 +6,28 @@
 
 import {
   argsOf,
-  exitCodeOf,
   failedText,
   GrantStore,
+  type Notice,
   noDataText,
+  printAnswer,
   runCommand,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "@metaphorlabs/plugin-core/args";
 import { CODEX } from "./host.ts";
 
-async function main(): Promise<string> {
+async function main(onNotice: (notice: Notice) => void): Promise<string> {
   useHost(CODEX);
   const { dataDir, session, words } = argsOf(wordsLast(process.argv.slice(2)), process.env);
   if (dataDir === undefined) return noDataText();
   try {
-    return await runCommand(words, { dataDir, session, store: new GrantStore(dataDir) });
+    return await runCommand(words, { dataDir, session, store: new GrantStore(dataDir), onNotice });
   } catch {
     return failedText(dataDir);
   }
 }
 
-void main().then((text) => {
-  process.stdout.write(`${text}\n`);
-  process.exitCode = exitCodeOf(text);
+void printAnswer(main).then((code) => {
+  process.exitCode = code;
 });

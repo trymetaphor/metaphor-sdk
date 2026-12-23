@@ -3,13 +3,14 @@
 // The oracle is independent of payload.ts: SCHEMA below is copied from the SHAPES table there,
 // and the ID rule is claude-code's payload.ts rule that codexInputOf applies through sessionIdOf
 // and promptIdOf. The expected outcome follows the intent: a non-matching input is "unreadable";
-// a matching one is a HookInput, "ignore" (SessionStart, an over-long prompt or reply, a Stop with
+// a matching one is a HookInput, "ignore" (a SessionStart that is no
+// start or resume, an over-long prompt or reply, a Stop with
 // no reply), or "unreadable" when an ID is refused.
 
 import { MAX_HOOK_TEXT } from "@metaphorlabs/claude-code-plugin/core";
 import { describe, expect, it } from "vitest";
 import { codexInputOf } from "../src/payload.ts";
-import { CWD, SESSION, sessionEnd, stop, subagentStop, userPromptSubmit } from "./fixtures.ts";
+import { sessionEnd, sessionStart, stop, subagentStop, userPromptSubmit } from "./fixtures.ts";
 
 const CASES = 20_000;
 const SEED = 0x5eed_c0de;
@@ -76,23 +77,12 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const LONG = "a".repeat(MAX_HOOK_TEXT + 1);
 const AT_LIMIT = "b".repeat(MAX_HOOK_TEXT);
 
-const SESSION_START = (): Obj => ({
-  session_id: SESSION,
-  transcript_path: null,
-  cwd: CWD,
-  hook_event_name: "SessionStart",
-  model: "example-model",
-  permission_mode: "default",
-  source: "startup",
-});
-
 interface Base {
   readonly name: string;
   readonly make: () => Obj;
 }
-// SessionStart has no fixture in fixtures.ts, so its valid base is written here from SCHEMA.
 const BASES: readonly Base[] = [
-  { name: "SessionStart", make: SESSION_START },
+  { name: "SessionStart", make: () => sessionStart() },
   { name: "UserPromptSubmit", make: () => userPromptSubmit() },
   {
     name: "UserPromptSubmit in a subagent",
@@ -247,7 +237,9 @@ function expectedOutcome(raw: unknown): string {
   const f = raw as Obj;
   const event = f.hook_event_name as string;
   if (!ID.test(f.session_id as string)) return "unreadable";
-  if (event === "SessionStart") return "ignore";
+  if (event === "SessionStart") {
+    return f.source === "startup" || f.source === "resume" ? "session-start" : "ignore";
+  }
   if (event === "SessionEnd") return "session-end";
   if (event === "SubagentStop") return "subagent-reply";
   if (!ID.test(f.turn_id as string)) return "unreadable";
@@ -336,7 +328,15 @@ describe("codexInputOf under fuzzing", () => {
       }
     }
     expect([...seen].sort()).toEqual(
-      ["ignore", "prompt", "reply", "session-end", "subagent-reply", "unreadable"].sort(),
+      [
+        "ignore",
+        "prompt",
+        "reply",
+        "session-end",
+        "session-start",
+        "subagent-reply",
+        "unreadable",
+      ].sort(),
     );
   }, 120_000);
 });

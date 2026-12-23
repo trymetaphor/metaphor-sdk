@@ -9,12 +9,14 @@ import {
   CLAUDE_CODE,
   GrantStore,
   SIGNED_IN_FILE,
+  SPOOL_DIR,
   spooled,
   takeCounts,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { MAX_INJECTED_CHARS, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOLD_FILE } from "../../claude-code/src/told.ts";
 import type {
   ContextMessage,
   PluginContext,
@@ -441,6 +443,23 @@ describe("capture", () => {
       ["assistant", REPLY],
     ]);
     expect(work).toHaveLength(1);
+  });
+
+  it("sends the conversation in a session OpenCode says was created after the person was told", async () => {
+    captureOn();
+    writeFileSync(join(dataDir, TOLD_FILE), `told ${NOW - 50}\n`);
+    const carries = async (time: SessionInfo["time"]) => {
+      rmSync(join(dataDir, SPOOL_DIR), { recursive: true, force: true });
+      const info = { id: SESSION, location: { directory: folder }, ...(time && { time }) };
+      const host = opencode({ sessions: { [SESSION]: info } });
+      await plugin().setup(host.context);
+      await host.hooks.prompt?.(prompt());
+      return spooled(dataDir).map((turn) => turn.context === true);
+    };
+    expect(await carries({ created: NOW - 49 })).toEqual([true]);
+    expect(await carries({ created: NOW - 60 })).toEqual([false]);
+    expect(await carries({ created: Number.NaN })).toEqual([false]);
+    expect(await carries(undefined)).toEqual([false]);
   });
 
   it("waits while the session's background work runs", async () => {

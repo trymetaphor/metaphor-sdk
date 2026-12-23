@@ -117,7 +117,7 @@ function captured(at: At): boolean {
       subagent: false,
       text: `Rename the parse helper in billing service number ${asked}.`,
     },
-    { env: env(), home, now },
+    { env: env(), home, now, started: now },
   );
   return spooled(dataDir).length > before;
 }

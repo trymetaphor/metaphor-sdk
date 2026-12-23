@@ -94,7 +94,12 @@ function side(kind: "prompt" | "reply", text: string, cwd: string, session = SES
   }
   handle(
     { kind: "prompt", session: id, turn, cwd, subagent: false, text },
-    { env: { CLAUDE_PLUGIN_DATA: dataDir, ...ATTENDED }, home, now: Date.now() },
+    {
+      env: { CLAUDE_PLUGIN_DATA: dataDir, ...ATTENDED },
+      home,
+      now: Date.now(),
+      started: Date.now(),
+    },
   );
 }
 

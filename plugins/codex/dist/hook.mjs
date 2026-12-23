@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 8e265c6fb7db5e2efad21b977dbb6da2e28b98b2
-//   src/payload.ts b2613fd85a2ff155584b027e2ded4406e29eb8ed
-//   src/run.ts 572eccadcf51c2dacd30b7936e56ad4b2994fe6f
+//   src/payload.ts 87066b7958ffabe593511a5481da00aff8dbfebc
+//   src/run.ts 9c4726dec9c2ec2c94881b18397472994cb0f325
 
-import { _ as sessionIdOf, d as readControls, f as signedIn, g as promptIdOf, h as MAX_HOOK_TEXT, l as dataDirOf, m as count, p as useHost, t as CODEX, u as handle } from "./host.mjs";
+import { _ as sessionIdOf, d as processStarted, f as readControls, g as promptIdOf, h as MAX_HOOK_TEXT, l as dataDirOf, m as count, p as signedIn, t as CODEX, u as handle, v as useHost } from "./host.mjs";
 import { homedir } from "node:os";
 
 // src/payload.ts
@@ -108,7 +108,10 @@ function codexInputOf(raw) {
 	if (fields === void 0) return "unreadable";
 	const session = sessionIdOf(fields.session_id);
 	if (session === void 0) return "unreadable";
-	if (event === "SessionStart") return "ignore";
+	if (event === "SessionStart") return fields.source === "startup" || fields.source === "resume" ? {
+		kind: "session-start",
+		session
+	} : "ignore";
 	if (event === "SessionEnd") return {
 		kind: "session-end",
 		session
@@ -186,7 +189,8 @@ function run(stdin, env) {
 		handle(input, {
 			env,
 			home: homedir(),
-			now: Date.now()
+			now: Date.now(),
+			started: processStarted()
 		});
 	} catch {
 		try {

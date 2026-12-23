@@ -8,7 +8,7 @@
 // It refreshes its own grant under a lock of its own name (takeLock), since the server rotates
 // refresh tokens and two refreshes of one token revoke the grant.
 
-export { dataDirOf, type Handled, handle } from "./capture.ts";
+export { type Context, dataDirOf, type Handled, handle } from "./capture.ts";
 export { type Cleaned, clean, stripImagePlaceholders } from "./clean.ts";
 export {
   argsOf,
@@ -30,6 +30,7 @@ export {
 export { CLAUDE_CODE, type Host, host, useHost } from "./host.ts";
 export { CaptureError, type Fetch, request, safeUrl } from "./http.ts";
 export { turnKey } from "./keys.ts";
+export type { Notice } from "./notice.ts";
 export {
   CAPTURE_SCOPE,
   PRODUCTION_ORIGIN,
@@ -64,6 +65,7 @@ export {
   SIGNED_IN_FILE,
   signedIn,
 } from "./policy.ts";
+export { printAnswer } from "./print.ts";
 export {
   claimSpend,
   LOCK_FILE,
@@ -81,3 +83,4 @@ export {
   recallSignedIn,
   type Slot,
 } from "./token-store.ts";
+export { processStarted } from "./told.ts";

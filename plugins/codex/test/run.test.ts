@@ -10,9 +10,11 @@ import {
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { markTold } from "../../claude-code/src/told.ts";
+import { toldLongAgo } from "../../claude-code/test/fixtures.ts";
 import * as hostModule from "../src/host.ts";
 import { run } from "../src/run.ts";
-import { CWD, sessionEnd, stop, subagentStop, userPromptSubmit } from "./fixtures.ts";
+import { CWD, sessionEnd, sessionStart, stop, subagentStop, userPromptSubmit } from "./fixtures.ts";
 
 let root: string;
 let dataDir: string;
@@ -59,6 +61,23 @@ describe("a Codex hook", () => {
     expect(takeCounts(dataDir)).toEqual({ skipped_headless: 2 });
   });
 
+  it("would send no conversation with a prompt whose hook started before the person was told", () => {
+    // No Codex turn is kept today, so this says a person is there.
+    vi.spyOn(hostModule.CODEX, "attended").mockReturnValue(true);
+    turnOn();
+    // This process, which stands for the hook's, started before the mark.
+    markTold(dataDir);
+    hook(userPromptSubmit({ cwd: root }));
+    expect(spooled(dataDir).map((turn) => turn.context === true)).toEqual([false]);
+    toldLongAgo(dataDir);
+    // Codex runs a queued prompt's hook when its turn starts, so the session must be newer too.
+    for (const source of [undefined, "clear", "compact", "startup"]) {
+      if (source !== undefined) hook(sessionStart({ source }));
+      hook(userPromptSubmit({ cwd: root }));
+      expect(spooled(dataDir).map((turn) => turn.context === true)).toEqual([source === "startup"]);
+    }
+  });
+
   it("counts an input in a shape Codex does not publish, and spools nothing", () => {
     turnOn();
     hook(userPromptSubmit({ prompt_id: "x" }));
@@ -77,8 +96,9 @@ describe("a Codex hook", () => {
     expect(takeCounts(dataDir)).toEqual({});
   });
 
-  it("ignores SessionStart and a Stop with no reply", () => {
+  it("counts nothing for SessionStart or a Stop with no reply", () => {
     turnOn();
+    for (const source of ["startup", "resume", "clear", "compact"]) hook(sessionStart({ source }));
     hook(stop({ last_assistant_message: null }));
     expect(takeCounts(dataDir)).toEqual({});
   });

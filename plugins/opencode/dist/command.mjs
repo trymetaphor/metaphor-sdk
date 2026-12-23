@@ -5,10 +5,10 @@
 //   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
 //   ../claude-code/src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
-//   src/command.ts 4314115119458db05bfd5459a2c68d6b8765fdeb
-//   src/controls.ts 489cacc44a3e30f655bb76abf2f256b108694c93
+//   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
+//   src/controls.ts c564c86bc41f0e37b72361174fd1443a0255926c
 
-import { $ as usageOf, A as signInNow, B as failedText, C as bounded, Ct as useHost, E as markRefused, F as RECALL_CACHE_DIR, G as offTargets, H as holdsOff, I as BRIEF_OUTCOMES_FIELD, J as standing, K as runCommand, L as pluginDataDir, M as usableGrant, O as recallOn, P as within, Q as unreadableText, R as argsOf, St as host, T as erasedOf, U as noDataText, V as heldText, W as notKnownText, X as tooLongText, Y as tooLong, Z as turnCaptureOff, _ as useGrantId, _t as readControls, at as recallSignedIn, b as RECALL_DEADLINE_MS, c as currentGrantId, d as grantIdOf, dt as signIn, f as noteBriefFailed, g as readBrief, h as putBrief, i as dropLate, it as GrantUnreadableError, j as startRefresh, k as setRecall, l as forgetMark, m as noteSaysWhy, mt as request, n as OPENCODE, nt as takeLock, o as erased, ot as PRODUCTION_ORIGIN, p as noteFirstGrantId, pt as CaptureError, q as runOff, r as clearedAround, rt as GrantStore, s as clearRecallContent, st as RECALL_REQUESTED_SCOPE, u as forgotSince, ut as revoke, x as RECALL_LOCK, z as exitCodeOf } from "./host.mjs";
+import { $ as usageOf, A as signInNow, B as failedText, C as bounded, Dt as host, E as markRefused, F as RECALL_CACHE_DIR, G as offTargets, H as holdsOff, I as BRIEF_OUTCOMES_FIELD, J as standing, K as runCommand, L as pluginDataDir, M as usableGrant, O as recallOn, Ot as useHost, P as within, Q as unreadableText, R as printAnswer, T as erasedOf, U as noDataText, V as heldText, W as notKnownText, X as tooLongText, Y as tooLong, Z as turnCaptureOff, _ as useGrantId, _t as readControls, at as recallSignedIn, b as RECALL_DEADLINE_MS, c as currentGrantId, d as grantIdOf, dt as signIn, f as noteBriefFailed, g as readBrief, h as putBrief, i as dropLate, it as GrantUnreadableError, j as startRefresh, k as setRecall, l as forgetMark, m as noteSaysWhy, mt as request, n as OPENCODE, nt as takeLock, o as erased, ot as PRODUCTION_ORIGIN, p as noteFirstGrantId, pt as CaptureError, q as runOff, r as clearedAround, rt as GrantStore, s as clearRecallContent, st as RECALL_REQUESTED_SCOPE, u as forgotSince, ut as revoke, x as RECALL_LOCK, z as argsOf } from "./host.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -364,7 +364,8 @@ async function commandOutput(argv, env, options = {}) {
 			const commandContext = {
 				dataDir,
 				session,
-				store: storeOf(dataDir, "capture")
+				store: storeOf(dataDir, "capture"),
+				...options.onNotice === void 0 ? {} : { onNotice: options.onNotice }
 			};
 			return verb?.toLowerCase() === "forget-session" ? clearedAround(dataDir, (onForgot) => runCommand(captureWords, {
 				...commandContext,
@@ -392,9 +393,8 @@ async function commandOutput(argv, env, options = {}) {
 }
 
 // src/command.ts
-commandOutput(process.argv.slice(2), process.env).then((text) => {
-	process.stdout.write(`${text}\n`);
-	process.exitCode = exitCodeOf(text);
+printAnswer((onNotice) => commandOutput(process.argv.slice(2), process.env, { onNotice })).then((code) => {
+	process.exitCode = code;
 });
 
 export {  };

@@ -36,11 +36,19 @@ describe("Cursor's hook inputs", () => {
     expect(cursorInputOf(stop({ status: "something-new" }))).toMatchObject({ status: "other" });
   });
 
-  it("reads whether a session is a background agent, and nothing else from its start", () => {
-    expect(cursorInputOf(sessionStart())).toEqual({ kind: "session-start", background: false });
+  it("reads which session started and whether it is a background agent", () => {
+    const started = { kind: "session-start", background: false, session: SESSION };
+    expect(cursorInputOf(sessionStart())).toEqual(started);
     expect(cursorInputOf(sessionStart({ is_background_agent: true }))).toEqual({
-      kind: "session-start",
+      ...started,
       background: true,
+    });
+    // The docs' example has only `session_id`. A start with no ID that can be read still counts.
+    const { conversation_id: _, ...unnamed } = sessionStart();
+    expect(cursorInputOf({ ...unnamed, session_id: SESSION })).toEqual(started);
+    expect(cursorInputOf({ ...unnamed, session_id: "../x" })).toEqual({
+      ...started,
+      session: undefined,
     });
   });
 

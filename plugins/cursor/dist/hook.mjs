@@ -4,10 +4,10 @@
 //   ../claude-code/src/session-context.ts b6b787cf4be4dad923dec4f2385bbbf1184cf13b
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/hook.ts 80bc13c9c32114ace6996c9f2c8b22f949bbeb9f
-//   src/payload.ts a70b492c656614b161a7acb06cfbc95e85ba9e7b
-//   src/run.ts 451eeb0e5e54d29b731b0ecca01381102cf913ec
+//   src/payload.ts 344d97b89b9fcd57f22ad46196283b7ea51c1b89
+//   src/run.ts 18f43cbdc51775446eca859aa924e643e76f1576
 
-import { B as useHost, F as captureEnvOff, H as MAX_HOOK_TEXT, L as readControls, M as handle, R as signedIn, U as promptIdOf, V as count, W as sessionIdOf, n as CURSOR, t as ATTENDED_ENV, w as recallSignedIn } from "./host.mjs";
+import { B as count, G as useHost, H as promptIdOf, I as captureEnvOff, M as handle, N as processStarted, R as readControls, U as sessionIdOf, V as MAX_HOOK_TEXT, j as dataDirOf, n as CURSOR, t as ATTENDED_ENV, w as recallSignedIn, z as signedIn } from "./host.mjs";
 import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";
 import { E as recallOn, S as dropCache, T as recallFor, g as RECALLED_TAG, r as eraseChecks } from "./recall-late.mjs";
 import { homedir } from "node:os";
@@ -72,7 +72,8 @@ function cursorInputOf(raw) {
 		if (typeof background !== "boolean") return "unreadable";
 		return {
 			kind: "session-start",
-			background
+			background,
+			session: sessionIdOf(field(raw, "conversation_id") ?? field(raw, "session_id"))
 		};
 	}
 	if (typeof event !== "string" || !KNOWN_EVENTS.has(event)) return "unreadable";
@@ -136,6 +137,29 @@ function quietFor(raw) {
 	const event = Object.getOwnPropertyDescriptor(raw, "hook_event_name")?.value;
 	return event === "beforeSubmitPrompt" || event === "sessionStart" ? { ...PROCEED } : {};
 }
+/**
+* Notes when a session a person is at started. Cursor doesn't say when a prompt sent while it is
+* busy reaches its hook, so only a session begun after the person was told what capture sends
+* carries it (told.ts in the core). A failure is counted, and the session is still marked attended.
+*/
+function noteStart(session, context) {
+	const { env } = context;
+	try {
+		handle({
+			kind: "session-start",
+			session
+		}, {
+			...context,
+			env: {
+				...env,
+				[ATTENDED_ENV]: "1"
+			}
+		});
+	} catch {
+		const dataDir = dataDirOf(env);
+		if (dataDir !== void 0) count(dataDir, "hook_errors");
+	}
+}
 /** Counts an unreadable input, only while capture is on, so nothing piles up while it is off. */
 function countUnreadable(dataDir) {
 	if (dataDir === void 0 || !captureOn(dataDir)) return;
@@ -176,11 +200,13 @@ async function run(stdin, env, options = {}) {
 		const context = {
 			env: hookEnv,
 			home,
-			now
+			now,
+			started: options.started ?? now
 		};
 		switch (input.kind) {
 			case "session-start": {
 				if (input.background) return JSON.stringify(PROCEED);
+				if (input.session !== void 0) noteStart(input.session, context);
 				const said = dataDir === void 0 ? void 0 : sessionContextOf(dataDir, hookEnv);
 				return JSON.stringify({
 					...PROCEED,
@@ -288,7 +314,7 @@ async function main() {
 	} catch {
 		stdin = void 0;
 	}
-	const out = await run(stdin, process.env);
+	const out = await run(stdin, process.env, { started: processStarted() });
 	process.stdout.write(`${out}\n`, () => process.exit(0));
 }
 

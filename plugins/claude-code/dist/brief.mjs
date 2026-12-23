@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
 
-import { k as request, p as PRODUCTION_ORIGIN, u as GrantStore } from "./sender.mjs";
+import { N as request, p as PRODUCTION_ORIGIN, u as GrantStore } from "./sender.mjs";
 import { $ as usableGrant, B as erasedOf, C as noteSaysWhy, J as recallOn, L as bounded, Q as startRefresh, S as noteFirstGrantId, V as markRefused, Z as signInNow, _ as forgetMark, bt as BRIEF_OUTCOMES_FIELD, h as currentGrantId, i as dropLate, m as clearRecallContent, o as erased, tt as within, v as forgotSince, w as putBrief, x as noteBriefFailed, y as grantIdOf } from "./recall-late.mjs";
 
 // src/brief.ts
