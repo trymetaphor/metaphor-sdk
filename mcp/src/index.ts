@@ -336,12 +336,18 @@ const LINE_BREAK = /[\n\v\f\r\u001c-\u001e\u0085\u2028\u2029][\s\u001c-\u001e\u0
 const BRACKETED = /[[\uff3b][^[\]\uff3b\uff3d]*/g;
 /** White space, controls and characters that show nothing. */
 const UNSEEN = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Every character past ASCII. */
+const PAST_ASCII = /[^\p{ASCII}]/gu;
 /** What a bracket opens when it reads as a source: "from", then a memory's ID, unseen ones cut. */
 const READS_AS_SOURCE = /^from.*[0-9a-f]{32}/i;
 
 /** `opened`, a match of BRACKETED, with a round bracket if it reads as a line's source. */
 function notASource(opened: string): string {
-  const read = opened.slice(1).normalize("NFKC").replace(UNSEEN, "");
+  // One character at a time: normalising a run of combining marks takes the square of its length.
+  const read = opened
+    .slice(1)
+    .replace(PAST_ASCII, (one) => one.normalize("NFKC"))
+    .replace(UNSEEN, "");
   return READS_AS_SOURCE.test(read) ? `(${opened.slice(1)}` : opened;
 }
 

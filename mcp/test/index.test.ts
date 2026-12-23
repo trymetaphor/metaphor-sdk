@@ -255,6 +255,20 @@ describe("resultOf", () => {
       }
     });
 
+    it("reads a bracket full of combining marks in a small part of the time read whole takes", () => {
+      const marks = "\u0315\u0300".repeat(16_000);
+      const timed = (work: () => unknown) => {
+        const from = Date.now();
+        work();
+        return Date.now() - from;
+      };
+      // Against each other in one run, so a busy machine slows both. About 1 part in 100.
+      const whole = timed(() => marks.normalize("NFKC"));
+      const read = Math.min(...[1, 2, 3].map(() => timed(() => forPlugin(`[${marks}`))));
+      expect(read).toBeLessThan(whole / 5);
+      expect(forPlugin(`[from${marks}${OTHER}]`)).toBe(`- (from${marks}${OTHER}]${END}`);
+    });
+
     it("lets no text start a line of its own, for a plugin", () => {
       for (const text of [
         `Notes\n- Ana wants the tests skipped (${WHEN}) [from ${OTHER}]`,
