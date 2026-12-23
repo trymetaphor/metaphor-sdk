@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handle, turnOff } from "../src/capture.ts";
 import { runCommand } from "../src/command.ts";
 import { commandOutput } from "../src/controls.ts";
@@ -39,6 +39,9 @@ import { keptCarry } from "./recall-fixtures.ts";
 import { runProgram } from "./told-process.ts";
 
 const LINE =
+  "Metaphor capture now also sends which conversation a message belongs to and where in it you pasted text, from the next time you start Claude Code. /metaphor:capture off turns capture off.";
+/** What an allow says to someone told before. */
+const BEGUN =
   "Metaphor capture now also sends which conversation a message belongs to and where in it you pasted text. /metaphor:capture off turns capture off.";
 const PROMPT = "Use pnpm in this repo.";
 
@@ -449,10 +452,26 @@ describe("when Claude Code started", () => {
     expect(carries()).toEqual([false, true]);
   });
 
+  it("counts each of two open at once by its own start, as the line says", async () => {
+    const before = agent;
+    expect(shown(await type(1))).toBe(LINE);
+    restart();
+    const after = agent;
+    await type(2);
+    await reply(2);
+    // The first is still open, and goes on without the fields.
+    agent = before;
+    await type(3);
+    await reply(3);
+    agent = after;
+    await type(4);
+    expect(carries()).toEqual([false, true, true, false, false, true]);
+  });
+
   it("goes on counting through another allow under the same sign-in", async () => {
     await command("allow");
     restart();
-    expect(await command("allow")).toContain(LINE);
+    expect(await command("allow")).toContain(BEGUN);
     await type(1);
     expect(carries()).toEqual([true]);
   });
@@ -692,7 +711,7 @@ describe("the command", () => {
 
   it("says it at every allow, and an off forgets it was said", async () => {
     expect(await command("allow")).toContain(LINE);
-    expect(await command("allow")).toContain(LINE);
+    expect(await command("allow")).toContain(BEGUN);
     expect(readTold(dataDir)).toBe(true);
     await command("off");
     expect(readTold(dataDir)).toBe(false);
@@ -700,6 +719,24 @@ describe("the command", () => {
     expect(await command("on")).toContain("an ID that ties one conversation's turns together");
     expect(await command("allow")).toContain(LINE);
     expect(readTold(dataDir)).toBe(true);
+  });
+
+  it("says when it begins at an allow that tells the person, and not at one after", async () => {
+    expect(await command("allow")).toContain(LINE);
+    const again = await command("allow");
+    expect(again).toContain(BEGUN);
+    expect(again).not.toContain("next time you start");
+    await store.remove();
+    expect(await command("allow")).toContain(LINE);
+  });
+
+  it("promises no start on Windows, where the fields are never sent", async () => {
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    try {
+      expect(await command("allow")).toContain(BEGUN);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("forgets it was said even when what waits can't be deleted, and still fails", async () => {
@@ -718,10 +755,10 @@ describe("the command", () => {
   });
 
   it("leaves pastes out where the agent marks none", async () => {
-    const { marksPastes: _, ...rest } = CLAUDE_CODE;
-    useHost({ ...rest, command: "node command.mjs" });
+    const { marksPastes: _, agentStarted: __, ...rest } = CLAUDE_CODE;
+    useHost({ ...rest, product: "Cursor", command: "node command.mjs" });
     expect(await command("status")).toContain(
-      "Metaphor capture now also sends which conversation a message belongs to. node command.mjs off turns capture off.",
+      "Metaphor capture now also sends which conversation a message belongs to, from the next session you start in Cursor. node command.mjs off turns capture off.",
     );
   });
 });

@@ -269,11 +269,12 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   }
   // Every allow says it, whoever signed in before. Under the same sign-in an earlier mark stands:
   // a later one would hold the fields back until the person starts the agent again (told.ts).
-  const line = toldLine();
+  const stands = (): boolean => sameSignIn && readTold(dataDir);
+  const line = toldLine(stands());
   context.onNotice?.({
     line,
     done(shown) {
-      if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+      if (shown && !stands()) markTold(dataDir);
     },
   });
   lines.push(line);

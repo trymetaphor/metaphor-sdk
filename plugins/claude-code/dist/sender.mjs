@@ -18,8 +18,8 @@
 //   src/sender.ts fbeb88a83d2c3d5f0aea41e4a95c7affd4a3bde3
 //   src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
-//   src/told.ts 1233411fabbfcb0399b1ac6fd4cda56f87e53ac8
-//   src/version.ts ea65bec641480b8a252fa7b59705e04f20c3fdc3
+//   src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
+//   src/version.ts 76b81eeb2acd67a287f4b99a76909c427c6e81b9
 
 import { S as MAX_CAPTURE_COUNT, a as count, b as turnKey, c as enforceCaps, d as takeCounts, f as unspoolSent, i as answeredCounts, l as spool, n as SENT_COUNTS, o as deleteSpool, p as writeAtomic, u as spooled, v as conversationId, x as CAPTURE_ANCHOR, y as isTurnKey } from "./spool.mjs";
 import { homedir } from "node:os";
@@ -1436,7 +1436,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.8";
+const PLUGIN_VERSION = "0.1.9";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -1858,10 +1858,23 @@ function isSmallTalk(question) {
 // src/told.ts
 const TOLD_FILE = "capture-context-told";
 const MARK = /^told (\d{1,16})\n$/;
-/** What the person is told, once. */
-function toldLine() {
+/**
+* What the person is told, once: what capture now also sends, and when that begins. With `begun`,
+* for someone told before, it leaves out when.
+*/
+function toldLine(begun = false) {
 	const { marksPastes, command } = host();
-	return `Metaphor capture now also sends which conversation a message belongs to${marksPastes === void 0 ? "" : " and where in it you pasted text"}. ${command} off turns capture off.`;
+	return `Metaphor capture now also sends which conversation a message belongs to${marksPastes === void 0 ? "" : " and where in it you pasted text"}${begun ? "" : beginning()}. ${command} off turns capture off.`;
+}
+/**
+* When it begins. Each start counts by itself: a Claude Code opened after the line sends the fields
+* while one from before it is still open. Codex counts a session that is resumed too (its
+* payload.ts). Nothing on Windows, where no one can say when Claude Code started.
+*/
+function beginning() {
+	const { agentStarted, client, product } = host();
+	if (agentStarted === void 0) return `, from the next session you ${client === "codex" ? "start or resume" : "start"} in ${product}`;
+	return process.platform === "win32" ? "" : `, from the next time you start ${product}`;
 }
 /** When the person was told, or undefined with no mark that can be read, or one dated ahead. */
 function toldAt(dataDir) {

@@ -27,6 +27,8 @@ it("marks the line as said once it is out, and not when no one was there to read
   expect(existsSync(join(dataDir, TOLD_FILE))).toBe(false);
   const read = await status(false);
   expect(read.code).toBe(0);
-  expect(read.out).toContain("now also sends which conversation a message belongs to.");
+  expect(read.out).toContain(
+    "now also sends which conversation a message belongs to, from the next session you start in Cursor.",
+  );
   expect(existsSync(join(dataDir, TOLD_FILE))).toBe(true);
 });

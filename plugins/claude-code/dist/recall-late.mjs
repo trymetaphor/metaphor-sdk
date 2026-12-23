@@ -4,7 +4,7 @@
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   src/command.ts f6a651eea0b6b476baa130082020fb7779c000a4
+//   src/command.ts 49c1e7d1c507c30aab561da20c7e97b0b53335b3
 //   src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
 //   src/notice.ts d397cd08b3996427fe27cf18215eaee7172fc0a8
@@ -783,11 +783,12 @@ async function allow(context, origin) {
 	const held = heldText(dataDir, context.session, now());
 	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
-	const line = toldLine();
+	const stands = () => sameSignIn && readTold(dataDir);
+	const line = toldLine(stands());
 	context.onNotice?.({
 		line,
 		done(shown) {
-			if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+			if (shown && !stands()) markTold(dataDir);
 		}
 	});
 	lines.push(line);

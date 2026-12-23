@@ -8,7 +8,7 @@
 //   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
 //   ../claude-code/src/capture.ts daef470f42853aa392b8e9a4ed13263d02217259
 //   ../claude-code/src/clean.ts 6c21b0786c0c7645aaf32b53c2df3573be7d2c28
-//   ../claude-code/src/command.ts f6a651eea0b6b476baa130082020fb7779c000a4
+//   ../claude-code/src/command.ts 49c1e7d1c507c30aab561da20c7e97b0b53335b3
 //   ../claude-code/src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   ../claude-code/src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
 //   ../claude-code/src/host.ts 1d4722a30a06a17fd64b1571e5051acc24c6e857
@@ -28,9 +28,9 @@
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   ../claude-code/src/spool.ts f841495737c16181e3043b17161fb1a0813ae71f
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
-//   ../claude-code/src/told.ts 1233411fabbfcb0399b1ac6fd4cda56f87e53ac8
+//   ../claude-code/src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts ea65bec641480b8a252fa7b59705e04f20c3fdc3
+//   ../claude-code/src/version.ts 76b81eeb2acd67a287f4b99a76909c427c6e81b9
 //   src/host.ts 8cc188e6ed39b5a4a512ce87e2fc12f14d8fcb05
 
 import { homedir } from "node:os";
@@ -1940,7 +1940,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.8";
+const PLUGIN_VERSION = "0.1.9";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -2362,10 +2362,23 @@ function isSmallTalk(question) {
 // ../claude-code/src/told.ts
 const TOLD_FILE = "capture-context-told";
 const MARK = /^told (\d{1,16})\n$/;
-/** What the person is told, once. */
-function toldLine() {
+/**
+* What the person is told, once: what capture now also sends, and when that begins. With `begun`,
+* for someone told before, it leaves out when.
+*/
+function toldLine(begun = false) {
 	const { marksPastes, command } = host();
-	return `Metaphor capture now also sends which conversation a message belongs to${marksPastes === void 0 ? "" : " and where in it you pasted text"}. ${command} off turns capture off.`;
+	return `Metaphor capture now also sends which conversation a message belongs to${marksPastes === void 0 ? "" : " and where in it you pasted text"}${begun ? "" : beginning()}. ${command} off turns capture off.`;
+}
+/**
+* When it begins. Each start counts by itself: a Claude Code opened after the line sends the fields
+* while one from before it is still open. Codex counts a session that is resumed too (its
+* payload.ts). Nothing on Windows, where no one can say when Claude Code started.
+*/
+function beginning() {
+	const { agentStarted, client, product } = host();
+	if (agentStarted === void 0) return `, from the next session you ${client === "codex" ? "start or resume" : "start"} in ${product}`;
+	return process.platform === "win32" ? "" : `, from the next time you start ${product}`;
 }
 /** When the person was told, or undefined with no mark that can be read, or one dated ahead. */
 function toldAt(dataDir) {
@@ -4429,11 +4442,12 @@ async function allow(context, origin) {
 	const held = heldText(dataDir, context.session, now());
 	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
-	const line = toldLine();
+	const stands = () => sameSignIn && readTold(dataDir);
+	const line = toldLine(stands());
 	context.onNotice?.({
 		line,
 		done(shown) {
-			if (shown && !(sameSignIn && readTold(dataDir))) markTold(dataDir);
+			if (shown && !stands()) markTold(dataDir);
 		}
 	});
 	lines.push(line);

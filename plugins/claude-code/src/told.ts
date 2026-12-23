@@ -37,11 +37,29 @@ import { writeAtomic } from "./spool.ts";
 export const TOLD_FILE = "capture-context-told";
 const MARK = /^told (\d{1,16})\n$/;
 
-/** What the person is told, once. */
-export function toldLine(): string {
+/**
+ * What the person is told, once: what capture now also sends, and when that begins. With `begun`,
+ * for someone told before, it leaves out when.
+ */
+export function toldLine(begun = false): string {
   const { marksPastes, command } = host();
   const pastes = marksPastes === undefined ? "" : " and where in it you pasted text";
-  return `Metaphor capture now also sends which conversation a message belongs to${pastes}. ${command} off turns capture off.`;
+  const begins = begun ? "" : beginning();
+  return `Metaphor capture now also sends which conversation a message belongs to${pastes}${begins}. ${command} off turns capture off.`;
+}
+
+/**
+ * When it begins. Each start counts by itself: a Claude Code opened after the line sends the fields
+ * while one from before it is still open. Codex counts a session that is resumed too (its
+ * payload.ts). Nothing on Windows, where no one can say when Claude Code started.
+ */
+function beginning(): string {
+  const { agentStarted, client, product } = host();
+  if (agentStarted === undefined) {
+    const start = client === "codex" ? "start or resume" : "start";
+    return `, from the next session you ${start} in ${product}`;
+  }
+  return process.platform === "win32" ? "" : `, from the next time you start ${product}`;
 }
 
 /** When the person was told, or undefined with no mark that can be read, or one dated ahead. */
