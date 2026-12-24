@@ -32,7 +32,7 @@ describe("the manifest's listing fields", () => {
     expect(manifest).toMatchObject({
       homepage: "https://metaphorlabs.io",
       documentationUrl: "https://docs.metaphorlabs.io",
-      privacyPolicyUrl: "https://metaphorlabs.io/privacy",
+      privacyPolicyUrl: "https://metaphorlabs.io/privacy/service/",
       termsOfServiceUrl: "https://metaphorlabs.io/terms",
     });
   });

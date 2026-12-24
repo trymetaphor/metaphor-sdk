@@ -10,7 +10,7 @@
   "keywords": ["memory", "mcp", "recall", "context"],
   "icon": "./assets/icon.png",
   "documentationUrl": "https://docs.metaphorlabs.io",
-  "privacyPolicyUrl": "https://metaphorlabs.io/privacy",
+  "privacyPolicyUrl": "https://metaphorlabs.io/privacy/service/",
   "termsOfServiceUrl": "https://metaphorlabs.io/terms",
   "network": { "hosts": ["mcp.metaphorlabs.io"] }
 }
