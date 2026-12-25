@@ -38,7 +38,7 @@ What each Grok surface offers a plugin, and whether this one uses it. Read on 8 
 | Commands                                                           | No                 | The skill already shows as a slash command where Grok offers one                                                                                                                                                             | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
 | Subagents                                                          | No                 | No part of memory works better in a separate agent                                                                                                                                                                           | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
 | Variables                                                          | No                 | Grok signs in with OAuth, so there is no key to configure                                                                                                                                                                    | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
-| Logo                                                               | Not yet            | The repository has no logo file to point at                                                                                                                                                                                  | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
+| Logo                                                               | Yes, Agents Window | `assets/logo.svg`, the same mark as the Cursor plugin's. The terminal UI's docs name no logo field                                                                                                                           | [Plugins reference](https://docs.grok.com/build/agents-window/reference/plugins)                                                                                 |
 | MCP prompts, resources, elicitation and Apps                       | No                 | The Agents Window supports them, but the server offers none: three tools cover remember, recall and forget                                                                                                                   | [Agents Window MCP](https://docs.grok.com/build/agents-window/mcp)                                                                                               |
 | LSP servers                                                        | No                 | Memory has nothing to do with a language server                                                                                                                                                                              | [Terminal UI plugins](https://docs.grok.com/build/features/skills-plugins-marketplaces)                                                                          |
 
@@ -52,7 +52,7 @@ The plugin reads no local files, secrets or environment variables. What it sends
 
 ## Support
 
-Email support@metaphorlabs.io, or see [metaphorlabs.io/support](https://metaphorlabs.io/support/).
+Email support@metaphorlabs.io, or see [metaphorlabs.io/contact](https://metaphorlabs.io/contact).
 
 ## License
 
@@ -102,7 +102,7 @@ Then run `python3 scripts/generate-plugin-index.py`, `python3 scripts/validate-c
 | No `curl \| bash`, remote download and run, `eval` or `postinstall` scripts | Met: no scripts                                                                              |
 | No reading or sending of secrets, tokens, `.env` or environment variables   | Met: no local access. Grok holds the OAuth tokens                                            |
 | Least-privilege hooks and MCP scope                                         | Met: no hooks; three memory tools, no shell                                                  |
-| No obfuscated payloads, unsourced bundles or typosquatted dependencies      | Met: JSON and Markdown only, no dependencies                                                 |
+| No obfuscated payloads, unsourced bundles or typosquatted dependencies      | Met: JSON, Markdown and one SVG logo, no dependencies                                        |
 | No prompt injection in skills or descriptions                               | Met: the skill and rule are the server's own rules, checked word for word by a test          |
 | Network endpoints and credentials declared in the README                    | Met: see Network and authentication                                                          |
 | The author has read the security expectations and complies                  | Left to the operator: tick it in the pull request                                            |

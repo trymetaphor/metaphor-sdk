@@ -9,5 +9,6 @@
   "homepage": "https://metaphorlabs.io",
   "repository": "https://github.com/trymetaphor/metaphor-sdk",
   "license": "Apache-2.0",
-  "keywords": ["metaphor", "metaphor memory", "metaphor mcp"]
+  "keywords": ["metaphor", "metaphor memory", "metaphor mcp"],
+  "logo": "assets/logo.svg"
 }
