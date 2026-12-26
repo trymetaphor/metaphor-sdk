@@ -598,7 +598,7 @@ export const Source = z
       .regex(/^[a-z0-9][a-z0-9-]{0,31}$/)
       .openapi({
         description:
-          "The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and a write under it is refused.",
+          "The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and `metaphor-import-file` and `metaphor-import-list` for imports: a write under any of them is refused.",
         example: "api",
       }),
     id: z.string().min(1).max(256).regex(PLAIN).openapi({

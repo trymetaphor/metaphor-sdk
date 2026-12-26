@@ -60,8 +60,11 @@ const NO_SHARED_SPACE =
   "project key stops working there once you leave the project. Import without --project to " +
   "write to your personal space.";
 
-/** A source name the API takes, but not `capture`, which is kept for automatic capture. */
+/** A source name the API takes, but for those in KEPT_SOURCES. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** The names the API refuses, as it keeps them for automatic capture and for imports. */
+const KEPT_SOURCES = ["capture", "metaphor-import-file", "metaphor-import-list"];
 
 export interface ClientSettings {
   apiKey: string;
@@ -176,9 +179,9 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
     return 2;
   }
   const source = values.source ?? "brain";
-  if (!SOURCE.test(source) || source === "capture") {
+  if (!SOURCE.test(source) || KEPT_SOURCES.includes(source)) {
     deps.stderr(
-      "--source must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit, and not capture.",
+      `--source must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit, and not ${KEPT_SOURCES.join(", ")}.`,
     );
     return 2;
   }

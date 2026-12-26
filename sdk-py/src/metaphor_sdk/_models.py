@@ -252,7 +252,7 @@ class Source(BaseModel):
     )
     name: Annotated[str, Field(examples=['api'], pattern='^[a-z0-9][a-z0-9-]{0,31}$')]
     """
-    The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and a write under it is refused.
+    The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and `metaphor-import-file` and `metaphor-import-list` for imports: a write under any of them is refused.
     """
     id: Annotated[
         str,
@@ -449,7 +449,7 @@ class Source1(BaseModel):
     )
     name: Annotated[str, Field(examples=['api'], pattern='^[a-z0-9][a-z0-9-]{0,31}$')]
     """
-    The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and a write under it is refused.
+    The source: `api`, `slack`, `gmail`, `claude-code` or another name of yours. `capture` is kept for automatic capture, and `metaphor-import-file` and `metaphor-import-list` for imports: a write under any of them is refused.
     """
     id: Annotated[
         str,

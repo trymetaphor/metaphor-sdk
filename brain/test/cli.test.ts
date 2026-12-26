@@ -145,7 +145,8 @@ describe("metaphor-brain", () => {
   });
 
   it("refuses a source name the API would refuse", async () => {
-    for (const source of ["Brain", "capture", "a".repeat(33), "-x"]) {
+    const kept = ["capture", "metaphor-import-file", "metaphor-import-list"];
+    for (const source of ["Brain", ...kept, "a".repeat(33), "-x"]) {
       expect(await main(["import", root, "--source", source], deps())).toBe(2);
     }
     expect(made).toEqual([]);
