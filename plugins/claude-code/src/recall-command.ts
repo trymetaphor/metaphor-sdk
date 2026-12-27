@@ -148,7 +148,7 @@ function notice(context: RecallCommandContext): string {
     adds,
     "",
     "What is sent: each prompt you type, as a question to your own memory at " +
-      `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
+      `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
     `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
     "Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
     "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",

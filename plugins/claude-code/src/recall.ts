@@ -423,10 +423,22 @@ export function questionOf(text: string): string | undefined {
   return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");
 }
 
-/** A line as it may be shown inside the block: one line, with no angle bracket. */
+/**
+ * Control characters but the tab. Some readers take a vertical tab, a form feed, a separator or
+ * U+0085 for a line break, and a terminal acts on an escape.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these controls are what to find.
+const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/**
+ * A line as it may be shown inside the block: one line, with no angle bracket, control character
+ * or half of a surrogate pair.
+ */
 export function neutral(line: string): string {
   return line
     .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replace(CONTROLS, " ")
+    .replace(/\p{Surrogate}/gu, "\ufffd")
     .replaceAll("<", "‹")
     .replaceAll(">", "›");
 }

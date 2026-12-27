@@ -45,7 +45,7 @@ Once you're signed in, ask in your own words. Claude calls Metaphor's tools when
 
 ## Automatic capture
 
-Capture saves each message you type and Claude's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents, sessions with no one at the keyboard, folders that hold a `.metaphor/no-capture` file, or turns of another agent, such as Grok Build or Cursor, that runs Claude Code's plugins. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent.
+Capture saves each message you type and Claude's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents, sessions with no one at the keyboard, folders that hold a `.metaphor/no-capture` file, or turns of another agent, such as Grok Build or Cursor, that runs Claude Code's plugins. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.
 
 Installing the plugin captures nothing. Only you can turn it on, with `/metaphor:capture`:
 

@@ -450,3 +450,121 @@ describe("time", () => {
     expect(growth(run, 1_000)).toBeGreaterThan(BOUND);
   });
 });
+
+describe("secrets that are known by the line they stand on", () => {
+  // Enough beside a long key for the turn to be sent.
+  const WORDS = "why is it refused? ".repeat(24).trim();
+  const command = (args: string) =>
+    `<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>${args}</command-args>`;
+  const PASSWORD = "hunter2-horse9";
+
+  it.each([
+    ["a YAML value under its key", `db_password: |\n  ${PASSWORD}`, "db_password: | [secret]"],
+    [
+      "one under a key inside another",
+      `db:\n  password: |\n    ${PASSWORD}`,
+      "db: password: | [secret]",
+    ],
+    ["one after a blank line", `db_password: |\n\n  ${PASSWORD}\nok`, "db_password: | [secret] ok"],
+    [
+      "a value with symbols under a key inside another",
+      "db:\n  password: p@ss!w0rd9\n  user: bob",
+      "db: password: [secret] user: bob",
+    ],
+    ["an export on its own line", "a\nexport api_key=justletters", "a export api_key=[secret]"],
+  ])("are masked in a slash command before it is put on one line: %s", (_, args, line) => {
+    expect(kept(command(args))).toBe(`/x ${line}`);
+  });
+
+  it.each([
+    [
+      "a value on the next line",
+      `use db_password =\n  ${PASSWORD} now`,
+      "use db_password = [secret] now",
+    ],
+    [
+      "quotes over two lines",
+      `DB_PASSWORD="one1${PASSWORD}\ntwo2${PASSWORD}"`,
+      'DB_PASSWORD="[secret]"',
+    ],
+    ["a no-break space before the value", `password:\u00a0${PASSWORD}`, "password: [secret]"],
+    [
+      "a bearer's token with a tail, wrapped",
+      j(
+        'curl -H "Authorization: Bearer\n  glpat',
+        "-",
+        'fakefakefakefakefake.01.0f1e2d3c4" https://h.test',
+      ),
+      'curl -H "Authorization: Bearer [secret]" https://h.test',
+    ],
+    [
+      "basic credentials with a + and a /, wrapped",
+      j(
+        'curl -H "Authorization: Basic\n  ',
+        "aB3dE5fG7hJ9kL1mN3pQ5rS7tU",
+        '+fake/Tail99=" https://h.test',
+      ),
+      'curl -H "Authorization: Basic [secret]" https://h.test',
+    ],
+    [
+      "a scheme alone, then its token",
+      j("AUTHORIZATION=Bearer\n", "aB3dE5fG7hJ9kL1mN3pQ5rS7tU", ".fakeTail99"),
+      "AUTHORIZATION=[secret] [secret]",
+    ],
+    [
+      "a private key that starts in a block value and isn't indented with it",
+      `password: |\n  API_KEY=${PEM}\n${WORDS}`,
+      `password: | [secret] ${WORDS}`,
+    ],
+    [
+      "a private key after its name",
+      `PRIVATE_KEY=${PEM}\n${WORDS}`,
+      `PRIVATE_KEY=[secret] ${WORDS}`,
+    ],
+    [
+      "a shell default of several words",
+      j("DB_PASSWORD=$", "{DB_PASSWORD:-correct horse9 battery}"),
+      j("DB_PASSWORD=$", "{DB_PASSWORD:-[secret]}"),
+    ],
+    ["a value with symbols on the next line", "password:\n  p@ss!w0rd9", "password: [secret]"],
+    [
+      "a plain value under a long name",
+      "auth0ManagementClientSecret:\n  correct-horse-battery",
+      "[secret]: [secret]",
+    ],
+    [
+      "a value that is known only at the start of a line",
+      `password: ${PASSWORD}:`,
+      "password: [secret]",
+    ],
+  ])("are masked in a slash command however they are split: %s", (_, args, line) => {
+    expect(kept(command(args))).toBe(`/x ${line}`);
+  });
+
+  it("drop a command whose lines are mostly a secret only once they are joined", () => {
+    const long = `${PASSWORD} `.repeat(20).trim();
+    expect(clean(command(`DB_PASSWORD="${long}\n${long}"`)).kind).toBe("secret");
+  });
+
+  it("leave one space after a command's name when an image stood there", () => {
+    expect(kept(command("[Image #1]\nhello there"))).toBe("/x hello there");
+  });
+
+  it("are masked when they were pasted after their name", () => {
+    const paste = `\n<pasted_content id="a1b2">\n${PASSWORD}\n</pasted_content id="a1b2">\n`;
+    expect(kept(`my password: ${paste}does it work?`)).toBe(
+      "my password: \n[secret]\ndoes it work?",
+    );
+  });
+
+  it("are masked under a key that a person typed after other words", () => {
+    expect(kept(`here it is, db_password: |\n\n  ${PASSWORD}\nthanks`)).toBe(
+      "here it is, db_password: |\n  [secret]\nthanks",
+    );
+  });
+
+  it("still drop a command that is mostly a secret", () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `KEY_${i}_TOKEN=${PASSWORD}${i}${PASSWORD}`);
+    expect(clean(command(lines.join("\n"))).kind).toBe("secret");
+  });
+});

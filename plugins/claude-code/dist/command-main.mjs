@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts a60b9d35ce57723e56ef5b6acedecb361f46fdab
 //   src/controls.ts 70adfb25a6bd152983544e73d3cac0a2f3f7c4cc
-//   src/recall-command.ts d7dba6b3cae2cc186caa127f4ac27e98c31c9dee
+//   src/recall-command.ts 3d3116f1dc8bc8b438dd512991abf21263537648
 
 import { M as CaptureError, Y as host, Z as mayBeRead, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, m as RECALL_REQUESTED_SCOPE, p as PRODUCTION_ORIGIN, u as GrantStore, y as revoke, z as readControls } from "./sender.mjs";
 import { A as useGrantId, J as recallOn, M as RECALL_DEADLINE_MS, N as RECALL_LOCK, T as readBrief, X as setRecall, _t as unreadableText, at as heldText, ct as notKnownText, dt as runOff, ft as standing, gt as unreadText, ht as turnCaptureOff, i as dropLate, it as failedText, lt as offTargets, m as clearRecallContent, mt as tooLongText, nt as printAnswer, ot as holdsOff, pt as tooLong, r as clearedAround, rt as argsOf, s as forgotten, st as noDataText, ut as runCommand, vt as RECALL_CACHE_DIR, y as grantIdOf } from "./recall-late.mjs";
@@ -78,7 +78,7 @@ function notice(context) {
 	return [
 		after === 0 ? `Recall adds what your Metaphor memory holds about a prompt to your next one, if it finds it in time, before ${host().assistant}'s agent reads it. Your prompt never waits for it.` : `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",
-		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent.`,
+		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
 		"Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",

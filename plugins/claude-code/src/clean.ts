@@ -24,7 +24,7 @@
 // length: each scan moves forward only.
 
 import type { PastedPart } from "@metaphorlabs/contract/capture";
-import { mostlySecret, redactDeveloper, SECRET_MARK } from "@metaphorlabs/secrets";
+import { mostlySecret, redactDeveloper, redactLines, SECRET_MARK } from "@metaphorlabs/secrets";
 import type { Role } from "./keys.ts";
 import {
   type Marked,
@@ -240,22 +240,45 @@ function blockText(text: string, name: string): string | undefined {
 /** A command name as Claude Code writes one: a slash, then letters, digits and `:._-`. */
 const COMMAND_NAME = /^\/?[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
 
+/** The person's own words, and whether they are a slash command, which is sent as one line. */
+type Own = Marked & { readonly command?: true };
+
+/** A slash command with `rewrite` done to its arguments alone. They are trimmed after it. */
+function withArguments(command: Marked, rewrite: (part: string) => string): Marked {
+  // A name holds no space, so the first one ends it. The name was never pasted.
+  const lead = command.text.indexOf(" ") + 1;
+  const args = trimMarked(rewriteMarked(sliceMarked(command, lead, command.text.length), rewrite));
+  return {
+    text: command.text.slice(0, lead) + args.text,
+    pasted: args.pasted.map(({ from, to }) => ({ from: from + lead, to: to + lead })),
+  };
+}
+
+/** A slash command on one line, as it is sent. */
+const oneLine = (command: Marked): Marked =>
+  withArguments(command, (part) => part.replace(/\s+/g, " "));
+
 /**
- * The line a person typed as a slash command, rebuilt from Claude Code's command wrapper in
+ * A slash command on one line, with its secrets masked. Those known only by the line they stand on,
+ * such as a YAML value under its key, are masked before the lines are joined, and the rest after,
+ * once a name and its value, or a token and its end, are on one line.
+ */
+const maskedCommand = (command: Marked): Marked =>
+  rewriteMarked(oneLine(withArguments(command, redactLines)), redactDeveloper);
+
+/**
+ * What a person typed as a slash command, rebuilt from Claude Code's command wrapper in
  * `text`, which injected blocks were already stripped from `prompt` to give. Undefined when there is no wrapper,
  * and "bad" when the wrapper doesn't hold a command name.
  */
-function typedCommand(text: string, prompt: string): Marked | "bad" | undefined {
+function typedCommand(text: string, prompt: string): Own | "bad" | undefined {
   const raw = blockText(text, "command-name");
   if (raw === undefined) return undefined;
   const name = raw.trim();
   if (!COMMAND_NAME.test(name)) return "bad";
   const command = name.startsWith("/") ? name : `/${name}`;
   const args = trimMarked(
-    rewriteMarked(
-      takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt),
-      (part) => part.replace(/\s+/g, " "),
-    ),
+    takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt),
   );
   if (args.text.length === 0) return { text: command, pasted: [] };
   const lead = `${command} `;
@@ -265,6 +288,7 @@ function typedCommand(text: string, prompt: string): Marked | "bad" | undefined 
       from: from + lead.length,
       to: to + lead.length,
     })),
+    command: true,
   };
 }
 
@@ -273,11 +297,12 @@ function typedCommand(text: string, prompt: string): Marked | "bad" | undefined 
  * line. Undefined when what is left is not the person's words.
  */
 export function stripInjected(text: string): string | undefined {
-  return stripInjectedMarked(text)?.text;
+  const own = stripInjectedMarked(text);
+  return (own?.command ? oneLine(own) : own)?.text;
 }
 
 /** stripInjected, with which parts of what is left were pasted. */
-function stripInjectedMarked(text: string): Marked | undefined {
+function stripInjectedMarked(text: string): Own | undefined {
   const stripped = stripSentinels(stripBlocks(stripPeerLead(text), INJECTED));
   const command = typedCommand(stripped, text);
   if (command === "bad") return undefined;
@@ -347,8 +372,11 @@ export function clean(text: string, role: Role = "user"): Cleaned {
   if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) {
     return { kind: "injected" };
   }
-  if (mostlySecret(stripped)) return { kind: "secret" };
-  const marked = trimMarked(rewriteMarked(own, redactDeveloper));
+  const { command } = injectedOut;
+  if (mostlySecret(stripped) || (command && mostlySecret(oneLine(own).text))) {
+    return { kind: "secret" };
+  }
+  const marked = trimMarked(command ? maskedCommand(own) : rewriteMarked(own, redactDeveloper));
   const masked = marked.text;
   if (trivial(masked.replaceAll(SECRET_MARK, ""))) return { kind: "empty" };
   const cut = truncate(masked);

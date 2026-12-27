@@ -182,7 +182,7 @@ function notice(context: CommandContext, origin: URL): string {
   return [
     `Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
     "",
-    `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+    `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
     `With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === undefined ? "" : ", and where in a message text was pasted, when it can be told"}.`,
     `Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
     "Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",

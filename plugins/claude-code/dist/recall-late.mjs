@@ -4,7 +4,7 @@
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   src/command.ts 49c1e7d1c507c30aab561da20c7e97b0b53335b3
+//   src/command.ts cedf224f3d38bf8ce80b827610c393930cddff2d
 //   src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
 //   src/notice.ts d397cd08b3996427fe27cf18215eaee7172fc0a8
@@ -12,7 +12,7 @@
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
 //   src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
+//   src/recall.ts 46f5bb79a928d0588061674f01108bee3dba0c1b
 
 import { C as captureClientOf, _ as sessionIdOf, o as deleteSpool, r as SPOOL_DIR, s as dropKeys, t as MAX_SPOOL_AGE_MS, u as spooled, w as captureVersionOf } from "./spool.mjs";
 import { $ as stripImagePlaceholders, A as heldKeys, C as setCapture, D as readTold, E as markTold, F as CONFIG_FILE, G as deleteLedgers, I as OFF_FILE, J as takeKeys, K as forgotten$1, M as CaptureError, N as request, O as toldLine, Q as clean, R as excluded, T as canTell, U as signedIn, W as countKeys, Y as host, _ as originOf, a as readState, b as signIn, c as takeLock, d as GrantUnreadableError, f as recallSignedIn, g as REQUESTED_SCOPE, i as readGrant, j as retryAfterOf, l as GrantNotKeptError, n as STATE_FILE, o as renew, p as PRODUCTION_ORIGIN, q as recentKeys, t as SERVER_OFF_FILE, u as GrantStore, w as turnOff, x as dataDirOf, y as revoke, z as readControls } from "./sender.mjs";
@@ -721,7 +721,7 @@ function notice(context, origin) {
 	return [
 		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
 		"",
-		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
 		`Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
 		"Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",
@@ -1366,9 +1366,17 @@ function questionOf(text) {
 	if (cleaned.kind !== "keep") return void 0;
 	return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");
 }
-/** A line as it may be shown inside the block: one line, with no angle bracket. */
+/**
+* Control characters but the tab. Some readers take a vertical tab, a form feed, a separator or
+* U+0085 for a line break, and a terminal acts on an escape.
+*/
+const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+/**
+* A line as it may be shown inside the block: one line, with no angle bracket, control character
+* or half of a surrogate pair.
+*/
 function neutral(line) {
-	return line.replace(/[\r\n\u2028\u2029]+/g, " ").replaceAll("<", "‹").replaceAll(">", "›");
+	return line.replace(/[\r\n\u2028\u2029]+/g, " ").replace(CONTROLS, " ").replace(/\p{Surrogate}/gu, "�").replaceAll("<", "‹").replaceAll(">", "›");
 }
 /** The tag of the block recalled lines go in. */
 const RECALLED_TAG = "metaphor-recalled-memory";

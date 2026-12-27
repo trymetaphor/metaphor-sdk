@@ -131,6 +131,7 @@ describe("on", () => {
   it("says what is sent and where, and changes nothing", async () => {
     const text = await command(["on"]);
     expect(text).toContain("What is sent");
+    expect(text).toContain("Masking can't catch every password, so don't paste one.");
     expect(text).toContain(new URL(server.origin).host);
     expect(text).toContain("/metaphor:capture allow");
     expect(readdirSync(dataDir)).toEqual([]);
@@ -1130,6 +1131,18 @@ describe("the words kept for /metaphor:capture", () => {
     utimesSync(path, then, then);
     turn(TWO, 1);
     expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe("recall on", () => {
+  it("says what is sent, and that masking can't catch every password", async () => {
+    const text = await runRecallCommand(["on"], {
+      dataDir,
+      store: new GrantStore(dataDir, { system: undefined, slot: "recall" }),
+      env: {},
+    });
+    expect(text).toContain("What is sent");
+    expect(text).toContain("Masking can't catch every password, so don't paste one.");
   });
 });
 

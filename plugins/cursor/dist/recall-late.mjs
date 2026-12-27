@@ -6,7 +6,7 @@
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
 //   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   ../claude-code/src/recall.ts a90c3679acba9308cb469128d01ce0acd9580a45
+//   ../claude-code/src/recall.ts 46f5bb79a928d0588061674f01108bee3dba0c1b
 
 import { F as request, K as clean, L as excluded, R as readControls, S as GrantStore, T as PRODUCTION_ORIGIN, W as host, q as stripImagePlaceholders, w as recallSignedIn } from "./host.mjs";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -319,9 +319,17 @@ function questionOf(text) {
 	if (cleaned.kind !== "keep") return void 0;
 	return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");
 }
-/** A line as it may be shown inside the block: one line, with no angle bracket. */
+/**
+* Control characters but the tab. Some readers take a vertical tab, a form feed, a separator or
+* U+0085 for a line break, and a terminal acts on an escape.
+*/
+const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+/**
+* A line as it may be shown inside the block: one line, with no angle bracket, control character
+* or half of a surrogate pair.
+*/
 function neutral(line) {
-	return line.replace(/[\r\n\u2028\u2029]+/g, " ").replaceAll("<", "‹").replaceAll(">", "›");
+	return line.replace(/[\r\n\u2028\u2029]+/g, " ").replace(CONTROLS, " ").replace(/\p{Surrogate}/gu, "�").replaceAll("<", "‹").replaceAll(">", "›");
 }
 /** The tag of the block recalled lines go in. */
 const RECALLED_TAG = "metaphor-recalled-memory";

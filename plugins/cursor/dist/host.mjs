@@ -2,13 +2,13 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
-//   ../../secrets/src/index.ts 2eda7d4d617624db812188605c9f8474ec3d6132
+//   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
 //   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
 //   ../claude-code/src/agent-process.ts 76f4109a680b0fc956ed0a918b5c90a0acdcd8c3
 //   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
 //   ../claude-code/src/capture.ts daef470f42853aa392b8e9a4ed13263d02217259
-//   ../claude-code/src/clean.ts 6c21b0786c0c7645aaf32b53c2df3573be7d2c28
-//   ../claude-code/src/command.ts 49c1e7d1c507c30aab561da20c7e97b0b53335b3
+//   ../claude-code/src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
+//   ../claude-code/src/command.ts cedf224f3d38bf8ce80b827610c393930cddff2d
 //   ../claude-code/src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
 //   ../claude-code/src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
 //   ../claude-code/src/host.ts 1d4722a30a06a17fd64b1571e5051acc24c6e857
@@ -30,7 +30,7 @@
 //   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
 //   ../claude-code/src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
 //   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts 76b81eeb2acd67a287f4b99a76909c427c6e81b9
+//   ../claude-code/src/version.ts 22ba668d6800da2e4e290c7414520c1a21aca67c
 //   src/host.ts ca58cd0fdce4b2520b6bf72272712c1b48ab98ed
 
 import { homedir } from "node:os";
@@ -58,19 +58,31 @@ function redact(text) {
 const PEM = /-----BEGIN[ A-Z0-9]{0,40}PRIVATE KEY(?: BLOCK)?-----[^-]*(?:-(?!----(?:BEGIN|END))[^-]*)*(?:-----END[ A-Z0-9]{0,40}PRIVATE KEY(?: BLOCK)?-----)?/g;
 const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
 const URL_PASSWORD = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/?]+@/g;
-const AUTH_SCHEME = /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)([A-Za-z0-9._~+/=-]{16,})/gi;
+const AUTH_SCHEME = /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)(?![A-Za-z_-]+=(?:Bearer|Basic)[ \t])([A-Za-z0-9._~+/=-]{16,})/gi;
+const AUTH_NEXT_LINE = /(?<![A-Za-z0-9_])(Bearer)([ \t]*\r?\n[ \t\r\n]*)([A-Za-z0-9._~+/-]{16,}={0,2})(?=[ \t]*(?:[\r\n]|$))/gi;
 const ASSIGNMENT = /(?<![A-Za-z0-9_.-])(-{0,2})(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2([ \t]*)([=:])([ \t]*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;]+))/g;
+const HIDDEN_ASSIGNMENT = /(?<![A-Za-z0-9_.-])(-{0,2})(["']?)([A-Za-z_][A-Za-z0-9_.-]*(?<=secret|token|password|passwd|passphrase|pass|pwd|credentials?|authorization|dsn|key|base|value))\2([ \t]*)([=:])([ \t]*(?:(?<=: )[|>][-+0-9]{0,2}[ \t]+)?)(?!["']?[A-Za-z_][A-Za-z0-9_.-]*(?:["']?:[ \t]|\())(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;]+))/gi;
+const LINE_END = /[ \t]*(?:[\r\n]|$)/y;
+const SCHEME_ALONE = /[:=][ \t]*(["']?)(?:bearer|basic)\1$/i;
 const SECRET_NAME = /(?:^|_)(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSPHRASE|PASS|PWD|CREDENTIALS?|AUTHORIZATION|DSN|(?:API|ACCESS|PRIVATE|AUTH|SIGNING|ENCRYPTION|MASTER|SECRET|CLIENT|ACCOUNT|SERVICE|APP|LICENSE)_?KEY)(?:_(?:BASE|VALUE))?$/;
 const REFERENCE = /^(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_]\w*(?::?[-=?+][^{}\n]*)?\}|\$\([^()\n]*\)|\$?\{\{(?:[^{}\n]*\}\})?|<[^<>\n]*>|%\(\w+\)s|%\w+%)$/;
 const NOT_SECRET = /^(?:(.)\1*|true|false|null|nil|none|undefined|yes|no|on|off|\d{1,9}|string|number|boolean|str|int|bytes|bool|float|any|unknown|object|[|>][-+0-9]{0,2})$/i;
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.]*$/;
 const PATH = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
 const TOKEN_LIKE = /^[A-Za-z0-9+/=_.~-]{8,}$/;
+const ACCENTED = /[\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]|[\u0300-\u036f]/g;
+const TOKEN_START = /^[A-Za-z0-9+/=_.~-]{8,}/;
+const SENTENCE_AFTER = /^[,;:!?)\]}]*[\u0080-\uffff]/;
 const CALL = /^[A-Za-z_$][\w$.]*\(/;
 const QUERY = /([?&#])([A-Za-z][A-Za-z0-9_.-]*)=([^&#\s"'`<>()[\]{}]+)/g;
 const QUERY_NAME = /^(?:KEY|SIG|CODE)$|(?:^|_)SIGNATURE$/;
 const DEFAULT = /\$\{([A-Za-z_]\w*)(:?[-=+])([^{}\n]+)\}/g;
-const BLOCK_SCALAR = /^([ \t]*)(?:-[ \t]+)?(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2[ \t]*:[ \t]*[|>][-+0-9]{0,2}[ \t]*\n((?:\1[ \t]+[^\n]*(?:\n|$))+)/gm;
+const BLOCK_HEAD = /(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*:[ \t]*(?:[!&][^\s]{0,99}[ \t]+){0,2}[|>][-+0-9]{0,2}(?:[ \t]+#[^\n\r\u2028\u2029]*)?[ \t]*(?:\r\n|[\n\r\u2028\u2029])/g;
+const INDENT = /(?:[ \t]*\r?\n)*([ \t]*)/y;
+const NEXT_LINE = /(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)(["']?[ \t]*[:=][ \t]*\r?\n[ \t\r\n]*)(["']?)([^\s"'`]{8,})\3(?=[ \t]*(?:[\r\n]|$))/g;
+const COMPOUND = /^(?:\d+|(?:base|sha|oauth|utf|aes)-?\d+)(?:-[a-z]+)+$/i;
+const NAME_ALONE = /^(?:[A-Za-z_][A-Za-z0-9_.-]*:|[A-Z][A-Z0-9_]*=)$/;
+const ASSIGNED = /^[A-Za-z_][A-Za-z0-9_.-]*=[^=]/;
 const PROVIDER = /(?<![A-Za-z0-9_-])(?:A(?:SIA|BIA|CCA)[0-9A-Z]{16}(?![A-Za-z0-9])|gh[ousr]_[A-Za-z0-9]{36,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}|xoxe\.xox[bp]-[A-Za-z0-9-]{10,}|xox[ce]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]{20,}|AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])|GOCSPX-[A-Za-z0-9_-]{20,}|ya29\.[A-Za-z0-9_-]{20,}|v1\.0-[a-f0-9]{24}-[a-f0-9]{146}|cf(?:ut|at|oat|ast|k)_[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,}|mtph_[A-Za-z0-9_-]{16,})/g;
 /** A name in upper snake case: apiKey, api-key and api.key all become API_KEY. */
 const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[.-]/g, "_").toUpperCase();
@@ -146,8 +158,12 @@ function phrase(text, end) {
 }
 /** Whether a value is left as written: empty, already masked, a reference or no secret. */
 const keep = (value) => value === "" || value === "[secret]" || REFERENCE.test(value) || NOT_SECRET.test(value);
+/** Whether `value` holds a letter and a digit, as a generated secret does and most words don't. */
+const lettersAndDigits = (value) => /\d/.test(value) && /[A-Za-z]/.test(value);
+/** Whether `value` is a dotted path in code. A token may hold a dot too, and part of it is a secret. */
+const dotted = (value) => PATH.test(value) && redact(value) === value;
 /** An identifier with no mix of letters and digits, which a generated secret would have. */
-const plainIdentifier = (value) => IDENTIFIER.test(value) && !(/\d/.test(value) && /[A-Za-z]/.test(value));
+const plainIdentifier = (value) => IDENTIFIER.test(value) && !lettersAndDigits(value);
 /**
 * One ASSIGNMENT match, with its value masked if the name names a secret.
 *
@@ -162,7 +178,8 @@ const plainIdentifier = (value) => IDENTIFIER.test(value) && !(/\d/.test(value) 
 * files and UI code hold far more often than passphrases. In configuration and under an
 * environment name, DB_PASSWORD="correct horse battery staple" is masked. The cost is a
 * password that looks like a plain identifier, assigned bare in code, such as
-* login(password=hunter), and a passphrase under a camelCase key in code, which pass.
+* login(password=hunter), and a passphrase under a camelCase key in code, which pass. A token
+* that a character past ASCII follows is masked too (`accentedToken`).
 */
 function assignment(match, dashes, quote, name, before, sep, after, double, single, bare, offset, text) {
 	if (!SECRET_NAME.test(snake(name))) return match;
@@ -177,12 +194,71 @@ function assignment(match, dashes, quote, name, before, sep, after, double, sing
 	}
 	if (bare === void 0 || bare.startsWith("[secret]")) return match;
 	const [value, closers] = trimClosers(bare);
-	if (keep(value) || CALL.test(value) || PATH.test(value)) return match;
-	if (sep === ":" && phrase(text, offset + match.length)) return match;
+	if (keep(value) || CALL.test(value) || dotted(value)) return match;
+	if (sep === ":" && phrase(text, offset + match.length)) return TOKEN_LIKE.test(value) && lettersAndDigits(value) && !COMPOUND.test(value) ? `${head}${SECRET_MARK}${closers}` : match;
 	if (config) {
 		if (closers !== "" && plainIdentifier(value)) return match;
-	} else if (!TOKEN_LIKE.test(value) || plainIdentifier(value)) return match;
+	} else if (!TOKEN_LIKE.test(value) || plainIdentifier(value)) {
+		const end = accentedToken(value);
+		return end === 0 ? match : `${head}${SECRET_MARK}${value.slice(end)}${closers}`;
+	}
 	return `${head}${SECRET_MARK}${closers}`;
+}
+/**
+* One HIDDEN_ASSIGNMENT match, masked as an assignment is unless its value looks like a placeholder:
+* it starts with a sign and doesn't mix letters and digits. Strings in code are full of those, such
+* as ";Password={0}", "password=@password" or ";Password=" + password + ";".
+*/
+function hidden(...match) {
+	const value = match[7] ?? match[8] ?? match[9] ?? "";
+	return /^[A-Za-z0-9]/.test(value) || lettersAndDigits(value) ? assignment(...match) : match[0];
+}
+/**
+* How much of `value`, a bare value in code or prose, is a token that a character past ASCII
+* follows or is part of: password=abc12345é, or password=abc12345 before a full-width stop. 0 when
+* none is. Accented letters count as letters, and it must mix letters and digits, so no ordinary
+* word in a language with accents, such as password=réinitialisation, is taken for one.
+*/
+function accentedToken(value) {
+	const plain = value.replace(ACCENTED, "a");
+	const token = TOKEN_START.exec(plain)?.[0] ?? "";
+	if (!(token.length === plain.length && plain !== value) && !SENTENCE_AFTER.test(plain.slice(token.length))) return 0;
+	return keep(token) || dotted(token) || !lettersAndDigits(token) ? 0 : token.length;
+}
+/**
+* `text` with each value that stands alone on the line after a secret's name masked, if it looks like
+* one (NEXT_LINE). The scan goes on from the value when it doesn't, since the value may be a name with
+* its own value below it.
+*/
+function nextLines(text) {
+	let out = "";
+	let done = 0;
+	NEXT_LINE.lastIndex = 0;
+	for (let match = NEXT_LINE.exec(text); match !== null; match = NEXT_LINE.exec(text)) {
+		const [whole, name = "", between = "", quote = "", value = ""] = match;
+		const start = match.index + name.length + between.length;
+		if (!SECRET_NAME.test(snake(name)) || !secretAlone(value)) {
+			NEXT_LINE.lastIndex = start;
+			continue;
+		}
+		out += `${text.slice(done, start)}${quote}${SECRET_MARK}${quote}`;
+		done = match.index + whole.length;
+	}
+	return out + text.slice(done);
+}
+/** Whether `value`, alone on a line under a secret's name, looks like a secret. */
+function secretAlone(value) {
+	if (!lettersAndDigits(value) || keep(value) || CALL.test(value) || dotted(value)) return false;
+	const slash = value.indexOf("/");
+	return !(slash !== -1 && value.lastIndexOf(".") > slash || value.includes("://") || NAME_ALONE.test(value) || ASSIGNED.test(value));
+}
+/**
+* One AUTH_SCHEME or AUTH_NEXT_LINE match, masked if its value holds a letter and a digit. On the
+* scheme's own line the value may look like a name, since a base32 token can end in one "=".
+*/
+function credentials(match, scheme, gap, value) {
+	const name = gap.includes("\n") && NAME_ALONE.test(value);
+	return lettersAndDigits(value) && !name ? `${scheme}${gap}${SECRET_MARK}` : match;
 }
 /** One QUERY match, with its value masked if the parameter's name names a secret. */
 function query(match, lead, name, value) {
@@ -195,16 +271,64 @@ function fallback(match, name, op, value) {
 	if (!SECRET_NAME.test(snake(name)) || value === "[secret]" || REFERENCE.test(value)) return match;
 	return `$\{${name}${op}${SECRET_MARK}}`;
 }
-/** One BLOCK_SCALAR match, with its body replaced by one mark if the key names a secret. */
-function blockScalar(match, _indent, _quote, name, body) {
-	if (!SECRET_NAME.test(snake(name))) return match;
-	const indent = /^[ \t]*/.exec(body)?.[0] ?? "";
-	const end = body.endsWith("\n") ? "\n" : "";
-	return `${match.slice(0, match.length - body.length)}${indent}${SECRET_MARK}${end}`;
+/** How many spaces and tabs the line that holds `offset` starts with. */
+function indentAt(text, offset) {
+	let start = offset;
+	while (start > 0 && !"\n\r\u2028\u2029".includes(text.charAt(start - 1))) start--;
+	let end = start;
+	while (blank(text.charAt(end))) end++;
+	return end - start;
+}
+/**
+* `text` with the value of every YAML block scalar under a secret's name replaced by one mark. The
+* value is the lines indented past the key's line, and blank lines among them. Only a line feed ends
+* a line of it, so a stray carriage return doesn't end the masking. A key is at the end of its line
+* and a value is read once, so the scan is linear.
+*/
+function blockScalars(text) {
+	let out = "";
+	let done = 0;
+	const lines = `${text}\n`;
+	BLOCK_HEAD.lastIndex = 0;
+	for (let head = BLOCK_HEAD.exec(lines); head !== null; head = BLOCK_HEAD.exec(lines)) {
+		if (!SECRET_NAME.test(snake(head[1] ?? ""))) continue;
+		const body = BLOCK_HEAD.lastIndex;
+		const outer = indentAt(text, head.index);
+		let indent;
+		let end = body;
+		while (end < text.length) {
+			INDENT.lastIndex = end;
+			const blanks = INDENT.exec(text)?.[1] ?? "";
+			if (INDENT.lastIndex >= text.length || blanks.length <= outer) break;
+			indent ??= blanks;
+			const feed = text.indexOf("\n", INDENT.lastIndex);
+			end = feed === -1 ? text.length : feed + 1;
+		}
+		if (indent === void 0) continue;
+		const ending = text.charAt(end - 1) === "\n" ? "\n" : "";
+		out += `${text.slice(done, body)}${indent}${SECRET_MARK}${ending}`;
+		done = end;
+		BLOCK_HEAD.lastIndex = end;
+	}
+	return out + text.slice(done);
 }
 /** The developer shapes alone, without the engine's rules. */
 function developerShapes(text) {
-	return text.replace(PEM, SECRET_MARK).replace(JWT, SECRET_MARK).replace(URL_PASSWORD, `$1${SECRET_MARK}@`).replace(QUERY, query).replace(DEFAULT, fallback).replace(BLOCK_SCALAR, blockScalar).replace(AUTH_SCHEME, (match, scheme, gap, credentials) => /\d/.test(credentials) && /[A-Za-z]/.test(credentials) ? `${scheme}${gap}${SECRET_MARK}` : match).replace(ASSIGNMENT, assignment).replace(PROVIDER, SECRET_MARK);
+	return nextLines(blockScalars(text.replace(PEM, SECRET_MARK).replace(JWT, SECRET_MARK).replace(URL_PASSWORD, `$1${SECRET_MARK}@`).replace(QUERY, query).replace(DEFAULT, fallback))).replace(AUTH_SCHEME, credentials).replace(AUTH_NEXT_LINE, credentials).replace(ASSIGNMENT, assignment).replace(HIDDEN_ASSIGNMENT, hidden).replace(PROVIDER, SECRET_MARK);
+}
+/**
+* `text` with the secrets masked that only the line they stand on tells. Run it before joining a
+* text's lines, and `redactDeveloper` after. All else waits for the joined text, since masking a
+* part of a secret here would hide the rest of it from the rule that knows the whole, such as a
+* token wrapped onto the next line. So a bare value must end its line, and an Authorization scheme
+* is left. A private key goes first, because its lines may start in a block scalar and end after it.
+*/
+function redactLines(text) {
+	return nextLines(blockScalars(text.replace(PEM, SECRET_MARK))).replace(ASSIGNMENT, (...match) => {
+		const [whole, , , , , , , , , bare, offset, lines] = match;
+		LINE_END.lastIndex = offset + whole.length;
+		return bare !== void 0 && !LINE_END.test(lines) || SCHEME_ALONE.test(whole) ? whole : assignment(...match);
+	});
 }
 /**
 * Replaces every credential in `text` with SECRET_MARK, by the engine's rules and the
@@ -710,8 +834,28 @@ function blockText(text, name) {
 }
 /** A command name as Claude Code writes one: a slash, then letters, digits and `:._-`. */
 const COMMAND_NAME = /^\/?[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/;
+/** A slash command with `rewrite` done to its arguments alone. They are trimmed after it. */
+function withArguments(command, rewrite) {
+	const lead = command.text.indexOf(" ") + 1;
+	const args = trimMarked(rewriteMarked(sliceMarked(command, lead, command.text.length), rewrite));
+	return {
+		text: command.text.slice(0, lead) + args.text,
+		pasted: args.pasted.map(({ from, to }) => ({
+			from: from + lead,
+			to: to + lead
+		}))
+	};
+}
+/** A slash command on one line, as it is sent. */
+const oneLine = (command) => withArguments(command, (part) => part.replace(/\s+/g, " "));
 /**
-* The line a person typed as a slash command, rebuilt from Claude Code's command wrapper in
+* A slash command on one line, with its secrets masked. Those known only by the line they stand on,
+* such as a YAML value under its key, are masked before the lines are joined, and the rest after,
+* once a name and its value, or a token and its end, are on one line.
+*/
+const maskedCommand = (command) => rewriteMarked(oneLine(withArguments(command, redactLines)), redactDeveloper);
+/**
+* What a person typed as a slash command, rebuilt from Claude Code's command wrapper in
 * `text`, which injected blocks were already stripped from `prompt` to give. Undefined when there is no wrapper,
 * and "bad" when the wrapper doesn't hold a command name.
 */
@@ -721,7 +865,7 @@ function typedCommand(text, prompt) {
 	const name = raw.trim();
 	if (!COMMAND_NAME.test(name)) return "bad";
 	const command = name.startsWith("/") ? name : `/${name}`;
-	const args = trimMarked(rewriteMarked(takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt), (part) => part.replace(/\s+/g, " ")));
+	const args = trimMarked(takePasteMarkers(stripBlocks(blockText(text, "command-args") ?? "", COMMAND_TAGS), prompt));
 	if (args.text.length === 0) return {
 		text: command,
 		pasted: []
@@ -732,7 +876,8 @@ function typedCommand(text, prompt) {
 		pasted: args.pasted.map(({ from, to }) => ({
 			from: from + lead.length,
 			to: to + lead.length
-		}))
+		})),
+		command: true
 	};
 }
 /** stripInjected, with which parts of what is left were pasted. */
@@ -799,8 +944,9 @@ function clean(text, role = "user") {
 	const own = role === "user" ? trimMarked(rewriteMarked(injectedOut, stripImagePlaceholders)) : injectedOut;
 	const stripped = own.text;
 	if (role === "user" && (text.trimStart().startsWith("<<") || wrapped(stripped))) return { kind: "injected" };
-	if (mostlySecret(stripped)) return { kind: "secret" };
-	const marked = trimMarked(rewriteMarked(own, redactDeveloper));
+	const { command } = injectedOut;
+	if (mostlySecret(stripped) || command && mostlySecret(oneLine(own).text)) return { kind: "secret" };
+	const marked = trimMarked(command ? maskedCommand(own) : rewriteMarked(own, redactDeveloper));
 	const masked = marked.text;
 	if (trivial(masked.replaceAll("[secret]", ""))) return { kind: "empty" };
 	const cut = truncate(masked);
@@ -1940,7 +2086,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.9";
+const PLUGIN_VERSION = "0.1.10";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -4388,7 +4534,7 @@ function notice(context, origin) {
 	return [
 		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
 		"",
-		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent.`,
+		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
 		`Where: your own space in Metaphor, at ${origin.host}. It is kept until you forget it.`,
 		"Never sent: tool calls and their output, files, subagents, sessions with no one at the keyboard, and folders that hold a .metaphor/no-capture file.",

@@ -11,7 +11,7 @@
 // Neither catches every credential. A lower-case hex key or a password written in prose passes,
 // and so does a URL password holding an unencoded /, as in redis://u:ab/cd@host: taking / as
 // part of a password would mask the port and path of every http://host:8080/a@b. The server
-// runs `redact` on everything it stores, which is the backstop for what passes here.
+// masks again what it is sent, which is the backstop for what passes here.
 //
 // Every rule runs in time linear in the text's length, because these run on whatever a person
 // pastes. A rule either starts only where no character of its class comes before, so a run of
@@ -70,8 +70,15 @@ const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za
 // start holds a /, so no scan runs past the next start.
 const URL_PASSWORD = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/?]+@/g;
 
-// An Authorization header's credentials: "Bearer abc…" or "Basic dXNl…".
-const AUTH_SCHEME = /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)([A-Za-z0-9._~+/=-]{16,})/gi;
+// An Authorization header's credentials: "Bearer abc…" or "Basic dXNl…". In "AUTH_TYPE=Bearer
+// AUTH_HEADER=Bearer abc…" the second scheme's are meant, so the name isn't taken for the first's.
+const AUTH_SCHEME =
+  /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)(?![A-Za-z_-]+=(?:Bearer|Basic)[ \t])([A-Za-z0-9._~+/=-]{16,})/gi;
+
+// A bearer's credentials alone on the next line. The line below "AUTH_TYPE=Bearer" is most often
+// another name with its own value, so nothing else may stand on it.
+const AUTH_NEXT_LINE =
+  /(?<![A-Za-z0-9_])(Bearer)([ \t]*\r?\n[ \t\r\n]*)([A-Za-z0-9._~+/-]{16,}={0,2})(?=[ \t]*(?:[\r\n]|$))/gi;
 
 // An assignment: NAME=value in a .env file, a shell or a connection string, name: value in
 // YAML, "name": "value" in JSON, --name=value on a command line and name=value in code. Every
@@ -80,6 +87,20 @@ const AUTH_SCHEME = /(?<![A-Za-z0-9_])(Bearer|Basic)([ \t]+)([A-Za-z0-9._~+/=-]{
 // pattern that found "TOKEN" inside a name would repeat over the name's characters.
 const ASSIGNMENT =
   /(?<![A-Za-z0-9_.-])(-{0,2})(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2([ \t]*)([=:])([ \t]*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;]+))/g;
+
+// An assignment to a name that may be a secret's, by its last letters, which ASSIGNMENT took for part
+// of another's value: "use this: password=…", "db: password: …", "x = login(password=…)" or
+// CONNECTION="Host=db;Password=…". It runs after ASSIGNMENT, so it only masks more. A name or a
+// call isn't taken for a value, since the secret may be in it: "password: token: …". A block
+// scalar's indicator may come first, as when its lines were joined: "password: | …".
+const HIDDEN_ASSIGNMENT =
+  /(?<![A-Za-z0-9_.-])(-{0,2})(["']?)([A-Za-z_][A-Za-z0-9_.-]*(?<=secret|token|password|passwd|passphrase|pass|pwd|credentials?|authorization|dsn|key|base|value))\2([ \t]*)([=:])([ \t]*(?:(?<=: )[|>][-+0-9]{0,2}[ \t]+)?)(?!["']?[A-Za-z_][A-Za-z0-9_.-]*(?:["']?:[ \t]|\())(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;]+))/gi;
+
+// The end of a line, after blanks.
+const LINE_END = /[ \t]*(?:[\r\n]|$)/y;
+
+// An assignment of nothing but an Authorization scheme, whose credentials come after it.
+const SCHEME_ALONE = /[:=][ \t]*(["']?)(?:bearer|basic)\1$/i;
 
 // A name that holds a secret, in upper snake case, by its last words: DB_PASSWORD,
 // STRIPE_SECRET_KEY, GITHUB_TOKEN, AWS_SECRET_ACCESS_KEY. Matching the end keeps names that
@@ -97,7 +118,7 @@ const REFERENCE =
 
 // A value that is no secret: a mask (****, xxxx), a flag, a small number such as a length or
 // a port, a type in a declaration (password: string), or a YAML block scalar's indicator
-// (password: >-), whose value is on the lines below; BLOCK_SCALAR masks those.
+// (password: >-), whose value is on the lines below; blockScalars masks those.
 const NOT_SECRET =
   /^(?:(.)\1*|true|false|null|nil|none|undefined|yes|no|on|off|\d{1,9}|string|number|boolean|str|int|bytes|bool|float|any|unknown|object|[|>][-+0-9]{0,2})$/i;
 
@@ -109,6 +130,16 @@ const PATH = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/;
 
 // What a bare value in code must look like to be masked: a token, not an expression.
 const TOKEN_LIKE = /^[A-Za-z0-9+/=_.~-]{8,}$/;
+
+// A Latin letter with an accent, or the accent alone. Words in many languages hold them, and so
+// does what follows a secret a person pasted into a sentence.
+const ACCENTED = /[\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]|[\u0300-\u036f]/g;
+
+// The token a value starts with.
+const TOKEN_START = /^[A-Za-z0-9+/=_.~-]{8,}/;
+
+// What may follow such a token when the rest is a sentence: closing marks, then a character past ASCII.
+const SENTENCE_AFTER = /^[,;:!?)\]}]*[\u0080-\uffff]/;
 
 // A bare value that calls something, such as getToken() in token=getToken(): code, not a secret.
 const CALL = /^[A-Za-z_$][\w$.]*\(/;
@@ -133,12 +164,29 @@ const QUERY_NAME = /^(?:KEY|SIG|CODE)$|(?:^|_)SIGNATURE$/;
 // the next ${.
 const DEFAULT = /\$\{([A-Za-z_]\w*)(:?[-=+])([^{}\n]+)\}/g;
 
-// A YAML block scalar for a key: "password: >-" or "key: |" with the value on the indented lines
-// below. Each body line is indented past the key; the body ends at the first line that isn't.
-// A line that starts no block fails within itself, and a body is read once, so the scan is
-// linear.
-const BLOCK_SCALAR =
-  /^([ \t]*)(?:-[ \t]+)?(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\2[ \t]*:[ \t]*[|>][-+0-9]{0,2}[ \t]*\n((?:\1[ \t]+[^\n]*(?:\n|$))+)/gm;
+// The first line of a YAML block scalar for a key, "password: >-" or "key: | # comment", whose value
+// is on the lines below. A YAML tag or anchor, as in "password: !!str |", may come first. It need
+// not start its line: a person may type words before it.
+const BLOCK_HEAD =
+  /(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)["']?[ \t]*:[ \t]*(?:[!&][^\s]{0,99}[ \t]+){0,2}[|>][-+0-9]{0,2}(?:[ \t]+#[^\n\r\u2028\u2029]*)?[ \t]*(?:\r\n|[\n\r\u2028\u2029])/g;
+
+// Blank lines, then the indent of the line after them.
+const INDENT = /(?:[ \t]*\r?\n)*([ \t]*)/y;
+
+// A name with nothing after it on its line, and a value alone on the next line that holds any:
+// "my password:" and the password below it.
+const NEXT_LINE =
+  /(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*)(["']?[ \t]*[:=][ \t]*\r?\n[ \t\r\n]*)(["']?)([^\s"'`]{8,})\3(?=[ \t]*(?:[\r\n]|$))/g;
+
+// An ordinary word that holds a digit, as in "token: base64-encoded" or "password: 12-character".
+const COMPOUND = /^(?:\d+|(?:base|sha|oauth|utf|aes)-?\d+)(?:-[a-z]+)+$/i;
+
+// A name alone on its line, "DB2_PASSWORD=" or "db2:", whose value would be below it. A lower-case
+// one that ends in "=" isn't told from base64, so it isn't taken for a name.
+const NAME_ALONE = /^(?:[A-Za-z_][A-Za-z0-9_.-]*:|[A-Z][A-Z0-9_]*=)$/;
+
+// A setting of its own, as in "DB_PASSWORD=" and then "DB_PORT=5432". ASSIGNMENT judges it.
+const ASSIGNED = /^[A-Za-z_][A-Za-z0-9_.-]*=[^=]/;
 
 // Provider keys with a fixed prefix, besides those the engine knows: AWS temporary and other
 // access key IDs, GitHub OAuth, user, server and refresh tokens, Stripe restricted keys and
@@ -228,9 +276,14 @@ function phrase(text: string, end: number): boolean {
 const keep = (value: string) =>
   value === "" || value === SECRET_MARK || REFERENCE.test(value) || NOT_SECRET.test(value);
 
+/** Whether `value` holds a letter and a digit, as a generated secret does and most words don't. */
+const lettersAndDigits = (value: string) => /\d/.test(value) && /[A-Za-z]/.test(value);
+
+/** Whether `value` is a dotted path in code. A token may hold a dot too, and part of it is a secret. */
+const dotted = (value: string) => PATH.test(value) && redact(value) === value;
+
 /** An identifier with no mix of letters and digits, which a generated secret would have. */
-const plainIdentifier = (value: string) =>
-  IDENTIFIER.test(value) && !(/\d/.test(value) && /[A-Za-z]/.test(value));
+const plainIdentifier = (value: string) => IDENTIFIER.test(value) && !lettersAndDigits(value);
 
 /**
  * One ASSIGNMENT match, with its value masked if the name names a secret.
@@ -246,7 +299,8 @@ const plainIdentifier = (value: string) =>
  * files and UI code hold far more often than passphrases. In configuration and under an
  * environment name, DB_PASSWORD="correct horse battery staple" is masked. The cost is a
  * password that looks like a plain identifier, assigned bare in code, such as
- * login(password=hunter), and a passphrase under a camelCase key in code, which pass.
+ * login(password=hunter), and a passphrase under a camelCase key in code, which pass. A token
+ * that a character past ASCII follows is masked too (`accentedToken`).
  */
 function assignment(
   match: string,
@@ -281,17 +335,87 @@ function assignment(
   // A mark ends in "]", which trimClosers would cut, so a masked value is checked whole.
   if (bare === undefined || bare.startsWith(SECRET_MARK)) return match;
   const [value, closers] = trimClosers(bare);
-  if (keep(value) || CALL.test(value) || PATH.test(value)) return match;
+  if (keep(value) || CALL.test(value) || dotted(value)) return match;
   // After a colon, an unquoted value followed by more words is prose: "password: see the
-  // vault". After =, words that follow are a command, as in DB_PASSWORD=x npm start.
-  if (sep === ":" && phrase(text, offset + match.length)) return match;
+  // vault". A password may still come first: "password: abc-12345 is what I use". After =, words
+  // that follow are a command, as in DB_PASSWORD=x npm start.
+  if (sep === ":" && phrase(text, offset + match.length)) {
+    const secret = TOKEN_LIKE.test(value) && lettersAndDigits(value) && !COMPOUND.test(value);
+    return secret ? `${head}${SECRET_MARK}${closers}` : match;
+  }
   if (config) {
     // A closer after an identifier (password: example,) marks an object in code.
     if (closers !== "" && plainIdentifier(value)) return match;
   } else if (!TOKEN_LIKE.test(value) || plainIdentifier(value)) {
-    return match;
+    const end = accentedToken(value);
+    return end === 0 ? match : `${head}${SECRET_MARK}${value.slice(end)}${closers}`;
   }
   return `${head}${SECRET_MARK}${closers}`;
+}
+
+/**
+ * One HIDDEN_ASSIGNMENT match, masked as an assignment is unless its value looks like a placeholder:
+ * it starts with a sign and doesn't mix letters and digits. Strings in code are full of those, such
+ * as ";Password={0}", "password=@password" or ";Password=" + password + ";".
+ */
+function hidden(...match: Parameters<typeof assignment>): string {
+  const value = match[7] ?? match[8] ?? match[9] ?? "";
+  return /^[A-Za-z0-9]/.test(value) || lettersAndDigits(value) ? assignment(...match) : match[0];
+}
+
+/**
+ * How much of `value`, a bare value in code or prose, is a token that a character past ASCII
+ * follows or is part of: password=abc12345é, or password=abc12345 before a full-width stop. 0 when
+ * none is. Accented letters count as letters, and it must mix letters and digits, so no ordinary
+ * word in a language with accents, such as password=réinitialisation, is taken for one.
+ */
+function accentedToken(value: string): number {
+  // As long as `value`, so a length in one is a length in the other.
+  const plain = value.replace(ACCENTED, "a");
+  const token = TOKEN_START.exec(plain)?.[0] ?? "";
+  const whole = token.length === plain.length && plain !== value;
+  if (!whole && !SENTENCE_AFTER.test(plain.slice(token.length))) return 0;
+  return keep(token) || dotted(token) || !lettersAndDigits(token) ? 0 : token.length;
+}
+
+/**
+ * `text` with each value that stands alone on the line after a secret's name masked, if it looks like
+ * one (NEXT_LINE). The scan goes on from the value when it doesn't, since the value may be a name with
+ * its own value below it.
+ */
+function nextLines(text: string): string {
+  let out = "";
+  let done = 0;
+  NEXT_LINE.lastIndex = 0;
+  for (let match = NEXT_LINE.exec(text); match !== null; match = NEXT_LINE.exec(text)) {
+    const [whole, name = "", between = "", quote = "", value = ""] = match;
+    const start = match.index + name.length + between.length;
+    if (!SECRET_NAME.test(snake(name)) || !secretAlone(value)) {
+      NEXT_LINE.lastIndex = start;
+      continue;
+    }
+    out += `${text.slice(done, start)}${quote}${SECRET_MARK}${quote}`;
+    done = match.index + whole.length;
+  }
+  return out + text.slice(done);
+}
+
+/** Whether `value`, alone on a line under a secret's name, looks like a secret. */
+function secretAlone(value: string): boolean {
+  if (!lettersAndDigits(value) || keep(value) || CALL.test(value) || dotted(value)) return false;
+  // A URL, a file's path, or a name of its own, with or without a value.
+  const slash = value.indexOf("/");
+  const path = slash !== -1 && value.lastIndexOf(".") > slash;
+  return !(path || value.includes("://") || NAME_ALONE.test(value) || ASSIGNED.test(value));
+}
+
+/**
+ * One AUTH_SCHEME or AUTH_NEXT_LINE match, masked if its value holds a letter and a digit. On the
+ * scheme's own line the value may look like a name, since a base32 token can end in one "=".
+ */
+function credentials(match: string, scheme: string, gap: string, value: string): string {
+  const name = gap.includes("\n") && NAME_ALONE.test(value);
+  return lettersAndDigits(value) && !name ? `${scheme}${gap}${SECRET_MARK}` : match;
 }
 
 /** One QUERY match, with its value masked if the parameter's name names a secret. */
@@ -309,36 +433,83 @@ function fallback(match: string, name: string, op: string, value: string): strin
   return `$\{${name}${op}${SECRET_MARK}}`;
 }
 
-/** One BLOCK_SCALAR match, with its body replaced by one mark if the key names a secret. */
-function blockScalar(
-  match: string,
-  _indent: string,
-  _quote: string,
-  name: string,
-  body: string,
-): string {
-  if (!SECRET_NAME.test(snake(name))) return match;
-  const indent = /^[ \t]*/.exec(body)?.[0] ?? "";
-  const end = body.endsWith("\n") ? "\n" : "";
-  return `${match.slice(0, match.length - body.length)}${indent}${SECRET_MARK}${end}`;
+/** How many spaces and tabs the line that holds `offset` starts with. */
+function indentAt(text: string, offset: number): number {
+  let start = offset;
+  while (start > 0 && !"\n\r\u2028\u2029".includes(text.charAt(start - 1))) start--;
+  let end = start;
+  while (blank(text.charAt(end))) end++;
+  return end - start;
+}
+
+/**
+ * `text` with the value of every YAML block scalar under a secret's name replaced by one mark. The
+ * value is the lines indented past the key's line, and blank lines among them. Only a line feed ends
+ * a line of it, so a stray carriage return doesn't end the masking. A key is at the end of its line
+ * and a value is read once, so the scan is linear.
+ */
+function blockScalars(text: string): string {
+  let out = "";
+  let done = 0;
+  // Every line ends, so a comment read to the end of its line always makes a match and is read once.
+  const lines = `${text}\n`;
+  BLOCK_HEAD.lastIndex = 0;
+  for (let head = BLOCK_HEAD.exec(lines); head !== null; head = BLOCK_HEAD.exec(lines)) {
+    if (!SECRET_NAME.test(snake(head[1] ?? ""))) continue;
+    const body = BLOCK_HEAD.lastIndex;
+    const outer = indentAt(text, head.index);
+    let indent: string | undefined;
+    let end = body;
+    while (end < text.length) {
+      INDENT.lastIndex = end;
+      const blanks = INDENT.exec(text)?.[1] ?? "";
+      if (INDENT.lastIndex >= text.length || blanks.length <= outer) break;
+      indent ??= blanks;
+      const feed = text.indexOf("\n", INDENT.lastIndex);
+      end = feed === -1 ? text.length : feed + 1;
+    }
+    if (indent === undefined) continue;
+    const ending = text.charAt(end - 1) === "\n" ? "\n" : "";
+    out += `${text.slice(done, body)}${indent}${SECRET_MARK}${ending}`;
+    done = end;
+    BLOCK_HEAD.lastIndex = end;
+  }
+  return out + text.slice(done);
 }
 
 /** The developer shapes alone, without the engine's rules. */
 function developerShapes(text: string): string {
-  return text
+  const inline = text
     .replace(PEM, SECRET_MARK)
     .replace(JWT, SECRET_MARK)
     .replace(URL_PASSWORD, `$1${SECRET_MARK}@`)
     .replace(QUERY, query)
-    .replace(DEFAULT, fallback)
-    .replace(BLOCK_SCALAR, blockScalar)
-    .replace(AUTH_SCHEME, (match, scheme: string, gap: string, credentials: string) =>
-      /\d/.test(credentials) && /[A-Za-z]/.test(credentials)
-        ? `${scheme}${gap}${SECRET_MARK}`
-        : match,
-    )
+    .replace(DEFAULT, fallback);
+  return nextLines(blockScalars(inline))
+    .replace(AUTH_SCHEME, credentials)
+    .replace(AUTH_NEXT_LINE, credentials)
     .replace(ASSIGNMENT, assignment)
+    .replace(HIDDEN_ASSIGNMENT, hidden)
     .replace(PROVIDER, SECRET_MARK);
+}
+
+/**
+ * `text` with the secrets masked that only the line they stand on tells. Run it before joining a
+ * text's lines, and `redactDeveloper` after. All else waits for the joined text, since masking a
+ * part of a secret here would hide the rest of it from the rule that knows the whole, such as a
+ * token wrapped onto the next line. So a bare value must end its line, and an Authorization scheme
+ * is left. A private key goes first, because its lines may start in a block scalar and end after it.
+ */
+export function redactLines(text: string): string {
+  return nextLines(blockScalars(text.replace(PEM, SECRET_MARK))).replace(
+    ASSIGNMENT,
+    (...match: Parameters<typeof assignment>) => {
+      const [whole, , , , , , , , , bare, offset, lines] = match;
+      LINE_END.lastIndex = offset + whole.length;
+      const cut = bare !== undefined && !LINE_END.test(lines);
+      return cut || SCHEME_ALONE.test(whole) ? whole : assignment(...match);
+    },
+  );
 }
 
 /**
