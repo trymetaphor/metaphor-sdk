@@ -12,7 +12,7 @@ It loads in both of Grok Build's surfaces. The terminal UI reads `.grok-plugin/p
 
 ## Sign in
 
-The plugin holds no key. Grok signs you in with OAuth the first time it reaches the server: Metaphor's sign-in opens in your browser, and Grok keeps the tokens. During the pilot, only email addresses we have invited can sign in.
+The plugin holds no key. Grok signs you in with OAuth the first time it reaches the server: Metaphor's sign-in opens in your browser, and Grok keeps the tokens.
 
 ## Install
 
@@ -106,4 +106,4 @@ Then run `python3 scripts/generate-plugin-index.py`, `python3 scripts/validate-c
 | No prompt injection in skills or descriptions                               | Met: the skill and rule are the server's own rules, checked word for word by a test          |
 | Network endpoints and credentials declared in the README                    | Met: see Network and authentication                                                          |
 | The author has read the security expectations and complies                  | Left to the operator: tick it in the pull request                                            |
-| Sign-in works in Grok Build                                                 | Left to the operator: statically checked, not yet tried in Grok. Needs an invited account    |
+| Sign-in works in Grok Build                                                 | Left to the operator: statically checked, not yet tried in Grok. Needs a Metaphor account    |
