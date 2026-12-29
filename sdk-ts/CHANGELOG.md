@@ -1,5 +1,20 @@
 # @metaphorlabs/sdk
 
+## 0.3.0
+
+### Minor Changes
+
+- `memories.list` takes `include: "forgotten"` in the `personal` space: the list then also gives each memory a forget took that can still be undone, with the forget's `forget_id` and `undo_until`.
+- Add `memories.versions(memoryId, query)`: a page of the versions of the fact a memory states, newest first, from `GET /v1/spaces/{space_id}/memories/{memory_id}/versions`.
+
+### Patch Changes
+
+- Tell the conversation log apart from memories. A memory and a recall line may carry `kind`: `log` for a turn automatic capture kept that has not been kept as a memory, and `memory` for anything else. A list asked with `include=log` gives the conversation log alone. A recall line made only from such turns comes after the others, and the MCP server and the AI SDK mark it for the model as from a past conversation, not a saved memory.
+- A write the API keeps but holds, because the business has written what its plan allows this month, is still answered `accepted`, now with a `held` field: why it waits, and until when, if that is known. Clients that send a write again on anything but `accepted` keep working, and send it once. MCP `remember` tells the agent the memory is kept but not saved yet, and not to send it again. The `allowance-reached` description no longer tells the caller to raise the plan.
+- The client works in Cloudflare Workers, where every call failed with `MetaphorConnectionError` because a Worker's `fetch` does not take `redirect: "error"`. A redirect is still never followed, in any runtime, and its error now says that the address answered with one.
+- Updated dependencies
+  - @metaphorlabs/contract@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

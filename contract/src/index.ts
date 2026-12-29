@@ -1768,6 +1768,67 @@ export function openApiDocument(
   });
 }
 
+/** The most entries a credit balance lists: the most a business is given. */
+export const CREDIT_ENTRIES_MAX = 50;
+
+/**
+ * A business's extra credits: what it was given beside its plan, such as by a promo code. They pay
+ * for new memories on Metaphor's models once the month's allowance is used, and before any overage.
+ * Amounts are in tokens. It rides in the console's usage answer (GET /api/business/usage,
+ * `credits`), and is left out for a business that was never given any. Not part of the API: only
+ * the console reads it, so it stays out of openapi.yaml.
+ */
+export const CreditBalance = z.strictObject({
+  /** What is left to spend now. */
+  left: UsageCount,
+  /** The window's tokens they paid for. The hosted meter's `used` holds them too. */
+  spent: UsageCount,
+  /** Each gift, newest first, for the owner alone: null for any other member. */
+  entries: z
+    .array(
+      z.strictObject({
+        /** What gave it, such as `promo`. Later releases add kinds: show one you don't know as other. */
+        kind: z.string().regex(/^[a-z][a-z-]{0,31}$/),
+        tokens: UsageCount,
+        /** What is left of it: 0 once it has ended. */
+        left: UsageCount,
+        given_at: z.iso.datetime(),
+        /** When what is left of it ends, or null for never. */
+        ends_at: z.iso.datetime().nullable(),
+      }),
+    )
+    .max(CREDIT_ENTRIES_MAX)
+    .nullable(),
+});
+export type CreditBalance = z.infer<typeof CreditBalance>;
+
+/** A code as a person types it: the api reads its letters and digits alone, small ones as capitals. */
+const PromoCode = z.string().min(1).max(64);
+
+/** What a promo code gives: how many tokens, and when what is left of them ends, or null for never. */
+export const PromoOffer = z.strictObject({
+  tokens: UsageCount.min(1),
+  ends_at: z.iso.datetime().nullable(),
+});
+export type PromoOffer = z.infer<typeof PromoOffer>;
+
+/**
+ * What a business's owner sends to check a promo code (POST /api/business/promo/check). It is
+ * answered `{ offer: PromoOffer }` and gives nothing. Not part of the API: only the console calls
+ * it, so it stays out of openapi.yaml.
+ */
+export const CheckPromo = z.strictObject({ code: PromoCode });
+export type CheckPromo = z.infer<typeof CheckPromo>;
+
+/**
+ * What the owner sends to add a promo code's credits (POST /api/business/promo): the code, and the
+ * offer exactly as the check answered it. It is answered `{ added: PromoOffer }`, or refused where
+ * the offer is no longer that. The same request sent again gives the credits once. Not part of the
+ * API.
+ */
+export const RedeemPromo = z.strictObject({ code: PromoCode, offer: PromoOffer });
+export type RedeemPromo = z.infer<typeof RedeemPromo>;
+
 /**
  * The most an operator's plan override may raise each limit to: hosted tokens a month (50 times
  * Builder's), tokens a month on the business's own keys (20 times that, the plans' own ratio), and

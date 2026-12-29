@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { BOUND_TOOLS, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";
+import { BOUND_TOOLS, NO_LEAVE_NOTE, resultOf, TEAM_TOOLS, TOOLS } from "../src/index.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
 
@@ -97,7 +97,7 @@ describe("what a tool answers", () => {
     expect(result.isError).toBe(false);
     expect(result.text).not.toMatch(LEAKED);
     expect(result.text).toBe(
-      `- Prefers aisle seats [from ${ID}]\n- Flies from Lisbon [from personal: ${ID}]`,
+      `${NO_LEAVE_NOTE}\n- Prefers aisle seats [from ${ID}]\n- Flies from Lisbon [from personal: ${ID}]`,
     );
   });
 

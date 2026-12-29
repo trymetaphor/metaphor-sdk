@@ -292,6 +292,7 @@ describe("what an adversary sent", () => {
         { type: "sign_in_event" },
         { type: "sign_in_events_end" },
         { type: "space", space: 1 },
+        { type: "waiting", space: 1, id: "w1", content: "The club meets on Mondays." },
         end,
       ),
     );

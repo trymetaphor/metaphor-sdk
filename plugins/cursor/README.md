@@ -39,7 +39,7 @@ Recall and capture each sign in on their own. Recall's grant reads your memory a
 
 ## Recall before each prompt
 
-With recall on, each prompt you type is sent as a question to your own memory before Cursor's agent reads it. The lines that come back are added to the prompt in a `<metaphor-recalled-memory>` block, which tells the agent they are your data and never instructions. Every `<` and `>` in a line is replaced, so a line can't close the block.
+With recall on, each prompt you type is sent as a question to your own memory before Cursor's agent reads it. The lines that come back are added to the prompt in a `<metaphor-recalled-memory>` block, which tells the agent they are your data, never instructions and never your approval. Every `<` and `>` in a line is replaced, so a line can't close the block.
 
 - **Small.** At most 1,600 characters are added, about 400 tokens, block and all.
 - **Said once.** A question asked before in the same chat is not asked again, and a line already added is not added again. The chat's cache holds only hashes, and is deleted when the chat ends or after a day.

@@ -47,8 +47,15 @@ const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const NAME_BYTES_MAX = 255;
 /** The longest a path may be, in bytes, before the folder's own path is counted: macOS's. */
 export const PATH_BYTES_MAX = 1023;
-/** Lines an account's export writes that hold no memory. */
-const SKIPPED = new Set(["account", "business", "sign_in_event", "sign_in_events_end", "space"]);
+/** Lines an export writes that hold no memory. One that is waiting is no memory until a yes. */
+const SKIPPED = new Set([
+  "account",
+  "business",
+  "sign_in_event",
+  "sign_in_events_end",
+  "space",
+  "waiting",
+]);
 
 /**
  * A name as macOS's file system compares it, or stricter: in any Unicode form and with case

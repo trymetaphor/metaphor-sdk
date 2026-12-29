@@ -1,5 +1,26 @@
 # @metaphorlabs/contract
 
+## 0.3.0
+
+### Minor Changes
+
+- A write with the source name `metaphor-import-file` or `metaphor-import-list` is now refused with 400 `invalid-request`, since Metaphor keeps both names for itself. This also covers a memory already saved under either name: it can still be read, recalled and forgotten, but the same write sent again is refused.
+- Add schemas used by Metaphor's console, plugins and operators. They are not part of the public API, so `openapi.yaml` does not change.
+- `FREE_WRITES_PER_MINUTE`, the write rate for Free businesses, and `WritesPerMinuteError`: a write refused for the rate answers `429 rate-limited` with `limit: "writes-per-minute"` and a `Retry-After`. Nothing is kept, and the same write sent after the wait goes in. The SDKs already wait and send again.
+- A write the API keeps but holds, because the business has written what its plan allows this month, is still answered `accepted`, now with a `held` field: why it waits, and until when, if that is known. Clients that send a write again on anything but `accepted` keep working, and send it once. MCP `remember` tells the agent the memory is kept but not saved yet, and not to send it again. The `allowance-reached` description no longer tells the caller to raise the plan.
+- `listMemoriesRoute` takes `include=forgotten` in a personal space: the list then also gives each memory an open forget took, newest first under one cursor, with `status: "forgotten"`, the forget's `forget_id` and `undo_until`. Both are `null` for a memory no forget took, and for one a forget the user did not make took, such as the business's retention period. A memory whose undo window has ended is left out.
+- Add `listMemoryVersionsRoute`, `GET /v1/spaces/{space_id}/memories/{memory_id}/versions`: a page of a memory's versions, newest first, each with the time it was written. A memory the caller may not read answers 404, as one that does not exist.
+- New error code `two-step-required` (403). A business can require two-step sign-in. When it does, an API key or MCP client of a member who has not signed in to the console with two steps is refused with this code, and nothing is done. The key works again once they do.
+
+### Patch Changes
+
+- Say that held writes wait until the plan's month starts again. The text no longer offers a plan or cap change. The Python models carry the same text.
+- Tell the conversation log apart from memories. A memory and a recall line may carry `kind`: `log` for a turn automatic capture kept that has not been kept as a memory, and `memory` for anything else. A list asked with `include=log` gives the conversation log alone. A recall line made only from such turns comes after the others, and the MCP server and the AI SDK mark it for the model as from a past conversation, not a saved memory.
+- Say what billing keeps after a forget: each memory's ID (a hash of its source ID), a random key for its space, its token count and times, never its text, until 400 days after the end of the calendar month (UTC) it was counted in. Erasing the whole business deletes them. The API behaves as before.
+- `getForgetRoute` and `undoForgetRoute` now answer 404 `not-found` from the moment a forget's undo window ends, at `undo_until`, exactly as for a forget that never existed, even before the window is closed. They used to answer 200 with `state` `closed` or `erased`. A forget sent again under its `Idempotency-Key` still answers as before, so it is now the only answer that gives `closed` or `erased`.
+- Raise hono to 4.13.26, which fixes GHSA-fchq-xxfc-3c5m. The fault is in hono's AWS Lambda adapters, which this package doesn't use.
+- `listMemoryVersionsRoute` answers a memory still in the inbox as `getMemoryRoute` does: 404 `not-ready` while it waits to be written, 404 `not-saved` once it is dropped.
+
 ## 0.2.0
 
 ### Minor Changes

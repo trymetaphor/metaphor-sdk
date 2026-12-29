@@ -1,5 +1,17 @@
 # @metaphorlabs/brain
 
+## 0.2.0
+
+### Minor Changes
+
+- `metaphor-brain import` never sleeps more than 60 seconds on a `Retry-After`. A longer wait, or `allowance-reached` at the plan's monthly limit, stops that file alone: the report lists it with the time the API gave, the rest of the run goes on, and the next import sends it again and finishes it. A file in several parts can be held at a later part, after its earlier parts are written. The report gains `held` for these files.
+
+### Patch Changes
+
+- `--source` refuses `metaphor-import-file` and `metaphor-import-list` before anything is sent, since the API keeps both names for itself. Files already imported under either name stay saved, but brain can no longer update or prune them.
+- Updated dependencies
+  - @metaphorlabs/sdk@0.3.0
+
 ## 0.1.0
 
 ### Minor Changes
