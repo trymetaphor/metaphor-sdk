@@ -399,7 +399,7 @@ describe("the write inbox", () => {
     );
   });
 
-  it("lists the conversation log, each turn with kind log, when asked to include it", async () => {
+  it("lists the chat logs, each turn with kind log, when asked to include it", async () => {
     const turn = { ...MEMORY, kind: "log" };
     server.answer({ body: { data: [turn], next: null } });
     const page = await client().memories.list({ include: "log" });

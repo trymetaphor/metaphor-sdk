@@ -577,7 +577,7 @@ class Memories:
         user did not make took, such as the business's retention period. An `after` goes with
         the `include` it was given for.
 
-        `include="log"` lists the conversation log instead: the turns automatic capture kept that
+        `include="log"` lists the chat logs instead: the turns automatic capture kept that
         have not been kept as memories, each with `kind` `log`. A space that doesn't tell them
         apart refuses it with `invalid-request`.
 

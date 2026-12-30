@@ -782,7 +782,7 @@ export const Memory = z
     }),
     kind: z.string().optional().openapi({
       description:
-        "`log`: a turn automatic capture kept from a conversation that has not been kept as a memory. It is in the conversation log: a list gives it only when asked with `include=log`, it is never billed or counted as a memory, and a forget erases it as it erases a memory. `memory`: anything else. Left out by a space that doesn't yet tell them apart, where every turn is a memory. Other values may be added.",
+        "`log`: a turn automatic capture kept from a conversation that has not been kept as a memory. It is in the chat logs: a list gives it only when asked with `include=log`, it is never billed or counted as a memory, and a forget erases it as it erases a memory. `memory`: anything else. Left out by a space that doesn't yet tell them apart, where every turn is a memory. Other values may be added.",
     }),
   })
   .openapi("Memory");
@@ -828,7 +828,7 @@ export const RecallItem = z
     occurred_at: Time.nullable().openapi({ description: "When it happened, if known." }),
     memory_ids: z.array(MemoryId).max(20).openapi({
       description:
-        "Up to 20 of the memories this line was made from, each one a memory the user can see. The newest come first, by the minute each was written. Memories written in the same minute come in order of ID, not the order they were written. A line about an earlier version can name a memory a newer one replaced, which a list leaves out and a read by ID answers `not-found`. A `log` line names turns of the conversation log, which a read by ID gives with `kind` `log`, and may name an agent's captured reply, which a read by ID answers `not-found`.",
+        "Up to 20 of the memories this line was made from, each one a memory the user can see. The newest come first, by the minute each was written. Memories written in the same minute come in order of ID, not the order they were written. A line about an earlier version can name a memory a newer one replaced, which a list leaves out and a read by ID answers `not-found`. A `log` line names turns of the chat logs, which a read by ID gives with `kind` `log`, and may name an agent's captured reply, which a read by ID answers `not-found`.",
     }),
     relevance: z.number().min(0).max(1).nullable().openapi({
       description:
@@ -836,7 +836,7 @@ export const RecallItem = z
     }),
     kind: z.string().optional().openapi({
       description:
-        "`log`: every memory the line was made from is a turn of the conversation log (`kind` on a memory), not a saved memory. Such lines come after the others: treat them as what was said, not as what is known. `memory`: anything else. Left out by a space that doesn't yet tell them apart. Other values may be added.",
+        "`log`: every memory the line was made from is a turn of the chat logs (`kind` on a memory), not a saved memory. Such lines come after the others: treat them as what was said, not as what is known. `memory`: anything else. Left out by a space that doesn't yet tell them apart. Other values may be added.",
     }),
   })
   .openapi("RecallItem");
@@ -1171,7 +1171,7 @@ export const listMemoriesRoute = createRoute({
       agent: z.string().regex(NAME).optional(),
       include: z.enum(["forgotten", "log"]).optional().openapi({
         description:
-          "`forgotten` adds the memories a forget took that can still be undone. `log` lists the conversation log instead of the memories: the turns automatic capture kept that have not been kept as memories, each with `kind` `log`, where the space tells them apart; elsewhere it is refused with `invalid-request`. Served in `personal` alone.",
+          "`forgotten` adds the memories a forget took that can still be undone. `log` lists the chat logs instead of the memories: the turns automatic capture kept that have not been kept as memories, each with `kind` `log`, where the space tells them apart; elsewhere it is refused with `invalid-request`. Served in `personal` alone.",
       }),
     }),
   },
