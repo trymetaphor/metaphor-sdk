@@ -12,14 +12,17 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { turnOff } from "../src/capture.ts";
+import { handle, turnOff } from "../src/capture.ts";
+import { CLAUDE_CODE, useHost } from "../src/host.ts";
 import { turnKey } from "../src/keys.ts";
-import { hookInputOf } from "../src/payload.ts";
-import { SIGNED_IN_FILE } from "../src/policy.ts";
+import { keysOf, LEDGER_DIR } from "../src/ledger.ts";
+import { hookInputOf, promptIdOf, type SessionId, sessionIdOf } from "../src/payload.ts";
+import { readControls, SIGNED_IN_FILE } from "../src/policy.ts";
 import { run } from "../src/run.ts";
 import {
   type CaptureBody,
   flush,
+  heldKeys,
   MAX_BATCH_BYTES,
   MAX_BATCH_TURNS,
   type SendAnswer,
@@ -241,6 +244,7 @@ describe("a captured turn", () => {
 
   it("keeps a short fact given in answer to the agent's question", () => {
     turnOn();
+    prompt("ok");
     reply("Which port should the dev server use?");
     prompt("Port 4200", { prompt_id: "1a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c51" });
     expect(
@@ -251,14 +255,15 @@ describe("a captured turn", () => {
       ["assistant", "Which port should the dev server use?"],
       ["user", "Port 4200"],
     ]);
-    expect(takeCounts(dataDir)).toEqual({});
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
   });
 
   it("keeps a reply however short: only the person's prompts are tested for small talk", () => {
     turnOn();
+    prompt("ok");
     reply("Done.");
     expect(spooled(dataDir).map((t) => [t.role, t.text])).toEqual([["assistant", "Done."]]);
-    expect(takeCounts(dataDir)).toEqual({});
+    expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
   });
 
   it("still captures and sends the reply to a skipped small-talk prompt", async () => {
@@ -347,13 +352,14 @@ describe("turning capture off", () => {
     expect(files()).toEqual(["capture-off", "capture.json", "sessions"]);
   });
 
-  it("deletes the spool when the server answers capture-off", async () => {
+  it("leaves the spool to the run when the server answers capture-off", async () => {
     turnOn();
     prompt("Fix the build.");
     hook(subagentStopPayload());
     const { sender } = recording(() => ({ kind: "capture-off" }));
+    // The run knows whose sign-in was refused (sender.ts), so it deletes.
     expect(await flush(dataDir, sender, none)).toBe("capture-off");
-    expect(files()).toEqual(["capture.json", "sessions"]);
+    expect(spooled(dataDir)).toHaveLength(1);
   });
 });
 
@@ -418,7 +424,7 @@ describe("sending", () => {
     expect(spooled(dataDir)).toEqual([]);
     expect(takeCounts(dataDir).spool_dropped).toBe(1);
 
-    prompt("Fix the build.");
+    prompt("Fix the build again.");
     const conflict = recording((body) => ({
       kind: "answered",
       turns: body.turns.map((t) => ({ key: t.key, status: "conflict" })),
@@ -641,5 +647,133 @@ describe("the pasted parts a turn is kept with", () => {
     rmSync(join(dataDir, SIGNED_IN_FILE));
     hook(promptPayload(PASTE, { cwd: repo }), marking());
     expect(spooled(dataDir)).toEqual([]);
+  });
+});
+
+describe("two messages under one prompt_id, as Claude Code gives one sent while it replies", () => {
+  const texts = () => spooled(dataDir).map((turn) => turn.text);
+  const sessionOf = (): SessionId => {
+    const session = sessionIdOf(SESSION);
+    if (session === undefined) throw new Error("bad fixture");
+    return session;
+  };
+
+  it("keeps both, under keys of their own, with the one reply", () => {
+    turnOn();
+    prompt("Use pnpm in this repo.");
+    prompt("And deploy to the EU only.");
+    prompt("The owner is the platform team.");
+    reply("Noted, all three.");
+    expect(texts().sort()).toEqual([
+      "And deploy to the EU only.",
+      "Noted, all three.",
+      "The owner is the platform team.",
+      "Use pnpm in this repo.",
+    ]);
+    const kept = spooled(dataDir).map((turn) => turn.key);
+    expect(new Set(kept).size).toBe(4);
+    // The first keeps the key it always had, so a turn sent by an older release is not sent twice.
+    expect(kept).toContain(keys().user);
+    // A forget of the session reaches every one.
+    expect([...keysOf(dataDir, sessionOf(), undefined)].sort()).toEqual([...kept].sort());
+  });
+
+  it("keeps the second once the first was sent", async () => {
+    turnOn();
+    prompt("Use pnpm in this repo.");
+    const { bodies, sender } = recording(acceptAll);
+    await flush(dataDir, sender, none);
+    prompt("And deploy to the EU only.");
+    await flush(dataDir, sender, none);
+    const sent = bodies.flatMap((body) => body.turns);
+    expect(sent.map((turn) => turn.text)).toEqual([
+      "Use pnpm in this repo.",
+      "And deploy to the EU only.",
+    ]);
+    expect(new Set(sent.map((turn) => turn.key)).size).toBe(2);
+  });
+
+  it("keeps a hook that ran twice as one", () => {
+    turnOn();
+    for (const text of ["Use pnpm.", "Deploy to the EU.", "Use pnpm.", "Deploy to the EU."]) {
+      prompt(`${text} It is a rule.`);
+    }
+    expect(texts()).toHaveLength(2);
+  });
+
+  it("keeps a hook that ran again once its message was sent as one", async () => {
+    turnOn();
+    const { bodies, sender } = recording(acceptAll);
+    for (const text of [
+      "Use pnpm here.",
+      "Use pnpm here.",
+      "Deploy to the EU.",
+      "Use pnpm here.",
+    ]) {
+      prompt(text);
+      await flush(dataDir, sender, none);
+    }
+    expect(bodies.flatMap((body) => body.turns).map((turn) => turn.text)).toEqual([
+      "Use pnpm here.",
+      "Deploy to the EU.",
+    ]);
+  });
+
+  it("keeps the second when the first was sent before its hook could note its key", async () => {
+    turnOn();
+    prompt("Use pnpm here.");
+    const { bodies, sender } = recording(acceptAll);
+    await flush(dataDir, sender, none);
+    // As left by a hook stopped between its spool and its ledger line.
+    const [name] = readdirSync(join(dataDir, LEDGER_DIR));
+    const ledger = join(dataDir, LEDGER_DIR, name ?? "");
+    const lines = readFileSync(ledger, "utf8").split("\n");
+    writeFileSync(ledger, `${lines.filter((line) => line.startsWith("said ")).join("\n")}\n`);
+    prompt("Deploy to the EU.");
+    await flush(dataDir, sender, none);
+    expect(new Set(bodies.flatMap((body) => body.turns).map((turn) => turn.key)).size).toBe(2);
+  });
+
+  it("writes neither the text nor an ID in the ledger", () => {
+    turnOn();
+    prompt("Use pnpm here.");
+    const text = readdirSync(join(dataDir, LEDGER_DIR))
+      .map((name) => `${name}\n${readFileSync(join(dataDir, LEDGER_DIR, name), "utf8")}`)
+      .join("");
+    expect(text).toMatch(/^said \S+ [0-9a-f]{64}$/m);
+    for (const secret of ["pnpm", SESSION, PROMPT_ID]) expect(text).not.toContain(secret);
+  });
+
+  it("holds the reply back while either message is held back", () => {
+    turnOn();
+    prompt("Use pnpm in this repo.");
+    prompt("And deploy to the EU only.");
+    reply("Noted, both.");
+    const turns = spooled(dataDir);
+    const second = turns.find((turn) => turn.text.startsWith("And"));
+    const moved = turns.map((turn) =>
+      turn === second ? { ...turn, cwd: join(root, "gone") } : turn,
+    );
+    const { exclusions } = readControls(dataDir);
+    const held = heldKeys(moved, exclusions, root, Date.now());
+    expect([...held].sort()).toEqual([second?.key, keys().assistant].sort());
+  });
+
+  it("replaces the first where a turn ID is one message's alone", () => {
+    const { promptsShareTurn: _, ...others } = CLAUDE_CODE;
+    useHost(others);
+    try {
+      turnOn();
+      const input = { session: sessionOf(), turn: promptIdOf(PROMPT_ID), cwd: repo };
+      for (const text of ["Use npm in this repo.", "Use pnpm in this repo."]) {
+        handle(
+          { kind: "prompt", subagent: false, text, ...input },
+          { env, home: root, now: Date.now() },
+        );
+      }
+      expect(texts()).toEqual(["Use pnpm in this repo."]);
+    } finally {
+      useHost(CLAUDE_CODE);
+    }
   });
 });

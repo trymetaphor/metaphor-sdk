@@ -1,10 +1,10 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/tools.ts b5cba517ed57529910df07c30709f493006dd112
+//   src/tools.ts 6e79cf53dd1b0b20f77fde58788166682146a99a
 
-import { i as REFRESH_MARGIN_MS, t as EXPIRY_MARGIN_MS, ut as TOOLS_LOCK } from "./recall.mjs";
-import { P as revoke, f as GrantReplacedError, i as claimSpend, j as refresh, u as takeLock, x as RECALL_SCOPE } from "./sender.mjs";
+import { i as REFRESH_MARGIN_MS, pt as TOOLS_LOCK, t as EXPIRY_MARGIN_MS } from "./recall.mjs";
+import { B as revoke, D as RECALL_SCOPE, L as refresh, S as keepRenewal, a as holdSpend, f as takeLock, h as GrantReplacedError, i as claimSpend } from "./sender.mjs";
 import { mkdirSync } from "node:fs";
 
 // src/tools.ts
@@ -46,16 +46,17 @@ async function renewTools(options) {
 			if (!await holds()) return "replaced";
 			return await store.remove(lock.held) ? "signed-out" : "replaced";
 		}
+		holdSpend(spend);
 		return await keepRenewed(store, lock, {
 			noted,
 			ended: false
-		}, kept, result.grant, fetchFn, now);
+		}, kept, result.grant, fetchFn, now, options.sleep);
 	} finally {
 		lock.release();
 	}
 }
 /** Keeps `next`, unless `kept` was replaced or signed out while it was on its way. */
-async function keepRenewed(store, lock, before, kept, next, fetchFn, now) {
+async function keepRenewed(store, lock, before, kept, next, fetchFn, now, sleep) {
 	let current = kept;
 	try {
 		current = await store.read(now());
@@ -65,7 +66,7 @@ async function keepRenewed(store, lock, before, kept, next, fetchFn, now) {
 		return "replaced";
 	}
 	try {
-		await store.write(next, lock.held, before);
+		await keepRenewal(store, next, lock.held, before, sleep);
 		return "refreshed";
 	} catch (error) {
 		await revoke(fetchFn, next);

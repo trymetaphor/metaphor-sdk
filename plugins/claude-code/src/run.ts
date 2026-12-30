@@ -4,7 +4,7 @@
 // Claude Code's JSON, with at most two things in it. For SessionStart and UserPromptSubmit, when
 // recall has lines or notes to add, they go as additionalContext, which the interface doesn't
 // show. A line for the person goes as systemMessage, which the interface shows and the agent isn't
-// given: once, what capture now sends (notice.ts), and at a session's start, what is left to set up
+// given: once, what capture now sends, at most daily, that turns were lost (notice.ts), and at a session's start, what is left to set up
 // (setup-line.ts). Otherwise it prints nothing, to stdout or stderr: Claude Code reads a hook's stdout as instructions, and
 // its stderr can reach the person or the model. It always exits 0, as soon as its answer is out.
 // An error is counted as `hook_errors` and the turn is skipped, so a failure stops capture rather
@@ -15,7 +15,7 @@ import { isAbsolute } from "node:path";
 import { dataDirOf, type Handled, handle } from "./capture.ts";
 import type { Fetch, GrantStore, HookInput } from "./core.ts";
 import { host, useHost } from "./host.ts";
-import { claimNotice, type Notice } from "./notice.ts";
+import { claimDroppedDaily, claimNotice, type Notice } from "./notice.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf, sessionIdOf } from "./payload.ts";
 import { readControls, readRemotes, remotesNeeded, remotesRootOf } from "./policy.ts";
 import { marked, type StartRefresh, type Trace } from "./recall.ts";
@@ -157,7 +157,7 @@ function added(
 function noticeWith(dataDir: string, env: Env): Notice | undefined {
   if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return undefined;
   try {
-    return claimNotice(dataDir);
+    return claimNotice(dataDir) ?? claimDroppedDaily(dataDir);
   } catch {
     countError(env);
     return undefined;

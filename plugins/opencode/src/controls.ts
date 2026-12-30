@@ -86,6 +86,7 @@ export async function commandOutput(
         dataDir,
         session,
         store: storeOf(dataDir, "capture"),
+        env,
         ...(options.onNotice === undefined ? {} : { onNotice: options.onNotice }),
       };
       // What recall holds here, or is still asking for, may be what the command forgets.

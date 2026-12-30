@@ -84,7 +84,7 @@ function tokens(
 }
 
 const renew = (fetchFn: typeof fetch, from = store) =>
-  renewTools({ dataDir, store: from, fetch: fetchFn, now: () => NOW });
+  renewTools({ dataDir, store: from, fetch: fetchFn, now: () => NOW, sleep: async () => {} });
 
 const heldToken = async (): Promise<string | undefined> => (await store.read(NOW))?.refreshToken;
 
@@ -208,6 +208,32 @@ describe("renewing the tools' grant", () => {
       expect(await renew(tokens(), slow)).toBe("replaced");
       expect(await heldToken()).toBe(theirs.refreshToken);
     });
+  });
+
+  it("keeps the new grant once a keychain locked for a moment opens", async () => {
+    let record: string | undefined;
+    let refusals = 0;
+    const backend: Backend = {
+      kind: "keychain",
+      read: async () => (record === undefined ? { status: "missing" } : { status: "kept", record }),
+      write: async (next) => {
+        if (refusals > 0) {
+          refusals -= 1;
+          return false;
+        }
+        record = next;
+        return true;
+      },
+      remove: async () => {
+        record = undefined;
+      },
+    };
+    const chain = new GrantStore(dataDir, { system: backend, slot: "tools" });
+    await chain.write(grant());
+    refusals = 2;
+    expect(await renew(tokens(), chain)).toBe("refreshed");
+    expect(revoked).toEqual([]);
+    expect(record).toContain(NEW);
   });
 
   it("ends a new grant the keychain won't keep", async () => {

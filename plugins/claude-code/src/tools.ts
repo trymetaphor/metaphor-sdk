@@ -19,8 +19,8 @@ import {
 } from "./core.ts";
 import { TOOLS_LOCK } from "./grant-locks.ts";
 import { EXPIRY_MARGIN_MS, REFRESH_MARGIN_MS } from "./recall.ts";
-import type { Lock } from "./sender.ts";
-import { GrantReplacedError } from "./token-store.ts";
+import { holdSpend, type Lock } from "./sender.ts";
+import { GrantReplacedError, keepRenewal } from "./token-store.ts";
 
 /** The scope the memory tools' grant must hold: the one the MCP host asks of every tool call. */
 const TOOLS_SCOPE = RECALL_SCOPE;
@@ -39,6 +39,7 @@ export interface ToolsOptions {
   readonly store: GrantStore;
   readonly fetch?: Fetch;
   readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /** Renews the kept tools grant once, when it is near its end. A server's answer never makes it throw. */
@@ -85,6 +86,7 @@ export async function renewTools(options: ToolsOptions): Promise<ToolsRenewal> {
       if (!(await holds())) return "replaced";
       return (await store.remove(lock.held)) ? "signed-out" : "replaced";
     }
+    holdSpend(spend);
     return await keepRenewed(
       store,
       lock,
@@ -93,6 +95,7 @@ export async function renewTools(options: ToolsOptions): Promise<ToolsRenewal> {
       result.grant,
       fetchFn,
       now,
+      options.sleep,
     );
   } finally {
     lock.release();
@@ -108,6 +111,7 @@ async function keepRenewed(
   next: Grant,
   fetchFn: Fetch,
   now: () => number,
+  sleep?: (ms: number) => Promise<void>,
 ): Promise<ToolsRenewal> {
   let current: Grant | undefined = kept;
   try {
@@ -121,7 +125,7 @@ async function keepRenewed(
     return "replaced";
   }
   try {
-    await store.write(next, lock.held, before);
+    await keepRenewal(store, next, lock.held, before, sleep);
     return "refreshed";
   } catch (error) {
     // Not kept, and the old refresh token is spent: end the new grant rather than leave it live.

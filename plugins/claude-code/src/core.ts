@@ -48,6 +48,7 @@ export {
   MAX_HOOK_TEXT,
   type PromptId,
   promptIdOf,
+  promptText,
   type SessionId,
   sessionIdOf,
 } from "./payload.ts";
@@ -55,6 +56,7 @@ export {
   CAPTURE_ENV,
   CONFIG_FILE,
   type Controls,
+  captureEnvOff,
   type Exclusions,
   excluded,
   OLDER_SIGNED_IN_FILE,

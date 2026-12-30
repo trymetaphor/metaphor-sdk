@@ -707,7 +707,8 @@ describe("a process that sleeps past its lock's stale time, as another person se
       },
     };
     const store = new GrantStore(dataDir, { slot: "tools", system: refusing });
-    expect(await renewTools({ dataDir, store, now: () => later })).toBe("replaced");
+    const sleep = async (): Promise<void> => {};
+    expect(await renewTools({ dataDir, store, now: () => later, sleep })).toBe("replaced");
     bensStands();
   });
 
@@ -1217,7 +1218,8 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
     "leaves no ended sign-in for `allow` to find: %s",
     async (what) => {
       const outcome = await renewing(what, ...looksBefore(offPartWay("capture")));
-      expect(stopOf(outcome)).toBe(what === "a send" ? "off" : "signed-out");
+      // The off holds the lock by then, so the spool is left to it.
+      expect(stopOf(outcome)).toBe(what === "a send" ? "locked" : "signed-out");
       expect([kept.has("capture"), signedIn(dataDir), live()]).toEqual([false, false, []]);
     },
   );
@@ -1279,7 +1281,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
 
   it("leaves the sign-in made as it deletes one it has ended", async () => {
     const [fetchFn, system] = looksBefore(offPartWay("capture"));
-    expect(await renewing("a send", fetchFn, { ...system, ...removesBefore })).toBe("off");
+    expect(await renewing("a send", fetchFn, { ...system, ...removesBefore })).toBe("locked");
     bensIsKept();
     expect(unheld()).toEqual([]);
   });

@@ -4,11 +4,11 @@
 //   ../claude-code/src/session-context.ts 4f28b9e4908bf7b27c150f209f5a336e42c86705
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
 //   src/hook.ts 80bc13c9c32114ace6996c9f2c8b22f949bbeb9f
-//   src/payload.ts 344d97b89b9fcd57f22ad46196283b7ea51c1b89
+//   src/payload.ts 78a303713c8b7eea8cf4de3444f60f93211744fb
 //   src/run.ts 18f43cbdc51775446eca859aa924e643e76f1576
 
-import { $ as captureEnvOff, B as recallSignedIn, J as handle, Y as processStarted, ct as promptIdOf, dt as useHost, lt as sessionIdOf, n as CURSOR, nt as signedIn, ot as count, q as dataDirOf, st as MAX_HOOK_TEXT, t as ATTENDED_ENV, tt as readControls } from "./host.mjs";
-import { a as wouldCapture, i as takeReply, n as dropReply, o as cursorDataDir, r as holdReply, s as withCursorData, t as dropAll } from "./pending.mjs";
+import { H as recallSignedIn, X as handle, Y as dataDirOf, Z as processStarted, ct as count, dt as promptText, ft as sessionIdOf, it as signedIn, lt as MAX_HOOK_TEXT, mt as useHost, n as CURSOR, rt as readControls, t as ATTENDED_ENV, tt as captureEnvOff, ut as promptIdOf } from "./host.mjs";
+import { a as holdReply, c as cursorDataDir, l as withCursorData, o as takeReply, r as dropReply, s as wouldCapture, t as dropAll } from "./pending.mjs";
 import { T as recallOn, g as RECALLED_TAG, r as eraseChecks, w as recallFor, x as dropCache } from "./recall-late.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
@@ -91,13 +91,12 @@ function cursorInputOf(raw) {
 		case "beforeSubmitPrompt": {
 			const prompt = field(raw, "prompt");
 			if (typeof prompt !== "string") return "unreadable";
-			if (prompt.length > 1e6) return "ignore";
 			return {
 				kind: "prompt",
 				session,
 				turn,
 				cwd,
-				text: prompt
+				text: promptText(prompt)
 			};
 		}
 		case "afterAgentResponse": {

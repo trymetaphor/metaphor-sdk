@@ -18,8 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handle, setCapture } from "../src/capture.ts";
-import { exitCodeOf, runCommand } from "../src/command.ts";
+import { handle, setCapture, turnOff } from "../src/capture.ts";
+import { exitCodeOf, runCommand, turnCaptureOn } from "../src/command.ts";
 import { type ControlsContext, runControls } from "../src/controls.ts";
 import { ALL_LOCKS, keepOne, RECALL_LOCK } from "../src/grant-locks.ts";
 import { SIGNED_OUT_TOKEN, toolsHeaders } from "../src/headers.ts";
@@ -57,6 +57,7 @@ import {
   type Slot,
 } from "../src/token-store.ts";
 import { browser, capture403, type FakeServer, fakeServer } from "./fake-server.ts";
+import { ledgersIn } from "./fixtures.ts";
 import { keptBrief, recallAnswer } from "./recall-fixtures.ts";
 
 const SLOTS: readonly Slot[] = ["tools", "recall", "capture"];
@@ -173,12 +174,13 @@ const controls = (
   });
 
 let turns = 0;
-function type(session: SessionId, pid: string, text: string): void {
+function type(session: SessionId, pid: string, text: string): (reply: string) => void {
   turns += 1;
   const turn = `10000000-0000-4000-8000-${String(turns).padStart(12, "0")}` as PromptId;
   const from = { session, turn, cwd: join(root, "work"), subagent: false };
   const at = { env: envOf(pid), home: join(root, "home"), now: Date.now() };
   handle({ kind: "prompt", ...from, text }, at);
+  return (reply) => handle({ kind: "reply", ...from, text: reply }, at);
 }
 
 /** Runs the sender: whose token each request to /capture had, and what it carried. */
@@ -216,6 +218,25 @@ const noRevoke =
     if (how === "unreachable") throw new TypeError("fetch failed");
     return new Response("", { status: 503 });
   };
+
+describe("the reply to Ben's prompt, still being written as Ada sets up", () => {
+  it.each([
+    ["in a window of their own", ADAS, "100"],
+    ["in the same window", BENS, "200"],
+  ])("never goes to Ada's account: %s", async (_, session, pid) => {
+    await as("ben", () => setup(BENS, "200"));
+    setCapture(dataDir, true);
+    const answer = type(BENS, "200", "Ben's turn about the orchard");
+    await as("ada", () => setup(session, pid));
+    setCapture(dataDir, true);
+    answer("Here is the plan for the orchard.");
+    type(session, pid, "Ada's turn about the harbour");
+    const sent = await send();
+    expect(sent.map((each) => each.as)).toEqual(["ada"]);
+    expect(sent[0]?.body).toContain("harbour");
+    expect(sent[0]?.body).not.toContain("orchard");
+  });
+});
 
 describe("another person's `allow`, after Ben set up", () => {
   it.each([
@@ -1089,7 +1110,7 @@ describe("the keys of captured turns, after someone else set up", () => {
   });
 
   it("are gone, and `forget-session` never says it forgot them", async () => {
-    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+    expect(ledgersIn(dataDir)).toEqual([]);
     expect(countKeys(dataDir, ADAS)).toBe(0);
     expect(await controls("status", ADAS, "100")).not.toContain("This session captured");
     const said = await controls("forget-session", ADAS, "100");
@@ -1234,6 +1255,41 @@ describe("a renewal, send or forget that Ada's setup overtakes", () => {
     const ada = overtake("send.lock");
     expect(await sender(after("/capture", ada.run))).toBe("locked");
     await onlyAdas();
+  });
+
+  it("deletes no turn of Ada's when the server says off of Ben's sign-in", async () => {
+    server.captureScript.push(() => capture403());
+    const ada = overtake("send.lock");
+    const outcome = await sender(
+      after("/capture", async () => {
+        await ada.run();
+        type(ADAS, "100", "Ada's turn about the vineyard");
+      }),
+    );
+    expect(outcome).toBe("locked");
+    expect(spooled(dataDir).map(({ text }) => text)).toContain("Ada's turn about the vineyard");
+    await onlyAdas();
+  });
+
+  it("deletes no turn of Ada's after Ben's off during a renewal", async () => {
+    await nearItsEnd("capture");
+    const ada = overtake("send.lock");
+    let off = false;
+    const outcome = await sender(async (input, init) => {
+      const answer = await fetch(input, init);
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/token") && !off) {
+        off = true;
+        turnOff(dataDir);
+      } else if (pathname.endsWith("/revoke") && !ada.done()) {
+        await ada.run();
+        turnCaptureOn(dataDir);
+        type(ADAS, "100", "Ada's turn about the vineyard");
+      }
+      return answer;
+    });
+    expect([outcome, ada.done()]).toEqual(["locked", true]);
+    expect(spooled(dataDir).map(({ text }) => text)).toContain("Ada's turn about the vineyard");
   });
 
   it("turns nothing of Ada's off when a send found no grant", async () => {

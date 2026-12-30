@@ -193,6 +193,7 @@ describe("the refresher", () => {
   it("ends the new grant when recall is turned off as it is kept", async () => {
     const racing = {
       notedFor: () => store.notedFor(),
+      markLost: () => store.markLost(),
       ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: () => store.remove(),
@@ -224,6 +225,7 @@ describe("the refresher", () => {
   it("ends the new grant when the keychain won't keep it, rather than leave it live", async () => {
     const refusing = {
       notedFor: () => store.notedFor(),
+      markLost: () => store.markLost(),
       ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: () => store.remove(),
@@ -259,6 +261,7 @@ describe("the refresher", () => {
     };
     const spoiling = {
       notedFor: () => store.notedFor(),
+      markLost: () => store.markLost(),
       ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: (held?: () => boolean) => store.remove(held),
@@ -300,6 +303,7 @@ describe("the refresher", () => {
     }) as typeof fetch;
     const adas = {
       notedFor: () => store.notedFor(),
+      markLost: () => store.markLost(),
       ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: (held?: () => boolean) => store.remove(held),

@@ -36,7 +36,14 @@ import {
 } from "../src/set-up.ts";
 import { CLAUDES_SIGN_IN, type SetupContext } from "../src/setup-command.ts";
 import { setupOutput } from "../src/setup-controls.ts";
-import { NEW_SETUP, NOT_OFFERED, NOT_SET_UP, SIGNED_OUT, setupOffered } from "../src/setup-line.ts";
+import {
+  lostText,
+  NEW_SETUP,
+  NOT_OFFERED,
+  NOT_SET_UP,
+  SIGNED_OUT,
+  setupOffered,
+} from "../src/setup-line.ts";
 import { markSignIn } from "../src/signed-in-since.ts";
 import { type SpooledTurn, spool, spooled } from "../src/spool.ts";
 import {
@@ -939,6 +946,43 @@ describe("the line at a session's start", () => {
     await setup();
     await storeOf(dataDir, "tools").remove();
     expect(await line()).toBe(SIGNED_OUT);
+  });
+
+  it("says once that recall's or capture's sign-in ended by itself, with the tools' still there", async () => {
+    const lose = async (slot: "recall" | "capture"): Promise<void> => {
+      const store = storeOf(dataDir, slot);
+      await store.remove();
+      store.markLost();
+    };
+    await setup();
+    await lose("recall");
+    expect(await line()).toBe(lostText("auto recall"));
+    expect(await line()).toBeUndefined();
+    await setup();
+    await lose("recall");
+    await lose("capture");
+    expect(await line()).toBe(lostText("auto recall and auto capture"));
+    // Signed in again before a session said it: nothing to say.
+    await setup();
+    await lose("capture");
+    await setup();
+    expect(await line()).toBeUndefined();
+  });
+
+  it("says that recall ended after it said the tools' sign-in had, and not in both", async () => {
+    await setup();
+    const recall = storeOf(dataDir, "recall");
+    await storeOf(dataDir, "tools").remove();
+    expect(await line()).toBe(SIGNED_OUT);
+    await recall.remove();
+    recall.markLost();
+    expect(await line()).toBe(lostText("auto recall"));
+    await setup();
+    await storeOf(dataDir, "tools").remove();
+    await recall.remove();
+    recall.markLost();
+    expect(await line()).toBe(SIGNED_OUT);
+    expect(await line()).toBeUndefined();
   });
 
   it("says nothing to a person who turned it all off", async () => {

@@ -267,9 +267,17 @@ describe("any other refusal", () => {
     ["a 400 with another code", refusal("too-many-turns")],
     ["a 400 with no code", () => new Response("Bad request", { status: 400 })],
     ["another status with the same code", refusal("invalid-request", 422)],
-  ])("drops the batch at once: %s", async (_, answer) => {
+  ])("keeps the batch and stops, as it says nothing of the turns: %s", async (_, answer) => {
     keep(1);
-    expect(await run(answer)).toBe("sent");
+    expect(await run(answer)).toBe("stopped");
+    expect(bodies).toHaveLength(1);
+    expect(spooled(dataDir)).toHaveLength(1);
+    expect(pendingCounts(dataDir).spool_dropped).toBeUndefined();
+  });
+
+  it("drops the batch at once where it is too large", async () => {
+    keep(1);
+    expect(await run(refusal("too-large", 413))).toBe("sent");
     expect(bodies).toHaveLength(1);
     expect(spooled(dataDir)).toEqual([]);
     expect(pendingCounts(dataDir).spool_dropped).toBe(1);

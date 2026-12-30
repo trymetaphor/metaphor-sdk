@@ -615,7 +615,8 @@ describe("reading a repo's remotes", () => {
       const once = runs();
       expect(once).toBeGreaterThan(0);
       rmSync(log);
-      expect(await prompt()).toBeUndefined();
+      // The real time: by the tests' own, the turn would be over a week old, and dropped with a line.
+      expect(await prompt(QUESTION, {}, { now: Date.now() })).toBeUndefined();
       // Read in time, so the turn went on: its recall was handed to the background hook.
       expect(named()).toBe(true);
       expect(runs()).toBe(once);

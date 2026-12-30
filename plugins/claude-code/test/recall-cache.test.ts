@@ -225,11 +225,17 @@ describe("a bad cache costs its lines, and nothing else", () => {
     expect(existsSync(briefFile())).toBe(false);
   });
 
-  it("drops what would make a file too large rather than write it", () => {
+  it("cuts long lines short, so what it keeps stays readable", () => {
     useGrantId(dataDir, GID);
-    const long = Array.from({ length: 40 }, (_, i) => `- ${i} ${"y".repeat(1900)}`);
-    expect(keptCarry(dataDir, S, GID, long, NOW)).toBe(false);
-    expect(existsSync(carryFile())).toBe(false);
+    const newer = `- The depot opens at nine. ${"y".repeat(3000)}`;
+    expect(keptCarry(dataDir, S, GID, [newer, ...LINES], NOW)).toBe(true);
+    const [first, ...rest] = takeCarry(dataDir, S, NOW);
+    expect(first).toMatch(/^- The depot opens at nine\. y+…$/);
+    expect(rest).toEqual(LINES);
+    // Three bytes a character, and as many lines as it takes.
+    const many = Array.from({ length: 40 }, (_, i) => `- ${i} ${"倉".repeat(1900)}`);
+    expect(keptCarry(dataDir, S, GID, many, NOW)).toBe(true);
+    expect(takeCarry(dataDir, S, NOW).length).toBeGreaterThan(10);
   });
 
   posixOnly("removes a file others can read, unread", () => {

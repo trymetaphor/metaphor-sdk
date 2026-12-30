@@ -286,21 +286,21 @@ describe("a prompt Claude Code held from before the line", () => {
   const PANEL = "claude-vscode";
   /**
    * The hooks that real Claude Code (2.1.348 and 2.1.353) ran once it stopped holding a prompt, in
-   * order. A hook says none of what held it.
+   * order. A hook says none of what held it. `enter` is a prompt's hook that ran as it was sent.
    */
-  const HELD: [string, string, ("prompt" | "reply" | `start ${string}`)[]][] = [
+  const HELD: [string, string, ("enter" | "prompt" | "reply" | `start ${string}`)[]][] = [
     ["behind a `!` command", TERMINAL, ["prompt", "reply"]],
     ["behind a slow SessionStart hook", TERMINAL, ["prompt", "reply"]],
     ["behind /compact", TERMINAL, ["start compact", "prompt", "reply"]],
     ["behind a queued /clear", TERMINAL, ["start clear", "prompt", "reply"]],
     ["behind /resume", TERMINAL, ["start resume", "prompt", "reply"]],
     ["behind a /tui, which restarts Claude Code in place", TERMINAL, ["start resume", "prompt"]],
-    ["behind a tool call, its hook run at Enter", TERMINAL, ["reply"]],
+    ["behind a tool call, its hook run at Enter", TERMINAL, ["enter", "reply"]],
     ["in the VS Code panel's queue", PANEL, ["prompt", "reply"]],
   ];
   const run = async (events: (typeof HELD)[number][2]) => {
     for (const event of events) {
-      if (event === "prompt") await type(2);
+      if (event === "enter" || event === "prompt") await type(2);
       else if (event === "reply") await reply(2);
       else await start(event.slice("start ".length));
     }
@@ -310,8 +310,9 @@ describe("a prompt Claude Code held from before the line", () => {
     env.CLAUDE_CODE_ENTRYPOINT = entrypoint;
     await start("startup");
     // Sent here, and held. The person sees the line elsewhere, and then its hooks run.
+    await run(events.filter((event) => event === "enter"));
     await command("status");
-    await run(events);
+    await run(events.filter((event) => event !== "enter"));
     const turns = events.filter((event) => !event.startsWith("start"));
     expect(carries()).toEqual(turns.map(() => false));
     expect(spooled(dataDir).some((turn) => turn.pasted !== undefined)).toBe(false);
@@ -327,7 +328,7 @@ describe("a prompt Claude Code held from before the line", () => {
     expect(carries()).toEqual(turns.map(() => true));
     // The panel was not run, so where text was pasted stays unsaid.
     const pasted = spooled(dataDir)[0]?.pasted;
-    expect(pasted).toEqual(entrypoint === TERMINAL && events.includes("prompt") ? [] : undefined);
+    expect(pasted).toEqual(entrypoint === TERMINAL ? [] : undefined);
   });
 
   it("goes without them in the terminal whose own first prompt shows the line", async () => {

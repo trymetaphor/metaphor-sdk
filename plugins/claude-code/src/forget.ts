@@ -15,15 +15,15 @@
 import { mkdirSync } from "node:fs";
 import type { Fetch } from "./http.ts";
 import { request } from "./http.ts";
-import { forgotten, recentKeys, takeKeys } from "./ledger.ts";
-import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
+import { forgotten, type KeptSession, ledgerBegan, recentKeys, takeKeys } from "./ledger.ts";
+import { originOf, PRODUCTION_ORIGIN, revoke } from "./oauth.ts";
 import type { SessionId } from "./payload.ts";
 import { readControls } from "./policy.ts";
 import { retryAfterOf } from "./send.ts";
-import { readGrant, renew, renewWhileOn, takeLock } from "./sender.ts";
+import { keepLate, type NoteBefore, readGrant, renew, renewWhileOn, takeLock } from "./sender.ts";
 import { signInMark } from "./signed-in-since.ts";
 import { dropKeys } from "./spool.ts";
-import type { Grant, GrantStore } from "./token-store.ts";
+import { type Grant, type GrantStore, SHORT_KEEP_WAITS_MS } from "./token-store.ts";
 
 /** Where the server forgets captured turns, under the MCP host. */
 export const FORGET_PATH = "/capture/forget";
@@ -68,12 +68,17 @@ export type ForgetStop =
   | "refused";
 
 export interface ForgetResult {
-  /** Keys the server answered for, less those it took back before they were saved. */
+  /** Keys the server answered for, less those it took back and those deleted here unsent. */
   readonly forgotten: number;
   /** Keys the server had kept but not yet saved, and took back: they are never saved. */
   readonly taken: number;
   /** Turns deleted here before they were sent. */
   readonly dropped: number;
+  /**
+   * The session's ledger was begun before the sign-in kept now, where nothing says whose it is of:
+   * the keys may be another account's, which this sign-in can't forget.
+   */
+  readonly earlier?: true;
   /** Keys left for the next forget-session. */
   readonly left: number;
   readonly stop?: ForgetStop;
@@ -82,7 +87,8 @@ export interface ForgetResult {
 
 export interface ForgetOptions {
   readonly dataDir: string;
-  readonly session: SessionId;
+  /** The session, or its ledger's hash where only that is known, as in a terminal. */
+  readonly session: SessionId | KeptSession;
   readonly store: GrantStore;
   readonly fetch?: Fetch;
   readonly now?: () => number;
@@ -93,7 +99,7 @@ export interface ForgetOptions {
 }
 
 type Answer =
-  | { kind: "forgotten"; taken: number }
+  | { kind: "forgotten"; taken: ReadonlySet<string> }
   | { kind: "unauthorized" }
   | { kind: "limited"; retryAfterMs: number | undefined }
   | { kind: "unavailable"; retryAfterMs: number | undefined }
@@ -125,16 +131,15 @@ async function forgetBatch(
 }
 
 /**
- * How many of `keys` the answer `json` names as taken back before they were saved. Only keys
+ * Those of `keys` the answer `json` names as taken back before they were saved. Only keys
  * this batch sent count, each once, so an answer can never say more were taken than were sent.
  */
-function takenOf(json: unknown, keys: readonly string[]): number {
-  if (typeof json !== "object" || json === null) return 0;
+function takenOf(json: unknown, keys: readonly string[]): ReadonlySet<string> {
+  if (typeof json !== "object" || json === null) return new Set();
   const dropped: unknown = Reflect.get(json, "dropped");
-  if (!Array.isArray(dropped)) return 0;
+  if (!Array.isArray(dropped)) return new Set();
   const sent = new Set(keys);
-  return new Set(dropped.filter((key): key is string => typeof key === "string" && sent.has(key)))
-    .size;
+  return new Set(dropped.filter((key): key is string => typeof key === "string" && sent.has(key)));
 }
 
 export interface DropResult {
@@ -266,7 +271,7 @@ async function dropBatch(
   } catch {
     return "failed";
   }
-  if (answer.status === 200) return takenOf(answer.json, keys);
+  if (answer.status === 200) return takenOf(answer.json, keys).size;
   if (answer.status === 401) return "unauthorized";
   return "failed";
 }
@@ -289,16 +294,31 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
   }
   if (lock === undefined) return { forgotten: 0, taken: 0, dropped: 0, left: 0, stop: "busy" };
 
+  /** A grant this renewed that the keychain didn't take. */
+  let unkept: Grant | undefined;
   try {
     const under = signInMark(dataDir);
+    const began = ledgerBegan(dataDir, session, under);
     const keys = takeKeys(dataDir, session, under);
-    const dropped = dropKeys(dataDir, keys);
+    const unsent = dropKeys(dataDir, keys);
+    const dropped = unsent.size;
+    let mayBeAnothers = false;
+    const counted = () => {
+      // A turn deleted here may have been sent with its answer lost, so its key goes too. It counts
+      // once, as deleted here.
+      const sent = keys.slice(0, done).filter((key) => !unsent.has(key));
+      const waiting = sent.filter((key) => taken.has(key)).length;
+      return {
+        forgotten: sent.length - waiting,
+        taken: waiting,
+        dropped,
+        ...(mayBeAnothers ? { earlier: true as const } : {}),
+      };
+    };
     let done = 0;
-    let taken = 0;
+    const taken = new Set<string>();
     const stopped = (stop: ForgetStop, retryAfterMs?: number): ForgetResult => ({
-      forgotten: done - taken,
-      taken,
-      dropped,
+      ...counted(),
       left: keys.length - done,
       stop,
       ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
@@ -310,6 +330,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
     if (kept === undefined || kept.origin !== origin) return stopped("signed-out");
     // Read after the grant, so a grant setup kept since the keys were read is never theirs.
     if (signInMark(dataDir) !== under) return stopped("replaced");
+    mayBeAnothers = under === undefined && began !== undefined && began < kept.grantedAt;
     let grant = kept;
     let refreshed = false;
     // Capture may be off already, by the server's word, and its grant may still forget. Only an off
@@ -320,6 +341,11 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
         ? renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock)
         : renew(fetchFn, store, grant, now(), origin, dataDir, { held: lock.held });
 
+    const keep = async (before: NoteBefore): Promise<void> => {
+      const late = await keepLate(options, lock, grant, before, SHORT_KEEP_WAITS_MS);
+      unkept = late === "unkept" ? grant : undefined;
+    };
+
     while (done < keys.length) {
       if (!lock.held()) return stopped("busy");
       lock.touch(now());
@@ -328,6 +354,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
         if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
         if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
         grant = renewed.grant;
+        if (renewed.unkept) await keep(renewed.unkept);
         refreshed = true;
       }
       const batch = keys.slice(done, done + MAX_FORGET_KEYS);
@@ -337,16 +364,17 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
           options.onForgot?.();
           forgotten(dataDir, session, batch, under);
           done += batch.length;
-          taken += answer.taken;
+          for (const key of answer.taken) taken.add(key);
           refreshed = false;
           continue;
         case "unauthorized": {
-          // Refreshed once for this batch already: the sign-in is over.
-          if (refreshed) return stopped("signed-out");
+          // Refreshed once for this batch already. Still signed in: a refresh would say if not.
+          if (refreshed) return stopped("refused");
           const renewed = await renewal();
           if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
           if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
           grant = renewed.grant;
+          if (renewed.unkept) await keep(renewed.unkept);
           refreshed = true;
           continue;
         }
@@ -358,8 +386,13 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
           return stopped("refused");
       }
     }
-    return { forgotten: done - taken, taken, dropped, left: 0 };
+    return { ...counted(), left: 0 };
   } finally {
-    lock.release();
+    try {
+      // Nobody will hold it after this.
+      if (unkept !== undefined) await revoke(fetchFn, unkept);
+    } finally {
+      lock.release();
+    }
   }
 }

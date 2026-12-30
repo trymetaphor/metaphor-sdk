@@ -4,10 +4,12 @@
 
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { anyFile, OLDER_SIGNED_IN_FILE, signedIn } from "./policy.ts";
+import { anyFile, OLDER_SIGNED_IN_FILE, signedIn, turnedOff } from "./policy.ts";
 import { writeAtomic } from "./spool.ts";
 import {
+  CAPTURE_LOST_FILE,
   OLDER_RECALL_SIGNED_IN_FILE,
+  RECALL_LOST_FILE,
   recallSignedIn,
   TOOLS_SIGNED_IN_FILE,
 } from "./token-store.ts";
@@ -37,6 +39,10 @@ export const NEW_SETUP =
 export const SIGNED_OUT =
   "Metaphor is signed out, so it isn't recalling or saving. Run /metaphor:setup to sign in again.";
 
+/** Said once when auto recall or auto capture is signed out and the memory tools are not. */
+export const lostText = (uses: string): string =>
+  `Metaphor is signed out of ${uses}. Run /metaphor:setup to sign in again.`;
+
 const present = (dataDir: string, name: string): boolean => {
   try {
     return lstatSync(join(dataDir, name)).isFile();
@@ -48,7 +54,9 @@ const present = (dataDir: string, name: string): boolean => {
 /** Notes that setup signed this machine in, so a later sign-out is told of, once. */
 export function noteSetUp(dataDir: string): void {
   writeAtomic(join(dataDir, SET_UP_FILE), "");
-  rmSync(join(dataDir, SIGNED_OUT_TOLD_FILE), { force: true });
+  for (const file of [SIGNED_OUT_TOLD_FILE, RECALL_LOST_FILE, CAPTURE_LOST_FILE]) {
+    rmSync(join(dataDir, file), { force: true });
+  }
 }
 
 /** Notes that the person signed out themselves, so no session tells them they are. */
@@ -63,6 +71,27 @@ export interface SetupLine {
   readonly done: (shown: boolean) => void;
 }
 
+/** The line about a use whose sign-in ended by itself, or undefined with none. */
+function lostLine(dataDir: string): SetupLine | undefined {
+  const uses = [
+    ...(present(dataDir, RECALL_LOST_FILE) && !recallSignedIn(dataDir) ? ["auto recall"] : []),
+    // Off too: a sender that died as it signed out may have left the note of the sign-in.
+    ...(present(dataDir, CAPTURE_LOST_FILE) && (!signedIn(dataDir) || turnedOff(dataDir))
+      ? ["auto capture"]
+      : []),
+  ];
+  if (uses.length === 0) return undefined;
+  return {
+    line: lostText(uses.join(" and ")),
+    done(shown) {
+      if (!shown) return;
+      for (const file of [RECALL_LOST_FILE, CAPTURE_LOST_FILE]) {
+        rmSync(join(dataDir, file), { force: true });
+      }
+    },
+  };
+}
+
 /** The line for a session starting now, or undefined when there is nothing to say. */
 export function setupLine(dataDir: string, pluginRoot: string): SetupLine | undefined {
   const once = (line: string, file: string): SetupLine | undefined =>
@@ -74,8 +103,21 @@ export function setupLine(dataDir: string, pluginRoot: string): SetupLine | unde
             if (shown) writeAtomic(join(dataDir, file), "");
           },
         };
-  if (present(dataDir, TOOLS_SIGNED_IN_FILE)) return undefined;
-  if (present(dataDir, SET_UP_FILE)) return once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
+  const tools = present(dataDir, TOOLS_SIGNED_IN_FILE);
+  const lost = lostLine(dataDir);
+  if (!tools && present(dataDir, SET_UP_FILE)) {
+    const all = once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
+    if (all === undefined) return lost;
+    // It says that recall and capture are off too.
+    return {
+      line: all.line,
+      done(shown) {
+        all.done(shown);
+        lost?.done(shown);
+      },
+    };
+  }
+  if (lost !== undefined || tools) return lost;
   // Signed in with an earlier version, whose sign-in isn't used any more.
   const older = [OLDER_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE];
   if (anyFile(dataDir, older) && !signedIn(dataDir) && !recallSignedIn(dataDir)) {

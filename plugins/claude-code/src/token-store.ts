@@ -75,6 +75,9 @@ export const TOOLS_GRANT_FILE = "tools-grant.json";
 export const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
 const TOOLS_WARNED_FILE = "tools-grant-file-warned";
 
+export const CAPTURE_LOST_FILE = "capture-lost";
+export const RECALL_LOST_FILE = "recall-lost";
+
 interface SlotPlaces {
   readonly grantFile: string;
   readonly signedInFile: string;
@@ -83,6 +86,8 @@ interface SlotPlaces {
   readonly warnedFile: string;
   /** Written by the person's off, and removed only once a new sign-in is kept. */
   readonly endedFile: string;
+  /** Written when a renewal found the sign-in over, until the person is told or signs in again. */
+  readonly lostFile: string;
   /** Written to turn the use off, where a file alone does. */
   readonly offFile?: string;
   /** Read when the store is made, after the entry point named its host. */
@@ -98,6 +103,7 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
     olderSignedInFile: OLDER_SIGNED_IN_FILE,
     offFile: OFF_FILE,
     endedFile: "capture-ended",
+    lostFile: CAPTURE_LOST_FILE,
     warnedFile: WARNED_FILE,
     account: () => host().keychainAccount,
     label: "Metaphor capture",
@@ -108,6 +114,7 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
     signedInFile: RECALL_SIGNED_IN_FILE,
     olderSignedInFile: OLDER_RECALL_SIGNED_IN_FILE,
     endedFile: "recall-ended",
+    lostFile: RECALL_LOST_FILE,
     warnedFile: RECALL_WARNED_FILE,
     account: () => `${host().keychainAccount}-recall`,
     label: "Metaphor recall",
@@ -117,6 +124,7 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
     grantFile: TOOLS_GRANT_FILE,
     signedInFile: TOOLS_SIGNED_IN_FILE,
     endedFile: "tools-ended",
+    lostFile: "tools-lost",
     warnedFile: TOOLS_WARNED_FILE,
     account: () => `${host().keychainAccount}-tools`,
     label: "Metaphor memory tools",
@@ -437,6 +445,11 @@ export interface AllKept {
   readonly unreadable: boolean;
 }
 
+/** Whether a write that failed with `error` may work later: the keychain or the disk refused it. */
+export const mayKeepLater = (error: unknown): boolean =>
+  !(error instanceof GrantReplacedError) &&
+  (error instanceof GrantNotKeptError || typeof codeOf(error) === "string");
+
 const codeOf = (error: unknown): unknown =>
   error instanceof Error ? Reflect.get(error, "code") : undefined;
 
@@ -557,8 +570,11 @@ export class GrantStore {
    *
    * A grant of another client than setup's is none, or where setup never ran, than the note's. Once
    * setup has run, so is one with no note.
+   *
+   * With `past`, one past its 90 days by this computer's clock is given too, for a caller that asks the
+   * server before it ends anything: the clock may be wrong.
    */
-  async read(now: number): Promise<Grant | undefined> {
+  async read(now: number, past?: "past too"): Promise<Grant | undefined> {
     const kept = await this.#place.read();
     switch (kept.status) {
       case "unreadable":
@@ -571,7 +587,7 @@ export class GrantStore {
     // One past its days is left there: deleted here, with no lock, it could be one setup has kept
     // since. removeSpent deletes it.
     const grant = grantOf(kept.record);
-    if (grant === undefined || isSpent(grant, now)) return undefined;
+    if (grant === undefined || (past === undefined && isSpent(grant, now))) return undefined;
     // After the grant is read: setup writes its mark first, so a new grant is never held to an old
     // mark.
     const may = this.#mayUse(grant.clientId);
@@ -701,6 +717,8 @@ export class GrantStore {
     if (this.notedFor() !== since) return false;
     if (this.#slot.offFile !== undefined) writeAtomic(join(this.#dataDir, this.#slot.offFile), "");
     this.#unnote();
+    // The sign-in it landed over is gone, and nobody asked for that. After an off it says nothing.
+    this.markLost();
     return true;
   }
 
@@ -775,6 +793,18 @@ export class GrantStore {
   markEnded(): void {
     mkdirSync(this.#dataDir, { recursive: true, mode: 0o700 });
     writeAtomic(join(this.#dataDir, this.#slot.endedFile), "");
+    this.#unmarkLost();
+  }
+
+  /** Records that the sign-in ended without the person turning it off (setup-line.ts says so). */
+  markLost(): void {
+    if (this.ended()) return;
+    mkdirSync(this.#dataDir, { recursive: true, mode: 0o700 });
+    writeAtomic(join(this.#dataDir, this.#slot.lostFile), "");
+  }
+
+  #unmarkLost(): void {
+    rmSync(join(this.#dataDir, this.#slot.lostFile), { force: true });
   }
 
   /** Whether an off came after the last new sign-in. */
@@ -792,6 +822,7 @@ export class GrantStore {
     // First: the two never stand together after a sign-in here.
     this.#unnoteOlder();
     writeAtomic(join(this.#dataDir, this.#slot.signedInFile), grant.clientId);
+    this.#unmarkLost();
   }
 
   /**
@@ -836,5 +867,40 @@ export class GrantStore {
     if (existsSync(marker)) return;
     writeAtomic(marker, "");
     this.#warn(this.#slot.warning());
+  }
+}
+
+/** The waits before each new try at keeping a renewed grant, while a person waits on the command. */
+export const SHORT_KEEP_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
+/**
+ * The same in a process nobody waits on: about five minutes. A Mac that slept in the middle of a
+ * renewal wakes with its keychain locked until someone types the password. Sleep stops this clock.
+ */
+export const KEEP_WAITS_MS: readonly number[] = [
+  ...SHORT_KEEP_WAITS_MS,
+  ...Array.from({ length: 18 }, () => 15_000),
+];
+
+/**
+ * Keeps `next`, the grant a renewal gave, as GrantStore.write does. The token it was renewed from is
+ * spent, and the server would take a second use for theft. So while the keychain won't take the new
+ * one, this holds it and tries again after each of `waits`, then throws GrantNotKeptError.
+ */
+export async function keepRenewal(
+  store: GrantStore,
+  next: Grant,
+  held: () => boolean,
+  before: { readonly noted: string | undefined; readonly ended: boolean },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  waits: readonly number[] = KEEP_WAITS_MS,
+): Promise<void> {
+  for (const wait of [...waits, undefined]) {
+    try {
+      await store.write(next, held, before);
+      return;
+    } catch (error) {
+      if (!mayKeepLater(error) || wait === undefined) throw error;
+      await sleep(wait);
+    }
   }
 }

@@ -23,6 +23,7 @@ import {
   MAX_HOOK_TEXT,
   type PromptId,
   promptIdOf,
+  promptText,
   type SessionId,
   sessionIdOf,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -125,8 +126,7 @@ export function cursorInputOf(raw: unknown): CursorInput {
     case "beforeSubmitPrompt": {
       const prompt = field(raw, "prompt");
       if (typeof prompt !== "string") return "unreadable";
-      if (prompt.length > MAX_HOOK_TEXT) return "ignore";
-      return { kind: "prompt", session, turn, cwd, text: prompt };
+      return { kind: "prompt", session, turn, cwd, text: promptText(prompt) };
     }
     case "afterAgentResponse": {
       const text = field(raw, "text");

@@ -3,6 +3,7 @@
 // whose sign-in is kept apart.
 // Recall's sign-in runs against the core's stand-in for the MCP host, on 127.0.0.1.
 
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,8 +22,11 @@ import {
   GrantStore,
   GrantUnreadableError,
   host,
+  PRODUCTION_ORIGIN,
   RECALL_SIGNED_IN_FILE,
   SIGNED_IN_FILE,
+  SPOOL_DIR,
+  spooled,
   takeLock,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -37,13 +42,16 @@ import {
   runRecallCommand,
 } from "@metaphorlabs/plugin-core/recall-command";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LEDGER_DIR } from "../../claude-code/src/ledger.ts";
 import type { Backend, Kept } from "../../claude-code/src/token-store.ts";
 import { browser, type FakeServer, fakeServer } from "../../claude-code/test/fake-server.ts";
 import { STUCK, stuckStore } from "../../claude-code/test/stuck-keychain.ts";
 import { commandOutput } from "../src/controls.ts";
 import { cursorDataDir } from "../src/data-dir.ts";
-import { CURSOR, RECALL_CLIENT_NAME } from "../src/host.ts";
+import { ATTENDED_ENV, CURSOR, RECALL_CLIENT_NAME } from "../src/host.ts";
 import { holdReply, PENDING_DIR } from "../src/pending.ts";
+import { run } from "../src/run.ts";
+import { afterAgentResponse, beforeSubmitPrompt, j, SESSION, stop } from "./fixtures.ts";
 
 let root: string;
 let dataDir: string;
@@ -393,5 +401,124 @@ describe("an off whose sign-in the keychain keeps", () => {
     expect(said).toContain("so the sign-in couldn't be deleted.");
     expect(said).not.toMatch(/signed out|deleted here/);
     expect(store.ended()).toBe(true);
+  });
+});
+
+describe("forget-session, from the terminal Cursor's person has", () => {
+  const OTHER = "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+  const realFetch = globalThis.fetch;
+  let forgets: string[][];
+
+  beforeEach(async () => {
+    forgets = [];
+    // The command takes no origin, so the server is this stand-in, and nothing else is asked.
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== `${PRODUCTION_ORIGIN}/capture/forget`) {
+        throw new Error(`A test asked ${String(input)}: nothing may be reached`);
+      }
+      forgets.push(JSON.parse(String(init?.body)).keys);
+      return Response.json({ id: "f", state: "pending" }, { status: 202 });
+    };
+    writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
+    await fileStore(dataDir, "capture").write({
+      origin: PRODUCTION_ORIGIN,
+      clientId: "client",
+      tokenEndpoint: `${PRODUCTION_ORIGIN}/auth/token`,
+      revocationEndpoint: undefined,
+      accessToken: j("access", "-token"),
+      refreshToken: j("refresh", "-token"),
+      accessExpiresAt: Date.now() + 3_600_000,
+      grantedAt: Date.now(),
+    });
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const hook = (payload: Record<string, unknown>) =>
+    run(
+      JSON.stringify(payload),
+      { ...env, [ATTENDED_ENV]: "1" },
+      { home: root, platform: "linux" },
+    );
+
+  it("forgets the session picked: its turns, and the reply still held", async () => {
+    await hook(beforeSubmitPrompt());
+    await hook(afterAgentResponse());
+    await hook(beforeSubmitPrompt({ conversation_id: OTHER, prompt: "Keep this other one." }));
+    await hook(afterAgentResponse({ conversation_id: OTHER }));
+    const later = new Date(Date.now() + 60_000);
+    const ledgers = join(dataDir, LEDGER_DIR);
+    const mine = createHash("sha256").update(SESSION).digest("hex");
+    const name = readdirSync(ledgers).find((file) => file.startsWith(mine)) ?? "?";
+    utimesSync(join(ledgers, name), later, later);
+
+    const listed = await controls("forget-session");
+    expect(listed).toContain(`${CURSOR.command} forget-session with its code.`);
+    const codes = [...listed.matchAll(/^ {2}([0-9a-f]{12}) /gm)].map((row) => row[1]);
+    expect(codes).toHaveLength(2);
+    expect(codes[1]).toBe(mine.slice(0, 12));
+
+    const said = await controls("forget-session", codes[1] ?? "?");
+    // Neither was sent, so neither is said to be forgotten too.
+    expect(said).toBe("Deleted 2 turns of that session that had not been sent.");
+    expect(forgets).toHaveLength(1);
+    expect(spooled(dataDir).map((turn) => turn.text)).toEqual(["Keep this other one."]);
+    expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([`${OTHER}.json`]);
+    // The turn ends after the forget: its reply is gone, so nothing of it is kept.
+    await hook(stop());
+    expect(spooled(dataDir)).toHaveLength(1);
+  });
+
+  it("lists a session that holds only a reply, and forgets it", async () => {
+    await hook(beforeSubmitPrompt({ prompt: "ok" }));
+    await hook(afterAgentResponse());
+    const listed = await controls("forget-session");
+    const code = /^ {2}([0-9a-f]{12}) .*, 1 turn$/m.exec(listed)?.[1] ?? "?";
+    expect(await controls("forget-session", code)).toBe(
+      "Deleted 1 turn of that session that had not been sent.",
+    );
+    await hook(stop());
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
+  it("keeps no reply of a turn still running at the forget, and the next turn whole", async () => {
+    await hook(beforeSubmitPrompt());
+    await controls("forget-session", SESSION);
+    await hook(afterAgentResponse());
+    await hook(stop());
+    expect(spooled(dataDir)).toEqual([]);
+    const next = "b7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d";
+    await hook(beforeSubmitPrompt({ generation_id: next, prompt: "Rename it back, please." }));
+    await hook(afterAgentResponse({ generation_id: next }));
+    await hook(stop({ generation_id: next }));
+    expect(spooled(dataDir)).toHaveLength(2);
+  });
+
+  it("says a session from before the last sign-in may be in another account", async () => {
+    await hook(beforeSubmitPrompt());
+    const sent = () => rmSync(join(dataDir, SPOOL_DIR), { recursive: true });
+    sent();
+    const store = fileStore(dataDir, "capture");
+    const kept = await store.read(Date.now());
+    if (kept === undefined) throw new Error("no grant");
+    await store.write({ ...kept, grantedAt: Date.now() + 1000 });
+    expect(await controls("forget-session", SESSION)).toContain(
+      "If that was another account, what went to it is still there",
+    );
+    await hook(beforeSubmitPrompt());
+    sent();
+    await store.write({ ...kept, grantedAt: Date.now() - 60_000 });
+    expect(await controls("forget-session", SESSION)).toBe("Forgot 1 turn that session captured.");
+  });
+
+  it("holds no reply on disk under METAPHOR_CAPTURE=off, and status says the setting", async () => {
+    env.METAPHOR_CAPTURE = "off";
+    await hook(beforeSubmitPrompt());
+    await hook(afterAgentResponse());
+    expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
+    expect(await controls("status")).toContain(
+      "METAPHOR_CAPTURE=off is set here: Cursor captures nothing when it is started with that.",
+    );
   });
 });

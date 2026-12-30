@@ -1,5 +1,6 @@
 // Every order of three answers from /capture, to a run that renewed its token first and to one
-// that didn't: no turn is lost and no one is signed out unless the answers themselves say so.
+// that didn't: no one is signed out, and no turn is lost unless an answer refuses the turn itself.
+// Then every order of three from the token endpoint: only one that says the grant is gone signs out.
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,12 @@ afterEach(async () => {
 });
 
 /** Runs the sender on three turns until `order` is used up and the rest is sent. */
-async function play(order: readonly Answer[], renewFirst: boolean) {
+async function play(
+  order: readonly Answer[],
+  renewFirst: boolean,
+  tokenAnswers: readonly (() => Response)[] = [],
+) {
+  const fromToken = [...tokenAnswers];
   const dataDir = join(root, "data");
   rmSync(dataDir, { recursive: true, force: true });
   mkdirSync(dataDir, { mode: 0o700 });
@@ -80,14 +86,13 @@ async function play(order: readonly Answer[], renewFirst: boolean) {
   const left = [...order];
   const kept = new Set<string>();
   let issued = 0;
-  let newToken = false;
-  // The answers that end a turn or a sign-in by themselves, as this order gave them.
-  let refusedNew = false;
+  // Whether an answer refused the turns themselves.
   let refusedBare = false;
   const fetchFn = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     if (String(input).endsWith("/token")) {
+      const refused = fromToken.shift();
+      if (refused !== undefined) return refused();
       issued += 1;
-      newToken = true;
       return Response.json({
         access_token: `access-${issued}`,
         refresh_token: `refresh-${issued}`,
@@ -98,11 +103,9 @@ async function play(order: readonly Answer[], renewFirst: boolean) {
     }
     const body: CaptureBody = JSON.parse(String(init?.body));
     const name = left.shift();
-    if (name === "401" && newToken) refusedNew = true;
     if (name === "400" && body.turns.every((turn) => turn.conversation === undefined)) {
       refusedBare = true;
     }
-    newToken = false;
     if (name !== undefined) return ANSWERS[name]();
     for (const { key } of body.turns) kept.add(key);
     return Response.json({ turns: body.turns.map(({ key }) => ({ key, status: "accepted" })) });
@@ -126,7 +129,7 @@ async function play(order: readonly Answer[], renewFirst: boolean) {
     clock += 60 * 60 * 1000 - 120_000;
   }
   const on = readControls(dataDir).on && (await store.read(clock)) !== undefined;
-  return { on, kept: kept.size, outcomes, refusedNew, refusedBare };
+  return { on, kept: kept.size, outcomes, refusedBare };
 }
 
 it("a 401 after the resend without the fields renews the token once more, in the same run", async () => {
@@ -141,12 +144,51 @@ describe.each([
   it("keeps the person signed in, and every turn, whatever order the answers come in", async () => {
     const wrong: string[] = [];
     for (const order of ORDERS) {
-      const { on, kept, refusedNew, refusedBare } = await play(order, renewFirst);
-      // A 401 to the first request with a new token ends the sign-in, and a 400 to turns that
-      // carry no new field drops them. Nothing else may.
-      if (!on && !refusedNew) wrong.push(`${order.join(", ")}: signed out`);
+      const { on, kept, refusedBare } = await play(order, renewFirst);
+      // A 400 to turns that carry no new field drops them. Nothing else may.
+      if (!on) wrong.push(`${order.join(", ")}: signed out`);
       if (on && kept !== 3 && !refusedBare) wrong.push(`${order.join(", ")}: ${kept} of 3 kept`);
     }
     expect(wrong).toEqual([]);
   }, 60_000);
+});
+
+/** What the token endpoint, or what stands before it, may answer a refresh. */
+const oauthError = (status: number, error: string) => () => Response.json({ error }, { status });
+const PASSING = {
+  "403 page": () => new Response("<h1>Forbidden</h1>", { status: 403 }),
+  "408": () => new Response(null, { status: 408 }),
+  "404": () => new Response("Not found", { status: 404 }),
+  "429": oauthError(429, "invalid_grant"),
+  "503": oauthError(503, "temporarily_unavailable"),
+  "400 page": () => new Response("<h1>Bad request</h1>", { status: 400 }),
+  "400 other": oauthError(400, "invalid_request"),
+  "403 json": oauthError(403, "invalid_grant"),
+  none: () => {
+    throw new TypeError("fetch failed");
+  },
+} as const;
+
+describe("a refresh", () => {
+  it.each(Object.entries(PASSING))(
+    "answered %s signs no one out, and every turn is sent once it works",
+    async (_, answer) => {
+      for (const renewFirst of [true, false]) {
+        const { on, kept } = await play(["401"], renewFirst, [answer, answer, answer]);
+        expect({ on, kept }).toEqual({ on: true, kept: 3 });
+      }
+    },
+  );
+
+  it.each([
+    [400, "invalid_grant"],
+    [401, "invalid_client"],
+    [400, "invalid_client"],
+    [400, "unauthorized_client"],
+  ])("answered %i %s signs out: the server says the grant is gone", async (status, error) => {
+    for (const renewFirst of [true, false]) {
+      const { on, kept, outcomes } = await play(["401"], renewFirst, [oauthError(status, error)]);
+      expect({ on, kept, outcomes }).toEqual({ on: false, kept: 0, outcomes: ["signed-out"] });
+    }
+  });
 });

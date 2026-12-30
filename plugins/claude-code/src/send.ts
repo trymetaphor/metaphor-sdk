@@ -4,7 +4,8 @@
 //
 // - a 200 lists every turn it was sent, as accepted, same or conflict, and each leaves the
 //   spool. A conflict is dropped and counted: the key already names other text.
-// - 403 `capture-off` deletes the spool and the counts at once.
+// - 403 `capture-off` changes nothing here: the run loop deletes the spool, once it knows the
+//   sign-in refused is still the one kept.
 // - a refusal worth trying again (408, 429, 5xx, a network failure) keeps everything, counted
 //   as a retry. Backoff and Retry-After are the run loop's (src/sender.ts).
 // - 401 keeps everything: the run loop refreshes the token once and sends again.
@@ -13,7 +14,10 @@
 //   everything: a server from before those fields refuses the whole body for them. The run loop
 //   sends the rest of its run without them, so the batch goes once more, and a second 400 is any
 //   other refusal.
-// - any other refusal drops the batch, counted, since sending it again gets the same answer.
+// - a 413, or any other 400 `invalid-request`, drops the batch, counted, since sending it again gets
+//   the same answer.
+// - any other refusal keeps everything and stops: a 404 during a deploy, or a proxy's own page, says
+//   nothing of the turns.
 //
 // A run killed during a send leaves the spool as it was, so the next flush sends the same turns
 // under the same keys, and the server answers `same` for any it had already kept.
@@ -32,20 +36,13 @@ import {
 import { MAX_TURN_TEXT } from "./clean.ts";
 import { host } from "./host.ts";
 import { type Fetch, fieldOf, request, safeUrl } from "./http.ts";
-import {
-  type ConversationId,
-  conversationId,
-  isTurnKey,
-  type Role,
-  type TurnKey,
-  turnKey,
-} from "./keys.ts";
+import { type ConversationId, conversationId, isTurnKey, type Role, type TurnKey } from "./keys.ts";
 import { type Exclusions, stillAllowed } from "./policy.ts";
 import {
   answeredCounts,
   type Count,
   count,
-  deleteSpool,
+  countDropped,
   SENT_COUNTS,
   type SpooledTurn,
   spooled,
@@ -86,7 +83,7 @@ export type SendAnswer =
   | { readonly kind: "retry"; readonly retryAfterMs?: number }
   /** The access token was refused. */
   | { readonly kind: "unauthorized" }
-  /** A refusal that may be about the sign-in rather than the turns: keep them, and stop. */
+  /** A refusal that isn't known to be about the turns: keep them, and stop. */
   | { readonly kind: "stop" }
   /** `invalid` when the server couldn't read the body as a capture: 400 `invalid-request`. */
   | { readonly kind: "refused"; readonly invalid?: true };
@@ -171,9 +168,15 @@ export function heldKeys(
     seen.set(where, allowed);
     if (!allowed) out.add(turn.key);
   }
-  for (const { role, key, session, turn } of turns) {
-    if (role !== "assistant" || session === undefined || turn === undefined) continue;
-    if (out.has(turnKey(session, turn, "user"))) out.add(key);
+  // By turn, not key: a turn may hold more than one prompt (Host.promptsShareTurn).
+  const turnOf = ({ session, turn }: SpooledTurn): string | undefined =>
+    session === undefined || turn === undefined ? undefined : `${session}\n${turn}`;
+  const held = new Set(
+    turns.filter(({ role, key }) => role === "user" && out.has(key)).map((turn) => turnOf(turn)),
+  );
+  for (const turn of turns) {
+    const of = turnOf(turn);
+    if (turn.role === "assistant" && of !== undefined && held.has(of)) out.add(turn.key);
   }
   return out;
 }
@@ -234,12 +237,10 @@ export async function flush(
       answeredCounts(dataDir, counts.anchor !== undefined);
       return answer.kind;
     }
-    case "capture-off":
-      deleteSpool(dataDir);
-      return answer.kind;
     case "retry":
       count(dataDir, "retries");
       return answer.kind;
+    case "capture-off":
     case "unauthorized":
     case "stop":
       return answer.kind;
@@ -251,7 +252,7 @@ export async function flush(
         return "context-refused";
       }
       unspoolSent(dataDir, batch);
-      for (const _ of batch) count(dataDir, "spool_dropped");
+      for (const _ of batch) countDropped(dataDir, "refused");
       return answer.kind;
   }
 }
@@ -308,9 +309,10 @@ export function answerOf(
     const wait = retryAfterOf(retryAfter, now);
     return wait === undefined ? { kind: "retry" } : { kind: "retry", retryAfterMs: wait };
   }
+  if (status === 413) return { kind: "refused" };
   return status === 400 && fieldOf(fieldOf(json, "error"), "code") === "invalid-request"
     ? { kind: "refused", invalid: true }
-    : { kind: "refused" };
+    : { kind: "stop" };
 }
 
 /** Sends captures to the MCP host `origin` with `accessToken`. */

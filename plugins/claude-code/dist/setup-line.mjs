@@ -1,11 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/setup-line.ts 8218ac2faae0e35df2320cb0b4fe0994045e4d64
+//   src/setup-line.ts 49dfcb2b6f9cfa0271acf2eff516f07343f13597
 //   src/tools-owner.ts 45d1afedb692631118fe322dda691796856e1fde
 
-import { _ as recallSignedIn, at as anyFile, ft as signedIn, g as TOOLS_SIGNED_IN_FILE, h as OLDER_RECALL_SIGNED_IN_FILE, it as RECALL_CONFIG_FILE, rt as OLDER_SIGNED_IN_FILE, tt as CONFIG_FILE } from "./sender.mjs";
-import { m as writeAtomic } from "./spool.mjs";
+import { C as recallSignedIn, bt as turnedOff, ct as CONFIG_FILE, dt as RECALL_CONFIG_FILE, ft as anyFile, p as CAPTURE_LOST_FILE, ut as OLDER_SIGNED_IN_FILE, v as OLDER_RECALL_SIGNED_IN_FILE, x as TOOLS_SIGNED_IN_FILE, y as RECALL_LOST_FILE, yt as signedIn } from "./sender.mjs";
+import { x as writeAtomic } from "./spool.mjs";
 import "./recall.mjs";
 import { basename, dirname, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -90,6 +90,8 @@ const SET_UP_FILE = "set-up";
 const NOT_SET_UP = "Metaphor isn't set up yet. Run /metaphor:setup to sign in.";
 const NEW_SETUP = "Metaphor can now recall and save by itself. Run /metaphor:setup to see what it sends and turn it on.";
 const SIGNED_OUT = "Metaphor is signed out, so it isn't recalling or saving. Run /metaphor:setup to sign in again.";
+/** Said once when auto recall or auto capture is signed out and the memory tools are not. */
+const lostText = (uses) => `Metaphor is signed out of ${uses}. Run /metaphor:setup to sign in again.`;
 const present = (dataDir, name) => {
 	try {
 		return lstatSync(join(dataDir, name)).isFile();
@@ -100,7 +102,11 @@ const present = (dataDir, name) => {
 /** Notes that setup signed this machine in, so a later sign-out is told of, once. */
 function noteSetUp(dataDir) {
 	writeAtomic(join(dataDir, SET_UP_FILE), "");
-	rmSync(join(dataDir, SIGNED_OUT_TOLD_FILE), { force: true });
+	for (const file of [
+		SIGNED_OUT_TOLD_FILE,
+		RECALL_LOST_FILE,
+		CAPTURE_LOST_FILE
+	]) rmSync(join(dataDir, file), { force: true });
 }
 /** Notes that the person signed out themselves, so no session tells them they are. */
 function noteSignedOut(dataDir) {
@@ -110,6 +116,18 @@ function noteSignedOut(dataDir) {
 	});
 	writeAtomic(join(dataDir, SIGNED_OUT_TOLD_FILE), "");
 }
+/** The line about a use whose sign-in ended by itself, or undefined with none. */
+function lostLine(dataDir) {
+	const uses = [...present(dataDir, "recall-lost") && !recallSignedIn(dataDir) ? ["auto recall"] : [], ...present(dataDir, "capture-lost") && (!signedIn(dataDir) || turnedOff(dataDir)) ? ["auto capture"] : []];
+	if (uses.length === 0) return void 0;
+	return {
+		line: lostText(uses.join(" and ")),
+		done(shown) {
+			if (!shown) return;
+			for (const file of [RECALL_LOST_FILE, CAPTURE_LOST_FILE]) rmSync(join(dataDir, file), { force: true });
+		}
+	};
+}
 /** The line for a session starting now, or undefined when there is nothing to say. */
 function setupLine(dataDir, pluginRoot) {
 	const once = (line, file) => present(dataDir, file) ? void 0 : {
@@ -118,8 +136,20 @@ function setupLine(dataDir, pluginRoot) {
 			if (shown) writeAtomic(join(dataDir, file), "");
 		}
 	};
-	if (present(dataDir, "tools-signed-in")) return void 0;
-	if (present(dataDir, SET_UP_FILE)) return once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
+	const tools = present(dataDir, TOOLS_SIGNED_IN_FILE);
+	const lost = lostLine(dataDir);
+	if (!tools && present(dataDir, SET_UP_FILE)) {
+		const all = once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
+		if (all === void 0) return lost;
+		return {
+			line: all.line,
+			done(shown) {
+				all.done(shown);
+				lost?.done(shown);
+			}
+		};
+	}
+	if (lost !== void 0 || tools) return lost;
 	if (anyFile(dataDir, ["signed-in", "recall-signed-in"]) && !signedIn(dataDir) && !recallSignedIn(dataDir)) return once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
 	if (toolsOwner(dataDir, pluginRoot) === "claude" || signedIn(dataDir) || recallSignedIn(dataDir)) return once(NEW_SETUP, OFFERED_FILE);
 	if (present(dataDir, SIGNED_OUT_TOLD_FILE)) return void 0;

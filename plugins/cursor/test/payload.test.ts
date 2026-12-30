@@ -110,8 +110,12 @@ describe("Cursor's hook inputs", () => {
     expect(cursorInputOf(raw)).toBe("unreadable");
   });
 
-  it("ignores a prompt or reply too long to be a turn", () => {
-    expect(cursorInputOf(beforeSubmitPrompt({ prompt: "x".repeat(1_000_001) }))).toBe("ignore");
+  it("ignores a reply too long to be a turn, and the text of such a prompt", () => {
+    // Its text isn't kept, but the reply to it may be.
+    expect(cursorInputOf(beforeSubmitPrompt({ prompt: "x".repeat(1_000_001) }))).toMatchObject({
+      kind: "prompt",
+      text: "",
+    });
     expect(cursorInputOf(afterAgentResponse({ text: "x".repeat(1_000_001) }))).toBe("ignore");
   });
 });

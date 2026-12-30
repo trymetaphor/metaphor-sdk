@@ -244,7 +244,7 @@ function expectedOutcome(raw: unknown): string {
   if (event === "SubagentStop") return "subagent-reply";
   if (!ID.test(f.turn_id as string)) return "unreadable";
   if (event === "UserPromptSubmit") {
-    return (f.prompt as string).length > MAX_HOOK_TEXT ? "ignore" : "prompt";
+    return "prompt";
   }
   const reply = f.last_assistant_message;
   return typeof reply !== "string" || reply.length > MAX_HOOK_TEXT ? "ignore" : "reply";
@@ -260,7 +260,9 @@ function outcomeOf(result: unknown): string {
 
 function textOk(result: unknown, raw: Obj): boolean {
   if (typeof result !== "object" || result === null || !("text" in result)) return true;
-  const source = outcomeOf(result) === "prompt" ? raw.prompt : raw.last_assistant_message;
+  const prompt =
+    typeof raw.prompt === "string" && raw.prompt.length > MAX_HOOK_TEXT ? "" : raw.prompt;
+  const source = outcomeOf(result) === "prompt" ? prompt : raw.last_assistant_message;
   return (result as { text: unknown }).text === source;
 }
 

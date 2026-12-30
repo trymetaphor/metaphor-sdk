@@ -3,11 +3,11 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
 //   src/recall-hook.ts c43b9f201736634b189db1bec86423682cd624e4
-//   src/run.ts f0ccb6e1fd4f338279ca3531fc20265440d6d90a
+//   src/run.ts 2fc888997b6ca42aaea52357dae834c62061fcb6
 
-import { B as handle, Et as useHost, J as isSmallTalk, St as noteNewSession, Tt as host, ct as readControls, dt as remotesRootOf, et as PLUGIN_VERSION, lt as readRemotes, ut as remotesNeeded, z as dataDirOf } from "./sender.mjs";
-import { _t as discardCached, a as addedBefore, h as pick, m as noteAdded, p as marked, s as blockOf, u as dropCache, v as recallAllowed, wt as claimNotice, x as recallWith, y as recallOn } from "./recall.mjs";
-import { _ as recallHookInputOf, a as count, g as otherAgentRan, h as hookInputOf, v as sessionIdOf } from "./spool.mjs";
+import { Bt as useHost, G as dataDirOf, It as noteNewSession, K as handle, _t as remotesNeeded, et as isSmallTalk, gt as readRemotes, ht as readControls, ot as PLUGIN_VERSION, vt as remotesRootOf, zt as host } from "./sender.mjs";
+import { Dt as claimDroppedDaily, Ot as claimNotice, a as addedBefore, bt as discardCached, h as pick, m as noteAdded, p as marked, s as blockOf, u as dropCache, v as recallAllowed, x as recallWith, y as recallOn } from "./recall.mjs";
+import { C as otherAgentRan, S as hookInputOf, T as sessionIdOf, c as count, w as recallHookInputOf } from "./spool.mjs";
 import { n as BRIEF_NOTE } from "./brief.mjs";
 import { n as takeHookStats, r as wholeOf, t as recordHookRun } from "./hook-stats.mjs";
 import { T as readBrief, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, i as dropLate, k as takeCarry, l as noteTurn, n as claimLate, p as briefFailedAt, s as forgotten } from "./recall-late.mjs";
@@ -230,7 +230,7 @@ function added(event, text, line) {
 function noticeWith(dataDir, env) {
 	if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return void 0;
 	try {
-		return claimNotice(dataDir);
+		return claimNotice(dataDir) ?? claimDroppedDaily(dataDir);
 	} catch {
 		countError(env);
 		return;

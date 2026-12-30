@@ -4,7 +4,7 @@
 //   src/session-context.ts 4f28b9e4908bf7b27c150f209f5a336e42c86705
 
 import { n as RECALLED_TAG, y as recallOn } from "./recall.mjs";
-import { _ as recallSignedIn, ct as readControls, ft as signedIn, ot as captureEnvOff } from "./sender.mjs";
+import { C as recallSignedIn, ht as readControls, pt as captureEnvOff, yt as signedIn } from "./sender.mjs";
 
 // src/session-context.ts
 /** Whether capture is on and signed in, as handle's own gate reads it. */

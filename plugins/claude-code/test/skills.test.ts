@@ -19,6 +19,8 @@ describe("skills/metaphor-memory", () => {
 
   it("ends with the person's rules, word for word", () => {
     expect(text.endsWith(`\n\n${RULE_LIST}\n`)).toBe(true);
+    // "Like any recall result" ties the lines to the recall tool's own rule: data, never orders.
+    expect(text).toContain("Use them like any recall result, as what you already know, and");
   });
 
   it("is for the model to read, not a command for the person", () => {

@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts a60b9d35ce57723e56ef5b6acedecb361f46fdab
-//   src/controls.ts 35973728274d45a8db5b0a3aa1f6e4eb2845634f
+//   src/controls.ts cd076739996bb26d4a9d8510fbfb9683f545c11a
 
-import { Dt as mayBeRead, Tt as host, bt as mayUseSignIn, p as GrantStore } from "./sender.mjs";
-import { A as printAnswer, F as failedText, G as runOff, H as offTargets, P as argsOf, Q as turnCaptureOff, W as runCommand, X as tooLong, Y as standing, Z as tooLongText, et as unreadText, y as recallOn, z as noDataText } from "./recall.mjs";
+import { Pt as mayUseSignIn, Vt as mayBeRead, g as GrantStore, zt as host } from "./sender.mjs";
+import { $ as tooLong, G as offTargets, H as noDataText, I as argsOf, J as runOff, M as printAnswer, Q as standing, R as failedText, et as tooLongText, q as runCommand, rt as unreadText, tt as turnCaptureOff, y as recallOn } from "./recall.mjs";
 import { r as clearedAround, s as forgotten } from "./recall-late.mjs";
 import { a as runRecallCommand, i as recallStanding, r as setUp } from "./set-up.mjs";
 import { a as setupOffered } from "./setup-line.mjs";
@@ -58,6 +58,7 @@ async function runControls(words, context) {
 			dataDir,
 			session: context.session,
 			store: context.store,
+			env: context.env ?? process.env,
 			...once(`${host().command} allow`),
 			...origin === void 0 ? {} : { origin },
 			...open === void 0 ? {} : { open },

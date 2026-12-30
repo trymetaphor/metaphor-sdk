@@ -31,21 +31,23 @@ node <plugin>/dist/command.mjs <command>
 
 Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
 
-| Command               | What it does                                                           |
-| --------------------- | ---------------------------------------------------------------------- |
-| `status`              | Whether capture is on, and what waits to be sent.                      |
-| `on`                  | What capture sends and where, and how to allow it. It changes nothing. |
-| `allow`               | Signs in for capture, if needed, and turns it on.                      |
-| `off`                 | Turns capture off, signs this machine out and deletes what waits here. |
-| `forget-session <id>` | Forgets what the session with that ID captured.                        |
-| `recall status`       | Whether recall before each prompt is on.                               |
-| `recall on`           | What recall sends and adds, and how to allow it. It changes nothing.   |
-| `recall allow`        | Signs in for recall, if needed, and turns it on.                       |
-| `recall off`          | Turns recall off and signs recall out on this machine.                 |
+| Command          | What it does                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `status`         | Whether capture is on, and what waits to be sent.                                               |
+| `on`             | What capture sends and where, and how to allow it. It changes nothing.                          |
+| `allow`          | Signs in for capture, if needed, and turns it on.                                               |
+| `off`            | Turns capture off, signs this machine out and deletes what waits here.                          |
+| `forget-session` | Lists the sessions to pick from. With a code from the list, forgets what that session captured. |
+| `recall status`  | Whether recall before each prompt is on.                                                        |
+| `recall on`      | What recall sends and adds, and how to allow it. It changes nothing.                            |
+| `recall allow`   | Signs in for recall, if needed, and turns it on.                                                |
+| `recall off`     | Turns recall off and signs recall out on this machine.                                          |
 
 `off` turns something off whatever words come with it, so `off now`, `turn it off` and `is capture off?` work too, and so do `stop`, `disable`, `pause` and `opt out`. It turns capture off. It turns only recall off when the words are recall's off and nothing more, as in `turn recall off` or `stop recalling`. When they name recall with anything else, as in `off so you never recall this`, both go off: being off by mistake shows and takes one command to undo. The answer says what is off, what is still on, and how to turn each back on. `on` and `allow` are exact: `start` or `enable` turns nothing on. A command it doesn't know changes nothing, says so and exits with an error.
 
 Recall and capture each sign in on their own. Recall's grant reads your memory and nothing else; capture's saves turns and nothing else. Turning one off leaves the other, and the MCP tools, signed in.
+
+`forget-session` can't tell which session you mean, as OpenCode doesn't say so to a terminal. So it lists the sessions with something to forget, by when each was last used, with a code for each. Run it again with a code: `forget-session 3fa9c1d20b7e`. A session's own ID works too. If the agent is still replying there, that reply isn't captured. What you type in the session after that is, as usual.
 
 ## Recall before each prompt
 
@@ -61,7 +63,7 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from the session and turn IDs. Once the command's `status`, `on` or `allow` has told you, each session you create after that also carries a conversation ID, which ties its turns together. A session created before carries none, even when you open it again: OpenCode keeps its queue of messages with the session, and its desktop app sends queued ones again when you edit one before them. It is a one-way hash of the session ID and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. OpenCode doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
-To keep a run out of capture, start it with its own server and `METAPHOR_CAPTURE=off`: `METAPHOR_CAPTURE=off opencode --standalone`. No session of that run is captured, while recall keeps working. Without `--standalone`, OpenCode may use a server that is already running, which never sees the setting, and the run is captured. Use it for every run a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it.
+To keep a run out of capture, start it with its own server and `METAPHOR_CAPTURE=off`: `METAPHOR_CAPTURE=off opencode --standalone`. No session of that run is captured, while recall keeps working. Without `--standalone`, OpenCode may use a server that is already running, which never sees the setting, and the run is captured. Use it for every run a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it. `status` says so when it is set in the terminal you run it from. A turn that can't be sent waits here for up to 7 days, at most 1,000 turns or 10 MB. Past that the oldest are deleted, and `status` says how many.
 
 Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
 

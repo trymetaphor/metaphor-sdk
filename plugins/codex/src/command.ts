@@ -22,7 +22,13 @@ async function main(onNotice: (notice: Notice) => void): Promise<string> {
   const { dataDir, session, words } = argsOf(wordsLast(process.argv.slice(2)), process.env);
   if (dataDir === undefined) return noDataText();
   try {
-    return await runCommand(words, { dataDir, session, store: new GrantStore(dataDir), onNotice });
+    return await runCommand(words, {
+      dataDir,
+      session,
+      store: new GrantStore(dataDir),
+      env: process.env,
+      onNotice,
+    });
   } catch {
     return failedText(dataDir);
   }

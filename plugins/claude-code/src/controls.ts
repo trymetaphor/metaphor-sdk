@@ -110,6 +110,7 @@ export async function runControls(
       dataDir,
       session: context.session,
       store: context.store,
+      env: context.env ?? process.env,
       ...once(`${host().command} allow`),
       ...(origin === undefined ? {} : { origin }),
       ...(open === undefined ? {} : { open }),

@@ -12,7 +12,7 @@ import { REQUESTED_SCOPE, type SignInOptions, signIn } from "./oauth.ts";
 import { readControls } from "./policy.ts";
 import { LOCK_FILE, SERVER_OFF_FILE, STATE_FILE } from "./sender.ts";
 import { signInMark } from "./signed-in-since.ts";
-import { deleteSpool } from "./spool.ts";
+import { deleteSpool, forgetDropped } from "./spool.ts";
 import { type Backend, type Grant, GrantNotKeptError, GrantStore } from "./token-store.ts";
 
 /**
@@ -111,6 +111,7 @@ export async function disconnectCapture(
     deleteLedgers(dataDir);
     // Again, signed out now: a hook may have spooled a turn while the grant was being revoked.
     deleteSpool(dataDir);
+    forgetDropped(dataDir);
     // A setup that was ending as this began may have turned it on again, for a sign-in now gone.
     if (notOff === undefined && readControls(dataDir).on) turnOff(dataDir);
   };

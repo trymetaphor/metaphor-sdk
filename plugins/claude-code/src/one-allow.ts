@@ -46,7 +46,7 @@ import {
 import { clearRecallContent, grantIdOf, useGrantId } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
 import { markSignIn, type SetupBy, signInMark } from "./signed-in-since.ts";
-import { deleteSpool } from "./spool.ts";
+import { deleteSpool, forgetDropped } from "./spool.ts";
 import { type Grant, GrantReplacedError, GrantStore, type Slot } from "./token-store.ts";
 import { forgetTold } from "./told.ts";
 
@@ -381,6 +381,7 @@ export class SignedOutError extends CaptureError {
 function dropUnsent(dataDir: string): void {
   try {
     deleteSpool(dataDir);
+    forgetDropped(dataDir);
     deleteLedgers(dataDir);
   } catch {
     throw new CaptureError("unsent-not-deleted");

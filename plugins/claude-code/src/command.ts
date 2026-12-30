@@ -8,7 +8,8 @@
 // - `allow`: signs in through the browser, if no one is, and turns capture on.
 // - `off`: turns capture off, revokes and deletes the sign-in, and deletes the spool and the
 //   session ledger.
-// - `forget-session [id]`: forgets this session's captured turns, or the named session's.
+// - `forget-session [id or code]`: forgets this session's captured turns, or the named session's. In
+//   a terminal, which is in no session, it lists the sessions with turns to forget, each with a code.
 //
 // It reads only these fixed words, so nothing the person types reaches a path or a request. The
 // person's words never pass through a shell: Claude Code hands them to a hook (typed.ts), and the
@@ -25,17 +26,33 @@ import { type ForgetResult, forgetSession } from "./forget.ts";
 import type { Left } from "./grant-locks.ts";
 import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
-import { countKeys } from "./ledger.ts";
+import {
+  countKeys,
+  dropAsked,
+  type HeldTurn,
+  isSessionCode,
+  type KeptSession,
+  markForgotten,
+  sameSession,
+  sessionsToForget,
+} from "./ledger.ts";
 import type { listenLoopback, Opener } from "./loopback.ts";
-import { claimNotice, type Notice } from "./notice.ts";
+import { claimDropped, claimNotice, droppedLine, type Notice } from "./notice.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import { type SessionId, sessionIdOf } from "./payload.ts";
-import { CONFIG_FILE, OFF_FILE, readControls, signedIn } from "./policy.ts";
+import {
+  CAPTURE_ENV,
+  CONFIG_FILE,
+  captureEnvOff,
+  OFF_FILE,
+  readControls,
+  signedIn,
+} from "./policy.ts";
 import { afterRefused, type Ended, endRefused, refusedText } from "./refused.ts";
 import { heldKeys } from "./send.ts";
 import { LOCK_FILE, readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
 import { signInMark } from "./signed-in-since.ts";
-import { deleteSpool, MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
+import { deleteSpool, forgetDropped, MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
 import { type GrantStore, GrantUnreadableError } from "./token-store.ts";
 import { markTold, readTold, toldLine } from "./told.ts";
 import { MAX_TYPED_CHARS } from "./typed.ts";
@@ -80,6 +97,14 @@ export interface CommandContext {
   readonly offAgain?: string;
   /** Called as forget-session goes, each time the server has forgotten a batch. */
   readonly onForgot?: () => void;
+  /** What the host itself still holds, as Cursor's plugin holds a reply until its turn ends. */
+  readonly held?: {
+    readonly list: () => readonly HeldTurn[];
+    /** Deletes the turns of the session `is` answers true for, and returns how many there were. */
+    readonly drop: (is: (session: SessionId) => boolean) => number;
+  };
+  /** The command's environment, which METAPHOR_CAPTURE is read from. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 /** The usage line for a host's command. */
@@ -91,7 +116,7 @@ export function usageOf(command: string): string {
     "  on              What capture sends, and how to allow it.",
     "  allow           Sign in if needed, and turn capture on.",
     "  off             Turn capture off, sign this machine out and delete what waits here.",
-    "  forget-session  Forget what this session captured.",
+    "  forget-session  Forget what this session captured. In a terminal, lists the sessions to pick from.",
   ].join("\n");
 }
 
@@ -132,6 +157,27 @@ export function heldText(
     return `${session === undefined ? "One session" : "This session"} is paused: nothing from it is captured or recalled.`;
   }
   return undefined;
+}
+
+/**
+ * What keeps the person's turns out of capture though it is on: their pause, and METAPHOR_CAPTURE.
+ * A command run inside a session has the session's environment. One run in a terminal has the
+ * terminal's, which only an agent started from there shares, and says so.
+ */
+export function captureHeldText(
+  context: Pick<CommandContext, "dataDir" | "session" | "env">,
+  now: number,
+): string | undefined {
+  const lines = [heldText(context.dataDir, context.session, now)];
+  if (captureEnvOff(context.env ?? {})) {
+    lines.push(
+      context.session === undefined
+        ? `${CAPTURE_ENV}=off is set here: ${host().product} captures nothing when it is started with that.`
+        : `${CAPTURE_ENV}=off is set, so nothing from this session is captured.`,
+    );
+  }
+  const said = lines.filter((line) => line !== undefined);
+  return said.length === 0 ? undefined : said.join(" ");
 }
 
 function serverOff(dataDir: string): boolean {
@@ -190,12 +236,20 @@ function untold(context: CommandContext): string[] {
   return [notice.line];
 }
 
+/** What was deleted here unsent. Cleared once said to a person; said again to anyone else. */
+function droppedLines(context: CommandContext): string[] {
+  const notice = context.onNotice === undefined ? undefined : claimDropped(context.dataDir);
+  if (notice !== undefined) context.onNotice?.(notice);
+  const line = notice?.line ?? droppedLine(context.dataDir);
+  return line === undefined ? [] : [line];
+}
+
 function status(context: CommandContext, origin: URL): string {
   const { dataDir } = context;
   const { on } = readControls(dataDir);
   const lines = [standing(dataDir)];
   if (on && signedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
-  const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
+  const held = captureHeldText(context, (context.now ?? Date.now)());
   if (held !== undefined) lines.push(held);
   lines.push(
     signedIn(dataDir)
@@ -213,7 +267,7 @@ function status(context: CommandContext, origin: URL): string {
       `${turns(kept)} held back by your pause or lists: not sent while those keep ${kept === 1 ? "it" : "them"} out, and deleted after ${MAX_SPOOL_AGE_MS / 86_400_000} days.`,
     );
   }
-  lines.push(...untold(context));
+  lines.push(...droppedLines(context), ...untold(context));
   const failures = readState(dataDir).failures;
   if (failures > 0) lines.push(`The last ${failures} tries to send failed. Capture tries again.`);
   if (serverOff(dataDir)) lines.push(serverOffText());
@@ -233,10 +287,10 @@ function status(context: CommandContext, origin: URL): string {
 
 /** What `on` says of the page a machine that was set up signs in through. */
 export const SAME_PAGE =
-  "This computer was set up with one sign-in, so its page asks about everything again: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. The sign-in kept here now ends when you allow it.";
+  "This computer was set up with one sign-in, so its page asks about everything again: the memory tools, auto recall and auto capture. You choose recall and capture on the page. The sign-in kept here now ends when you allow it.";
 /** The same where setup hasn't run yet. */
 export const FIRST_PAGE =
-  "One page signs you in for everything: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. Any sign-in kept here now ends when you allow it.";
+  "One page signs you in for everything: the memory tools, auto recall and auto capture. You choose recall and capture on the page. Any sign-in kept here now ends when you allow it.";
 
 export const pageText = (dataDir: string): string =>
   signInMark(dataDir) === undefined ? FIRST_PAGE : SAME_PAGE;
@@ -259,7 +313,7 @@ export function alreadyOnText(
 ): string {
   const on = `${use} is on for the account this computer is signed in to`;
   if (once.leftOut) {
-    return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.`;
+    return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === undefined ? "" : ` ${held}`}`;
   }
   return held === undefined
     ? `${use} is on. ${goes} ${CHANGE_ACCOUNT}`
@@ -271,7 +325,7 @@ function notice(context: CommandContext, origin: URL): string {
   if (exclusions === undefined) return unreadableText(context.dataDir);
   if (on && signedIn(context.dataDir)) {
     const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
-    const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
+    const held = captureHeldText(context, (context.now ?? Date.now)());
     return [
       already,
       ...leftOutText(context.oneSignIn),
@@ -358,10 +412,14 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   // any sign-in, and capture stays off.
   if (!readControls(dataDir).on || kept === undefined || kept.origin !== origin.origin) {
     deleteSpool(dataDir);
+    // A reply still being written answers a prompt of the sign-in before this one.
+    dropAsked(dataDir);
   }
   const lines: string[] = [];
   const sameSignIn = kept !== undefined && kept.origin === origin.origin;
   if (!sameSignIn) {
+    // Whoever signs in now may not be the person whose turns those were.
+    forgetDropped(dataDir);
     try {
       await connectCapture(dataDir, {
         store,
@@ -379,7 +437,7 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
     lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
   }
   if (!turnCaptureOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
-  const held = heldText(dataDir, context.session, now());
+  const held = captureHeldText(context, now());
   const once = signsInOnce(context) ? context.oneSignIn : undefined;
   if (once !== undefined) {
     const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
@@ -476,23 +534,28 @@ async function off(context: CommandContext): Promise<string> {
   return lines.join("\n");
 }
 
-function forgetText(result: ForgetResult, setUp: boolean): string {
+function forgetText(result: ForgetResult, setUp: boolean, which: "This" | "That"): string {
+  const session = `${which.toLowerCase()} session`;
   const { forgotten, taken, dropped, left } = result;
   const lines: string[] = [];
   if (forgotten === 0 && taken === 0 && left === 0 && result.stop === undefined) {
     return dropped > 0
-      ? `Deleted ${turns(dropped)} of this session that had not been sent.`
+      ? `Deleted ${turns(dropped)} of ${session} that had not been sent.`
       : setUp
-        ? `This session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`
-        : "This session has no captured turns to forget.";
+        ? `${which} session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`
+        : `${which} session has no captured turns to forget.`;
   }
-  if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} this session captured.`);
+  if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} ${session} captured.`);
   if (taken > 0) {
     lines.push(
       `${turns(taken)} ${taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`,
     );
   }
-  if (dropped > 0) lines.push(`${turns(dropped)} had not been sent yet, and were deleted here.`);
+  if (dropped > 0)
+    lines.push(
+      `${turns(dropped)} had not been sent yet, and ${dropped === 1 ? "was" : "were"} deleted here.`,
+    );
+  if (result.earlier === true && forgotten > 0) lines.push(FORGET_EARLIER);
   const rest = `${turns(left)} ${left === 1 ? "is" : "are"} left to forget`;
   switch (result.stop) {
     case undefined:
@@ -531,13 +594,56 @@ function forgetText(result: ForgetResult, setUp: boolean): string {
   return lines.join("\n");
 }
 
-async function forget(context: CommandContext, origin: URL, named: string | undefined) {
-  const session = named === undefined ? context.session : sessionIdOf(named);
-  if (session === undefined) {
-    return named === undefined
-      ? `No session to forget: run this inside a ${host().product} session.`
-      : "That is not a session ID.";
+/** The session a person named: by its code from pickText, or by its ID. */
+function namedSession(
+  context: CommandContext,
+  named: string,
+): SessionId | KeptSession | "no-such-code" | undefined {
+  if (!isSessionCode(named)) return sessionIdOf(named);
+  const matches = sessionsToForget(context.dataDir, context.held?.list()).filter(({ hash }) =>
+    hash.startsWith(named.toLowerCase()),
+  );
+  // An agent's own ID may look like a code.
+  const id = sessionIdOf(named);
+  if (matches.length === 0 && id !== undefined && countKeys(context.dataDir, id) > 0) return id;
+  // Two hashes that start alike are never expected, and neither may be forgotten for the other.
+  return matches.length === 1 ? matches[0] : "no-such-code";
+}
+
+/**
+ * The sessions with turns to forget, for a person in a terminal: no agent tells a terminal which
+ * session is theirs, so they pick. The latest is last, beside the line that says what to run.
+ */
+function pickText({ dataDir, held }: CommandContext): string {
+  const sessions = sessionsToForget(dataDir, held?.list());
+  if (sessions.length === 0) {
+    return signInMark(dataDir) === undefined
+      ? "No session here has captured turns to forget."
+      : `No session here has captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`;
   }
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return [
+    "Which session? The one used last is at the bottom.",
+    "",
+    ...sessions.map(({ code, turns: n, at }) => `  ${code}  ${when.format(at)}, ${turns(n)}`),
+    "",
+    `To forget one, run ${host().command} forget-session with its code.`,
+  ].join("\n");
+}
+
+async function forget(context: CommandContext, origin: URL, named: string | undefined) {
+  const session = named === undefined ? context.session : namedSession(context, named);
+  if (session === undefined) {
+    return named === undefined ? pickText(context) : "That is not a session ID.";
+  }
+  if (session === "no-such-code") {
+    return `No session here has the code ${named}. ${host().command} forget-session lists them.`;
+  }
+  // First: a turn still running there would have its reply kept after the forget.
+  if (context.session === undefined || !sameSession(context.session, session)) {
+    markForgotten(context.dataDir, session);
+  }
+  const held = context.held?.drop((id) => sameSession(id, session)) ?? 0;
   const result = await forgetSession({
     dataDir: context.dataDir,
     session,
@@ -548,7 +654,11 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
     ...(context.sleep ? { sleep: context.sleep } : {}),
     ...(context.onForgot ? { onForgot: context.onForgot } : {}),
   });
-  return forgetText(result, signInMark(context.dataDir) !== undefined);
+  return forgetText(
+    { ...result, dropped: result.dropped + held },
+    signInMark(context.dataDir) !== undefined,
+    named === undefined ? "This" : "That",
+  );
 }
 
 /**
@@ -557,6 +667,10 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
  */
 const FORGET_ELSEWHERE =
   "What went out under another sign-in, or from a window open since before the last setup, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.";
+
+/** Said where a host has no setup, so nothing here says which account an older sign-in was. */
+export const FORGET_EARLIER =
+  "This session began before the last sign-in here. If that was another account, what went to it is still there: that account can forget it in the console's Agents & MCP page.";
 
 /** Whether `words` are too long for the controls to read, counted in characters (code points). */
 export function tooLong(words: readonly string[]): boolean {

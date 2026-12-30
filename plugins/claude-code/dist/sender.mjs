@@ -4,26 +4,26 @@
 //   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
 //   src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
 //   src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
-//   src/capture.ts 7ab64a7c1f2ce24c94e6e5104c401ac3f7837a51
+//   src/capture.ts 17fe952d45ae10380e2b1e8bc14d308a3107891b
 //   src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   src/host.ts 1d4722a30a06a17fd64b1571e5051acc24c6e857
+//   src/host.ts d7ad9a01e2250920d9e960d0e983b735dbdbba2a
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
-//   src/ledger.ts 51c15b453953d0c30195fd3864099f3156adae15
+//   src/ledger.ts ab558f4006f00efffeff53179cee6bb464a3fde1
 //   src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
-//   src/oauth.ts 3c675a2783196730cfe62b13e7bfa51dd6ba9824
+//   src/oauth.ts 4098ed8cbdf1743b8d5edcf28f89922ee7adf192
 //   src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
 //   src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
-//   src/policy.ts c588be26548593858f8e585312e710552dbb0bca
-//   src/send.ts 81aa362f1cbebb428ac6b5e4070792ea9061ca6c
-//   src/sender.ts 2c411e469857765e017ce86247ad3252039281fe
+//   src/policy.ts 405bdb8d8cb49cb306b8d22522170219f818644b
+//   src/send.ts 99d0f28a01d5917e95471da2b42e9801797a9ec1
+//   src/sender.ts 97af6a87698a6258765df52eabeb0a4a31d0b358
 //   src/signed-in-since.ts c8a06ea3a0b8209e63be2ac89f38c5a5ff400ae9
 //   src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   src/token-store.ts 764e642e8dbe893108c6b0419d49f52d81902bfc
+//   src/token-store.ts 70e1d69d866141d8b9097565d65087031c7b2f31
 //   src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
-//   src/version.ts 86cee2bafe7e628bad1bb6edc3cb43179304dbfc
+//   src/version.ts 3842a7d7e087b994fef9fe5ae28510502861d4f7
 
-import { C as MAX_CAPTURE_COUNT, S as CAPTURE_ANCHOR, a as count, b as isTurnKey, c as dropOthers, d as spooled, f as takeCounts, i as answeredCounts, l as enforceCaps, m as writeAtomic, n as SENT_COUNTS, o as deleteSpool, p as unspoolSent, u as spool, x as turnKey, y as conversationId } from "./spool.mjs";
+import { A as MAX_CAPTURE_COUNT, D as isTurnKey, E as conversationId, O as turnKey, _ as spoolPrompt, b as unspoolSent, c as count, f as dropOthers, g as spool, i as SENT_COUNTS, k as CAPTURE_ANCHOR, l as countDropped, o as answeredCounts, p as enforceCaps, u as deleteSpool, v as spooled, x as writeAtomic, y as takeCounts } from "./spool.mjs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -1001,7 +1001,8 @@ const CLAUDE_CODE = {
 	command: "/metaphor:capture",
 	attended,
 	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
-	marksPastes
+	marksPastes,
+	promptsShareTurn: true
 };
 let current = CLAUDE_CODE;
 /** The host this process serves. */
@@ -1142,8 +1143,8 @@ function noteNewSession(dataDir, session, env) {
 const LEDGER_DIR = "sessions";
 /** A ledger not written for this long is deleted. */
 const LEDGER_MAX_AGE_MS = 2592e6;
-/** One ledger stops growing here: about 18,000 keys. Keys past it can't be forgotten by session. */
-const MAX_LEDGER_BYTES = 1048576;
+/** One ledger stops growing here: about 17,000 turns. Keys past it can't be forgotten by session. */
+const MAX_LEDGER_BYTES = 3145728;
 /** Keys taken by a forget-session that has not finished. */
 const TAKING_SUFFIX = ".taking";
 const FILE_MODE = 384;
@@ -1166,7 +1167,12 @@ function ledgerDir(dataDir) {
 const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 /** The end of the name of each ledger kept under the sign-in `under`, setup's mark. */
 const endOf = (under) => under === void 0 ? ".log" : `.${digest(under).slice(0, 16)}.log`;
-const fileOf = (session, under) => `${digest(session)}${endOf(under)}`;
+const hashOf = (session) => typeof session === "string" ? digest(session) : session.hash;
+/** Whether `kept` is the session `session`, by its ID or its hash. */
+function sameSession(session, kept) {
+	return digest(session) === hashOf(kept);
+}
+const fileOf = (session, under) => `${hashOf(session)}${endOf(under)}`;
 /** A ledger's name: its session's hash, then what endOf gives. */
 const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
 /** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
@@ -1190,6 +1196,79 @@ function recordTold(dataDir, session, key) {
 function wasTold(dataDir, session, key) {
 	return linesOf(dataDir, session).includes(`${TOLD}${key}`);
 }
+const SAID = "said ";
+/**
+* Claims `key` for the prompt `words` names, under the sign-in `under`: `mine` for the first to ask,
+* `again` for that prompt's hook run once more, and `taken` once another prompt has it. The first
+* line in the file wins, so of two hooks at once one gets the key and the other sees it taken. `unknown`
+* when the ledger takes no line, full or not writable, and so can't say.
+*/
+function claimKey(dataDir, session, key, words, under) {
+	const start = `${SAID}${key} `;
+	const holderIn = (lines) => lines.find((line) => line.startsWith(start))?.slice(start.length);
+	const lines = linesOf(dataDir, session, under);
+	const taken = linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${TAKING_SUFFIX}`));
+	const before = holderIn([
+		...taken,
+		...askedOf(dataDir, session, under),
+		...lines
+	]);
+	if (before !== void 0) return before === words ? "again" : "taken";
+	if (lines.includes(key) || taken.includes(key)) return "taken";
+	try {
+		if (!append(dataDir, session, `${SAID}${key} ${words}`, under)) return "unknown";
+	} catch {
+		return "unknown";
+	}
+	const now = holderIn(linesOf(dataDir, session, under));
+	return now === void 0 || now === words ? "mine" : "taken";
+}
+/**
+* Beside a ledger: the prompts sent under its sign-in, those that had no turn kept too, and the
+* `said` lines of those forgotten.
+*/
+const ASKED_SUFFIX = ".asked";
+/** Notes that the prompt `key` was sent under the sign-in `under`. */
+function recordAsked(dataDir, session, key, under) {
+	append(dataDir, session, key, under, ASKED_SUFFIX);
+}
+/**
+* Whether the prompt `key` was sent under the sign-in `under`. Turning capture off and signing in
+* anew delete the notes, so with no setup mark they still tell one sign-in from the next. A forget
+* leaves them.
+*/
+function wasAsked(dataDir, session, key, under) {
+	return askedOf(dataDir, session, under).includes(key);
+}
+const askedOf = (dataDir, session, under) => linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${ASKED_SUFFIX}`));
+/** Holds the last prompt of a session sent under a sign-in that is over: its key, and nothing more. */
+const EARLIER_SUFFIX = ".earlier";
+/** By then the turn is long over. */
+const EARLIER_MAX_AGE_MS = 864e5;
+/**
+* Whether the turn of the prompt `key` began under a sign-in that is over. A message sent into it
+* since shares its key (Claude Code), and its one reply answers both.
+*/
+function beganEarlier(dataDir, session, key) {
+	return linesIn(join(dataDir, LEDGER_DIR, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key);
+}
+/**
+* Ends every note of recordAsked, before someone signs in. Each session's last prompt is kept as an
+* earlier sign-in's: only its turn may still run, so only its reply could come later.
+*/
+function dropAsked(dataDir) {
+	const dir = join(dataDir, LEDGER_DIR);
+	if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return;
+	const last = /* @__PURE__ */ new Map();
+	const asked = readdirSync(dir).filter((name) => name.endsWith(ASKED_SUFFIX));
+	for (const name of asked) {
+		const key = linesIn(join(dir, name)).filter(isTurnKey).at(-1);
+		const hash = name.slice(0, name.indexOf("."));
+		if (key !== void 0) last.set(hash, [...last.get(hash) ?? [], key]);
+	}
+	for (const [hash, keys] of last) writeAtomic(join(dir, `${hash}${EARLIER_SUFFIX}`), keys.map((key) => `${key}\n`).join(""));
+	for (const name of asked) rmSync(join(dir, name), { force: true });
+}
 const START = /^start (\d{1,16})$/;
 /** Notes that `session` was started or resumed at `at`. */
 function recordStart(dataDir, session, at) {
@@ -1200,37 +1279,49 @@ function startedAt(dataDir, session) {
 	const last = linesOf(dataDir, session).flatMap((line) => START.exec(line)?.[1] ?? []).at(-1);
 	return last === void 0 ? void 0 : Number(last);
 }
-function linesOf(dataDir, session) {
+function linesOf(dataDir, session, under = signInMark(dataDir)) {
+	return linesIn(join(dataDir, LEDGER_DIR, fileOf(session, under)));
+}
+function linesIn(path) {
 	try {
-		const path = join(dataDir, LEDGER_DIR, fileOf(session, signInMark(dataDir)));
 		return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
 	} catch {
 		return [];
 	}
 }
-function append(dataDir, session, line, under) {
-	const path = join(ledgerDir(dataDir), fileOf(session, under));
+/** Adds `line`, and says whether there was room for it. `suffix` names a file beside the ledger. */
+function append(dataDir, session, line, under, suffix = "") {
+	const path = join(ledgerDir(dataDir), `${fileOf(session, under)}${suffix}`);
 	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
 	try {
 		const stat = fstatSync(fd);
 		if (!stat.isFile()) throw new Error("A ledger is not a file");
-		if (stat.size >= MAX_LEDGER_BYTES) return;
+		if (stat.size >= 3145728) return false;
 		writeSync(fd, `${line}\n`);
+		return true;
 	} finally {
 		closeSync(fd);
 	}
 }
 function keysIn(path) {
-	let text;
-	try {
-		if (!lstatSync(path).isFile()) return [];
-		text = readFileSync(path, "utf8");
-	} catch {
-		return [];
-	}
-	const keys = /* @__PURE__ */ new Set();
-	for (const line of text.split("\n")) if (isTurnKey(line)) keys.add(line);
-	return [...keys];
+	return [...new Set(linesIn(path).filter(isTurnKey))];
+}
+/** The lines of `lines` that say which prompt has a key of `keys`. */
+const saidOf = (lines, keys) => lines.filter((line) => line.startsWith(SAID) && keys.has(line.split(" ")[1] ?? ""));
+/** In a file of taken keys: when the ledger they came from was begun. */
+const BEGAN = /^began (\d{1,16})$/m;
+/**
+* Writes the keys a forget took, with when their ledger was begun, as this file is newer, and with
+* the lines of `lines` that say which prompt has each. Without those, a prompt whose hook runs again
+* before the forget is done would get a key the forget doesn't know, and be saved after it.
+*/
+function writeTaking(path, keys, lines, began) {
+	const all = [
+		...began === void 0 ? [] : [`began ${Math.floor(began)}`],
+		...new Set(saidOf(lines, keys)),
+		...keys
+	];
+	writeAtomic(path, all.map((line) => `${line}\n`).join(""));
 }
 /**
 * Takes `session`'s ledger for a forget, and returns its keys, each once. The ledger is moved
@@ -1242,6 +1333,7 @@ function takeKeys(dataDir, session, under) {
 	const name = fileOf(session, under);
 	const taking = join(dir, `${name}${TAKING_SUFFIX}`);
 	const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
+	const began = ledgerBegan(dataDir, session, under);
 	try {
 		renameSync(join(dir, name), part);
 	} catch {}
@@ -1251,7 +1343,7 @@ function takeKeys(dataDir, session, under) {
 		rmSync(taking, { force: true });
 		return [];
 	}
-	writeAtomic(taking, [...keys].map((key) => `${key}\n`).join(""));
+	writeTaking(taking, keys, [...linesIn(taking), ...linesIn(part)], began);
 	rmSync(part, { force: true });
 	return [...keys];
 }
@@ -1259,15 +1351,117 @@ function takeKeys(dataDir, session, under) {
 function forgotten(dataDir, session, keys, under) {
 	const taking = join(ledgerDir(dataDir), `${fileOf(session, under)}${TAKING_SUFFIX}`);
 	const gone = new Set(keys);
-	const left = keysIn(taking).filter((key) => !gone.has(key));
-	if (left.length === 0) rmSync(taking, { force: true });
-	else writeAtomic(taking, left.map((key) => `${key}\n`).join(""));
+	const left = new Set(keysIn(taking).filter((key) => !gone.has(key)));
+	const began = beganAt(taking);
+	for (const line of saidOf(linesIn(taking), gone)) append(dataDir, session, line, under, ASKED_SUFFIX);
+	if (left.size === 0) rmSync(taking, { force: true });
+	else writeTaking(taking, left, linesIn(taking), began);
+}
+/** The keys `session` spooled under the sign-in `under`, taken by a forget or not. */
+function keysOf(dataDir, session, under) {
+	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
+	return /* @__PURE__ */ new Set([...keysIn(path), ...keysIn(`${path}${TAKING_SUFFIX}`)]);
 }
 /** How many keys `session` has to forget under the sign-in kept now, taken or not. */
 function countKeys(dataDir, session) {
+	return keysOf(dataDir, session, signInMark(dataDir)).size;
+}
+/** Marks a session forgotten from outside it. Holds nothing. */
+const FORGOTTEN_SUFFIX = ".forgotten";
+const forgottenMark = (dataDir, session) => join(dataDir, LEDGER_DIR, `${hashOf(session)}${FORGOTTEN_SUFFIX}`);
+/**
+* Marks `session` forgotten while a turn of it may still run, as when the forget comes from a
+* terminal: that turn's reply may repeat what was forgotten, so it isn't kept (capture.ts).
+*/
+function markForgotten(dataDir, session) {
+	ledgerDir(dataDir);
+	writeAtomic(forgottenMark(dataDir, session), "");
+}
+/** Whether `session` was forgotten since its last prompt. */
+function wasForgotten(dataDir, session) {
+	return existsSync(forgottenMark(dataDir, session));
+}
+/** Ends markForgotten: a prompt sent after the forget starts a turn of its own. */
+function clearForgotten(dataDir, session) {
+	if (wasForgotten(dataDir, session)) rmSync(forgottenMark(dataDir, session), { force: true });
+}
+/** When the ledger at `path` was begun, by what a forget noted or else by the file. */
+function beganAt(path) {
+	try {
+		const stat = lstatSync(path);
+		if (!stat.isFile()) return void 0;
+		const noted = path.endsWith(TAKING_SUFFIX) ? BEGAN.exec(readFileSync(path, "utf8")) : null;
+		if (noted?.[1] !== void 0) return Number(noted[1]);
+		return stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs;
+	} catch {
+		return;
+	}
+}
+/** When the ledger of `session` under the sign-in `under` was begun, or undefined with none. */
+function ledgerBegan(dataDir, session, under) {
+	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
+	const began = [path, `${path}${TAKING_SUFFIX}`].flatMap((file) => beganAt(file) ?? []);
+	return began.length === 0 ? void 0 : Math.min(...began);
+}
+/** How much of a session's hash a person types to name it. */
+const CODE_LENGTH = 12;
+/** Whether `word` could be a session's code, or more or less of its hash than that. */
+const isSessionCode = (word) => /^[0-9a-f]{8,64}$/i.test(word);
+/**
+* The sessions with keys to forget under the sign-in kept now, taken or not, or with a turn in
+* `held`, oldest first. Reads only, and follows no link.
+*/
+function sessionsToForget(dataDir, held = []) {
+	const kept = keptSessions(dataDir);
+	for (const { session, at } of held) {
+		const hash = digest(session);
+		const before = kept.get(hash);
+		kept.set(hash, {
+			turns: (before?.turns ?? 0) + 1,
+			at: Math.max(before?.at ?? 0, at)
+		});
+	}
+	return [...kept].map(([hash, { turns, at }]) => ({
+		hash,
+		code: hash.slice(0, CODE_LENGTH),
+		turns,
+		at
+	})).sort((a, b) => a.at - b.at);
+}
+/** Each session with keys to forget, by its hash. */
+function keptSessions(dataDir) {
 	const dir = join(dataDir, LEDGER_DIR);
-	const name = fileOf(session, signInMark(dataDir));
-	return (/* @__PURE__ */ new Set([...keysIn(join(dir, name)), ...keysIn(join(dir, `${name}${TAKING_SUFFIX}`))])).size;
+	const end = endOf(signInMark(dataDir));
+	let names;
+	try {
+		if (!lstatSync(dir).isDirectory()) return /* @__PURE__ */ new Map();
+		names = readdirSync(dir);
+	} catch {
+		return /* @__PURE__ */ new Map();
+	}
+	const found = /* @__PURE__ */ new Map();
+	for (const name of names) {
+		if (NAME.exec(name)?.[1] !== end) continue;
+		const path = join(dir, name);
+		const keys = keysIn(path);
+		if (keys.length === 0) continue;
+		let at;
+		try {
+			at = lstatSync(path).mtimeMs;
+		} catch {
+			continue;
+		}
+		const hash = name.slice(0, 64);
+		const before = found.get(hash);
+		found.set(hash, {
+			keys: /* @__PURE__ */ new Set([...before?.keys ?? [], ...keys]),
+			at: Math.max(before?.at ?? 0, at)
+		});
+	}
+	return new Map([...found].map(([hash, { keys, at }]) => [hash, {
+		turns: keys.size,
+		at
+	}]));
 }
 /**
 * The keys of every ledger under the sign-in `under` written in the last `maxAgeMs`, taken or not,
@@ -1329,16 +1523,28 @@ function pruneLedgers(dataDir, now) {
 	for (const name of names) {
 		const path = join(dataDir, LEDGER_DIR, name);
 		try {
-			if (now - lstatSync(path).mtimeMs > 2592e6) rmSync(path, { force: true });
+			const most = name.endsWith(EARLIER_SUFFIX) ? EARLIER_MAX_AGE_MS : LEDGER_MAX_AGE_MS;
+			if (now - lstatSync(path).mtimeMs > most) rmSync(path, { force: true });
 		} catch {}
 	}
 }
-/** Deletes every ledger. Run when the person turns capture off. */
+/** Deletes every ledger, but for what dropAsked keeps. Run when the person turns capture off. */
 function deleteLedgers(dataDir) {
-	rmSync(join(dataDir, LEDGER_DIR), {
-		recursive: true,
-		force: true
-	});
+	const dir = join(dataDir, LEDGER_DIR);
+	try {
+		dropAsked(dataDir);
+	} finally {
+		const names = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : [];
+		const kept = names.filter((name) => name.endsWith(EARLIER_SUFFIX));
+		if (kept.length === 0) rmSync(dir, {
+			recursive: true,
+			force: true
+		});
+		for (const name of names) if (!kept.includes(name)) rmSync(join(dir, name), {
+			recursive: true,
+			force: true
+		});
+	}
 }
 
 // src/policy.ts
@@ -1447,6 +1653,11 @@ function readControls(dataDir) {
 function turnedOff(dataDir) {
 	return existsSync(join(dataDir, OFF_FILE));
 }
+/**
+* Whether what waits must be deleted: capture is off, and not only for a controls file that can't be
+* read just now, as one an editor has half saved. That stops capture and keeps what waits.
+*/
+const isOff = (dataDir, controls) => !controls.on && (controls.exclusions !== void 0 || turnedOff(dataDir));
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */
 function isLink(path) {
 	try {
@@ -1770,7 +1981,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.12";
+const PLUGIN_VERSION = "0.1.13";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -1942,9 +2153,11 @@ function heldKeys(turns, exclusions, home, now) {
 		seen.set(where, allowed);
 		if (!allowed) out.add(turn.key);
 	}
-	for (const { role, key, session, turn } of turns) {
-		if (role !== "assistant" || session === void 0 || turn === void 0) continue;
-		if (out.has(turnKey(session, turn, "user"))) out.add(key);
+	const turnOf = ({ session, turn }) => session === void 0 || turn === void 0 ? void 0 : `${session}\n${turn}`;
+	const held = new Set(turns.filter(({ role, key }) => role === "user" && out.has(key)).map((turn) => turnOf(turn)));
+	for (const turn of turns) {
+		const of = turnOf(turn);
+		if (turn.role === "assistant" && of !== void 0 && held.has(of)) out.add(turn.key);
 	}
 	return out;
 }
@@ -1983,18 +2196,16 @@ async function flush(dataDir, sender, held, clientId) {
 			answeredCounts(dataDir, counts.anchor !== void 0);
 			return answer.kind;
 		}
-		case "capture-off":
-			deleteSpool(dataDir);
-			return answer.kind;
 		case "retry":
 			count(dataDir, "retries");
 			return answer.kind;
+		case "capture-off":
 		case "unauthorized":
 		case "stop": return answer.kind;
 		case "refused":
 			if (answer.invalid === true && body.turns.some((turn) => turn.conversation !== void 0 || turn.pasted !== void 0)) return "context-refused";
 			unspoolSent(dataDir, batch);
-			for (const _ of batch) count(dataDir, "spool_dropped");
+			for (const _ of batch) countDropped(dataDir, "refused");
 			return answer.kind;
 	}
 }
@@ -2045,10 +2256,11 @@ function answerOf(status, json, retryAfter, now) {
 			retryAfterMs: wait
 		};
 	}
+	if (status === 413) return { kind: "refused" };
 	return status === 400 && fieldOf(fieldOf(json, "error"), "code") === "invalid-request" ? {
 		kind: "refused",
 		invalid: true
-	} : { kind: "refused" };
+	} : { kind: "stop" };
 }
 /** Sends captures to the MCP host `origin` with `accessToken`. */
 function httpSender(options) {
@@ -2273,6 +2485,14 @@ function mayCarryContext(dataDir, session, prompt, role, at) {
 	if (role === "assistant") return wasTold(dataDir, session, prompt);
 	return toldBefore(dataDir, at.sessionStarted ?? startedAt(dataDir, session)) && recordTold(dataDir, session, prompt);
 }
+/** Notes a prompt for its reply. A note that can't be written costs no prompt. */
+function noteAsked(dataDir, session, key, mark) {
+	try {
+		recordAsked(dataDir, session, key, mark);
+	} catch {}
+}
+/** Whether the prompt `key`, typed under `mark`, still waits to be sent. */
+const waits = (dataDir, key, mark) => spooled(dataDir).some((turn) => turn.key === key && turn.under === mark);
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
 function handle(input, at) {
 	const { env, home, now } = at;
@@ -2280,7 +2500,10 @@ function handle(input, at) {
 	if (dataDir === void 0) return "done";
 	const controls = readControls(dataDir);
 	if (!controls.on || !signedIn(dataDir)) {
-		if (existsSync(dataDir)) deleteSpool(dataDir);
+		if (!existsSync(dataDir)) return "done";
+		if (isOff(dataDir, controls) || !signedIn(dataDir)) deleteSpool(dataDir);
+		else enforceCaps(dataDir, now);
+		pruneLedgers(dataDir, now);
 		return "done";
 	}
 	const mark = signInMark(dataDir);
@@ -2302,6 +2525,7 @@ function handle(input, at) {
 			return "done";
 		case "prompt":
 		case "reply": {
+			if (input.kind === "reply" && wasForgotten(dataDir, input.session)) return "done";
 			const verdict = decide(input, controls, env, home, now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
@@ -2312,21 +2536,26 @@ function handle(input, at) {
 				return "done";
 			}
 			const role = input.kind === "prompt" ? "user" : "assistant";
-			const key = turnKey(input.session, input.turn, role);
+			const { session, turn } = input;
+			const asked = turnKey(session, turn, "user");
+			const running = role === "user" && wasAsked(dataDir, session, asked, mark);
+			if (role === "user") noteAsked(dataDir, session, asked, mark);
+			else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
+			else if (beganEarlier(dataDir, session, asked)) return "done";
 			const cleaned = clean(input.text, role);
+			if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) clearForgotten(dataDir, session);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
 			if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
 			if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
 			if (cleaned.kind !== "keep") return "done";
-			const prompt = turnKey(input.session, input.turn, "user");
-			const context = mayCarryContext(dataDir, input.session, prompt, role, at);
+			const context = mayCarryContext(dataDir, input.session, asked, role, at);
 			if (role === "user" && isSmallTalk(cleaned.text)) {
 				count(dataDir, "skipped_small_talk");
 				return "small-talk";
 			}
 			if (cleaned.truncated) count(dataDir, "truncated");
-			spool(dataDir, {
-				key,
+			const kept = {
+				key: turnKey(session, turn, role),
 				role,
 				text: cleaned.text,
 				...context ? { context } : {},
@@ -2336,7 +2565,10 @@ function handle(input, at) {
 				session: input.session,
 				turn: input.turn,
 				...input.cwd === void 0 ? {} : { cwd: input.cwd }
-			});
+			};
+			let { key } = kept;
+			if (role === "user" && host().promptsShareTurn === true) key = spoolPrompt(dataDir, kept, (nth) => turnKey(session, turn, role, nth), (free, words) => claimKey(dataDir, session, free, words, mark), keysOf(dataDir, session, mark));
+			else spool(dataDir, kept);
 			record(dataDir, input.session, key, mark);
 			if (input.kind === "reply") startSend(dataDir);
 			return "kept";
@@ -2566,7 +2798,7 @@ const REQUIRED = {
 	[RECALL_REQUESTED_SCOPE]: RECALL_SCOPE
 };
 /** Whether a granted scope, absent meaning the one asked for (RFC 6749, 5.1), holds `required`. */
-function holds(granted, required) {
+function holds$1(granted, required) {
 	return granted === void 0 || granted.split(" ").includes(required);
 }
 /** The resource every grant is for, on the MCP host at `origin`. */
@@ -2766,12 +2998,26 @@ async function exchange(fetchFn, origin, metadata, fields) {
 		accessExpiresAt: fields.now + tokens.expiresInS * 1e3,
 		grantedAt: fields.now
 	};
-	if (!holds(tokens.scope, required)) {
+	if (!holds$1(tokens.scope, required)) {
 		await revoke(fetchFn, grant);
 		throw new CaptureError(`${required}-not-granted`);
 	}
 	return grant;
 }
+/**
+* The errors that say a grant is gone (RFC 6749, section 5.2): its refresh token is revoked,
+* expired or spent, or the client it was issued to is not one the server knows or lets refresh.
+*/
+const GRANT_GONE = /* @__PURE__ */ new Set([
+	"invalid_grant",
+	"invalid_client",
+	"unauthorized_client"
+]);
+/**
+* Whether the token endpoint's refusal says the grant is gone. Only its own error says so: a 403
+* from a firewall, a 404 during a deploy or a 408 says nothing of the grant.
+*/
+const saysGone = (status, json) => (status === 400 || status === 401) && GRANT_GONE.has(fieldOf(json, "error"));
 /**
 * Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
 * replaces the old, which no longer works: the caller must keep the result before using it.
@@ -2794,11 +3040,10 @@ async function refresh(fetchFn, grant, now, required = CAPTURE_SCOPE) {
 	} catch {
 		return { kind: "retry" };
 	}
-	if (answer.status === 429 || answer.status >= 500) return { kind: "retry" };
-	if (answer.status !== 200) return { kind: "signed-out" };
+	if (answer.status !== 200) return { kind: saysGone(answer.status, answer.json) ? "signed-out" : "retry" };
 	const tokens = tokensOf(answer.json);
 	if (tokens === void 0) return { kind: "retry" };
-	if (!holds(tokens.scope, required)) return { kind: "signed-out" };
+	if (!holds$1(tokens.scope, required)) return { kind: "signed-out" };
 	return {
 		kind: "refreshed",
 		grant: {
@@ -2945,6 +3190,9 @@ const OLDER_RECALL_SIGNED_IN_FILE = "recall-signed-in";
 const RECALL_WARNED_FILE = "recall-grant-file-warned";
 const TOOLS_GRANT_FILE = "tools-grant.json";
 const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
+const TOOLS_WARNED_FILE = "tools-grant-file-warned";
+const CAPTURE_LOST_FILE = "capture-lost";
+const RECALL_LOST_FILE = "recall-lost";
 const SLOTS = {
 	capture: {
 		grantFile: GRANT_FILE,
@@ -2952,6 +3200,7 @@ const SLOTS = {
 		olderSignedInFile: OLDER_SIGNED_IN_FILE,
 		offFile: OFF_FILE,
 		endedFile: "capture-ended",
+		lostFile: CAPTURE_LOST_FILE,
 		warnedFile: WARNED_FILE,
 		account: () => host().keychainAccount,
 		label: "Metaphor capture",
@@ -2962,6 +3211,7 @@ const SLOTS = {
 		signedInFile: RECALL_SIGNED_IN_FILE,
 		olderSignedInFile: OLDER_RECALL_SIGNED_IN_FILE,
 		endedFile: "recall-ended",
+		lostFile: RECALL_LOST_FILE,
 		warnedFile: RECALL_WARNED_FILE,
 		account: () => `${host().keychainAccount}-recall`,
 		label: "Metaphor recall",
@@ -2971,7 +3221,8 @@ const SLOTS = {
 		grantFile: TOOLS_GRANT_FILE,
 		signedInFile: TOOLS_SIGNED_IN_FILE,
 		endedFile: "tools-ended",
-		warnedFile: "tools-grant-file-warned",
+		lostFile: "tools-lost",
+		warnedFile: TOOLS_WARNED_FILE,
 		account: () => `${host().keychainAccount}-tools`,
 		label: "Metaphor memory tools",
 		warning: () => "This machine has no system keychain, so the Metaphor sign-in is kept in files only your user can read, in the plugin's data directory."
@@ -3212,6 +3463,8 @@ var GrantReplacedError = class extends GrantNotKeptError {
 		this.name = "GrantReplacedError";
 	}
 };
+/** Whether a write that failed with `error` may work later: the keychain or the disk refused it. */
+const mayKeepLater = (error) => !(error instanceof GrantReplacedError) && (error instanceof GrantNotKeptError || typeof codeOf(error) === "string");
 const codeOf = (error) => error instanceof Error ? Reflect.get(error, "code") : void 0;
 const isSpent = (grant, now) => now - grant.grantedAt > MAX_GRANT_AGE_MS;
 /**
@@ -3303,15 +3556,18 @@ var GrantStore = class {
 	*
 	* A grant of another client than setup's is none, or where setup never ran, than the note's. Once
 	* setup has run, so is one with no note.
+	*
+	* With `past`, one past its 90 days by this computer's clock is given too, for a caller that asks the
+	* server before it ends anything: the clock may be wrong.
 	*/
-	async read(now) {
+	async read(now, past) {
 		const kept = await this.#place.read();
 		switch (kept.status) {
 			case "unreadable": throw new GrantUnreadableError();
 			case "missing": return;
 		}
 		const grant = grantOf(kept.record);
-		if (grant === void 0 || isSpent(grant, now)) return void 0;
+		if (grant === void 0 || past === void 0 && isSpent(grant, now)) return void 0;
 		const may = this.#mayUse(grant.clientId);
 		if (may === "unreadable") throw new GrantUnreadableError();
 		if (!may) return void 0;
@@ -3423,6 +3679,7 @@ var GrantStore = class {
 		if (this.notedFor() !== since) return false;
 		if (this.#slot.offFile !== void 0) writeAtomic(join(this.#dataDir, this.#slot.offFile), "");
 		this.#unnote();
+		this.markLost();
 		return true;
 	}
 	/**
@@ -3490,6 +3747,19 @@ var GrantStore = class {
 			mode: 448
 		});
 		writeAtomic(join(this.#dataDir, this.#slot.endedFile), "");
+		this.#unmarkLost();
+	}
+	/** Records that the sign-in ended without the person turning it off (setup-line.ts says so). */
+	markLost() {
+		if (this.ended()) return;
+		mkdirSync(this.#dataDir, {
+			recursive: true,
+			mode: 448
+		});
+		writeAtomic(join(this.#dataDir, this.#slot.lostFile), "");
+	}
+	#unmarkLost() {
+		rmSync(join(this.#dataDir, this.#slot.lostFile), { force: true });
 	}
 	/** Whether an off came after the last new sign-in. */
 	ended() {
@@ -3503,6 +3773,7 @@ var GrantStore = class {
 	note(grant) {
 		this.#unnoteOlder();
 		writeAtomic(join(this.#dataDir, this.#slot.signedInFile), grant.clientId);
+		this.#unmarkLost();
 	}
 	/**
 	* The client the note names, undefined with no note. Empty for one that names none, as an earlier
@@ -3543,6 +3814,33 @@ var GrantStore = class {
 		this.#warn(this.#slot.warning());
 	}
 };
+/** The waits before each new try at keeping a renewed grant, while a person waits on the command. */
+const SHORT_KEEP_WAITS_MS = [
+	1e3,
+	2e3,
+	4e3,
+	8e3,
+	15e3
+];
+/**
+* The same in a process nobody waits on: about five minutes. A Mac that slept in the middle of a
+* renewal wakes with its keychain locked until someone types the password. Sleep stops this clock.
+*/
+const KEEP_WAITS_MS = [...SHORT_KEEP_WAITS_MS, ...Array.from({ length: 18 }, () => 15e3)];
+/**
+* Keeps `next`, the grant a renewal gave, as GrantStore.write does. The token it was renewed from is
+* spent, and the server would take a second use for theft. So while the keychain won't take the new
+* one, this holds it and tries again after each of `waits`, then throws GrantNotKeptError.
+*/
+async function keepRenewal(store, next, held, before, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), waits = KEEP_WAITS_MS) {
+	for (const wait of [...waits, void 0]) try {
+		await store.write(next, held, before);
+		return;
+	} catch (error) {
+		if (!mayKeepLater(error) || wait === void 0) throw error;
+		await sleep(wait);
+	}
+}
 
 // src/sender.ts
 const LOCK_FILE = "send.lock";
@@ -3742,7 +4040,8 @@ function pruneClaims(dir, prefix, now) {
 		if (!name.startsWith(prefix) || !CLAIM_NAME.test(name)) continue;
 		const path = join(dir, name);
 		const file = readLock(path);
-		if (file !== void 0 && Math.abs(now - file.touched) > CLAIM_KEPT_MS) drop(path);
+		if (file === void 0 || Math.abs(now - file.touched) <= CLAIM_KEPT_MS) continue;
+		if (outOfDate(file, now)) drop(path);
 	}
 }
 /** Removes the claim at `path` while it still holds `record`, the one its maker wrote. */
@@ -3784,6 +4083,22 @@ function claim(dir, base, record, id, stamp, dead) {
 /** A spend claim gives way after this long, live pid or not: the pid may be another process's. */
 const SPEND_STALE_MS = 36e5;
 /**
+* The same for a claim whose maker runs and holds the new grant until the keychain takes it. It may
+* have slept with the Mac over a weekend, and the token spent again would end that grant.
+*/
+const HOLDER_STALE_MS = 2592e5;
+/** Whether `file` was left by a maker that still holds the grant it renewed (SpendClaim.hold). */
+function holds(file) {
+	try {
+		const raw = JSON.parse(file.text);
+		return typeof raw === "object" && raw !== null && Reflect.get(raw, "holds") === true;
+	} catch {
+		return false;
+	}
+}
+/** Whether a spend claim is too old to count. Either way: one stamped far ahead had a wrong clock. */
+const outOfDate = (file, now) => Math.abs(now - file.touched) > (holds(file) && !died(file) ? HOLDER_STALE_MS : SPEND_STALE_MS);
+/**
 * Claims the spend of refresh token `token`, or returns undefined while another sender holds the
 * claim. A claim stays once the token is spent, so a sender that read the grant before the spend
 * can't spend it again after the spender exits. It gives way after SPEND_STALE_MS, or as soon as
@@ -3796,7 +4111,7 @@ async function claimSpend(dataDir, token, now, kept) {
 	const entered = Date.now();
 	const base = `refresh-${createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
 	pruneClaims(dataDir, "refresh-", now);
-	const aged = (file) => Math.abs(now - file.touched) > SPEND_STALE_MS;
+	const aged = (file) => outOfDate(file, now);
 	const orphans = /* @__PURE__ */ new Set();
 	for (const { name } of claimsTo(namesIn(dataDir), base)) {
 		const file = readLock(join(dataDir, name));
@@ -3806,13 +4121,27 @@ async function claimSpend(dataDir, token, now, kept) {
 	}
 	if (orphans.size > 0 && !await kept()) return void 0;
 	const id = randomBytes(16).toString("hex");
-	const record = JSON.stringify({
+	let record = JSON.stringify({
 		id,
 		pid: process.pid
 	});
 	const path = claim(dataDir, base, record, id, () => now + Date.now() - entered, (file, name) => aged(file) || orphans.has(name) && died(file));
 	if (path === void 0) return void 0;
-	return { release: () => removeOwn(path, record) };
+	return {
+		hold() {
+			const mine = readLock(path);
+			if (mine?.text !== record) return;
+			const holding = JSON.stringify({
+				id,
+				pid: process.pid,
+				holds: true
+			});
+			writeAtomic(path, holding);
+			record = holding;
+			utimesSync(path, new Date(mine.touched), new Date(mine.touched));
+		},
+		release: () => removeOwn(path, record)
+	};
 }
 /** A lock's name: one plain file name in the data directory, never a path. */
 const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
@@ -3893,6 +4222,7 @@ async function captureOff(dataDir, store, lock, now, fetchFn) {
 	if (!lock.held()) return false;
 	turnOff(dataDir);
 	rmSync(join(dataDir, STATE_FILE), { force: true });
+	store.markLost();
 	return store.remove(lock.held);
 }
 /** The server said off: the controls say off and the spool and backoff go. The grant stays. */
@@ -3901,10 +4231,16 @@ function serverOff(dataDir) {
 	rmSync(join(dataDir, STATE_FILE), { force: true });
 	writeAtomic(join(dataDir, SERVER_OFF_FILE), "");
 }
-/** The kept grant, or `unreadable` when where it is kept can't be read just now. */
-async function readGrant(store, now) {
+/** Marks `spend` as held. The renewed grant is kept even where the mark can't be written. */
+function holdSpend(spend) {
 	try {
-		return await store.read(now);
+		spend.hold();
+	} catch {}
+}
+/** The kept grant, or `unreadable` when where it is kept can't be read just now. */
+async function readGrant(store, now, past) {
+	try {
+		return await store.read(now, past);
 	} catch (error) {
 		if (error instanceof GrantUnreadableError) return "unreadable";
 		throw error;
@@ -3930,7 +4266,7 @@ async function readGrant(store, now) {
 async function renew(fetchFn, store, grant, now, origin, dataDir, { held, onRenewed }) {
 	const noted = store.notedFor();
 	const ended = store.ended();
-	const kept = await readGrant(store, now);
+	const kept = await readGrant(store, now, "past too");
 	if (kept === "unreadable") return "retry";
 	if (kept === void 0 || kept.origin !== origin) return "signed-out";
 	if (kept.clientId !== grant.clientId && signInMark(dataDir) !== void 0) return "retry";
@@ -3939,7 +4275,7 @@ async function renew(fetchFn, store, grant, now, origin, dataDir, { held, onRene
 		fresh: false
 	};
 	const spend = await claimSpend(dataDir, kept.refreshToken, now, async () => {
-		const again = await readGrant(store, now);
+		const again = await readGrant(store, now, "past too");
 		return again !== "unreadable" && again?.refreshToken === kept.refreshToken;
 	});
 	if (spend === void 0) return "retry";
@@ -3952,7 +4288,8 @@ async function renew(fetchFn, store, grant, now, origin, dataDir, { held, onRene
 	switch (result.kind) {
 		case "refreshed": {
 			onRenewed?.(result.grant);
-			const current = await readGrant(store, now);
+			holdSpend(spend);
+			const current = await readGrant(store, now, "past too");
 			if (!(current === "unreadable" || (current === void 0 ? held() : [kept.refreshToken, result.grant.refreshToken].includes(current.refreshToken)))) {
 				await revoke(fetchFn, result.grant);
 				return "retry";
@@ -3967,7 +4304,15 @@ async function renew(fetchFn, store, grant, now, origin, dataDir, { held, onRene
 					await revoke(fetchFn, result.grant);
 					return "retry";
 				}
-				if (!(error instanceof GrantNotKeptError)) throw error;
+				if (!mayKeepLater(error)) throw error;
+				return {
+					grant: result.grant,
+					fresh: true,
+					unkept: {
+						noted,
+						ended
+					}
+				};
 			}
 			return {
 				grant: result.grant,
@@ -4001,15 +4346,18 @@ async function runSender(options) {
 	const fetchFn = options.fetch ?? fetch;
 	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
 	pruneLedgers(dataDir, now());
-	if (!readControls(dataDir).on) {
-		deleteSpool(dataDir);
+	const first = readControls(dataDir);
+	if (!first.on) {
+		if (isOff(dataDir, first)) deleteSpool(dataDir);
 		return "off";
 	}
 	const lock = takeLock(dataDir, now());
 	if (lock === void 0) return "locked";
 	const started = now();
+	/** A grant this run renewed that the keychain hasn't taken yet. */
+	let unkept;
 	try {
-		const kept = await readGrant(store, now());
+		const kept = await readGrant(store, now(), "past too");
 		if (kept === "unreadable") {
 			const failures = readState(dataDir).failures + 1;
 			writeState(dataDir, {
@@ -4034,22 +4382,29 @@ async function runSender(options) {
 			});
 			log(event, { failures });
 		};
+		const settled = async () => {
+			if (unkept === void 0) return true;
+			if (await keepLate(options, lock, unkept.grant, unkept.before, []) === "unkept") return false;
+			unkept = void 0;
+			return true;
+		};
 		let sent = 0;
 		let requests = 0;
 		let withContext = true;
 		for (;;) {
-			if (now() - started > 12e4) return "out-of-time";
+			const ran = now() - started;
+			if (ran < 0 || ran > 12e4) return "out-of-time";
 			if (!lock.held()) return "locked";
 			lock.touch(now());
 			const controls = readControls(dataDir);
 			if (!controls.on) {
-				deleteSpool(dataDir);
+				if (isOff(dataDir, controls)) deleteSpool(dataDir);
 				return "off";
 			}
 			if (paused(controls.exclusions, now())) return "paused";
 			const state = readState(dataDir);
-			if (state.notBefore > now()) {
-				const wait = state.notBefore - now();
+			const wait = state.notBefore - now();
+			if (wait > 0 && wait <= 2 * 36e5) {
 				if (now() - started + wait > 12e4) return "waiting";
 				await sleep(wait);
 				continue;
@@ -4065,8 +4420,13 @@ async function runSender(options) {
 				return "capped";
 			}
 			if (!fresh && grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
+				if (!await settled()) {
+					backOff(state.failures + 1, "sender.grant_unkept");
+					return "unreadable";
+				}
 				const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
 				if (renewed === "off") {
+					if (!lock.held()) return "locked";
 					deleteSpool(dataDir);
 					return "off";
 				}
@@ -4081,6 +4441,10 @@ async function runSender(options) {
 					continue;
 				}
 				grant = renewed.grant;
+				unkept = renewed.unkept && {
+					grant,
+					before: renewed.unkept
+				};
 				fresh = renewed.fresh;
 				continue;
 			}
@@ -4120,19 +4484,19 @@ async function runSender(options) {
 					log("sender.capture_off", { sent });
 					return "capture-off";
 				case "unauthorized": {
-					if (fresh) {
-						if (!await captureOff(dataDir, store, lock, now, fetchFn)) return "locked";
-						log("sender.signed_out", { sent });
-						return "signed-out";
-					}
-					if (refreshedFor401) {
+					if (!lock.held()) return "locked";
+					if (fresh || refreshedFor401) {
 						backOff(state.failures + 1, "sender.unauthorized");
 						return "unauthorized";
 					}
 					refreshedFor401 = true;
-					if (!lock.held()) return "locked";
+					if (!await settled()) {
+						backOff(state.failures + 1, "sender.grant_unkept");
+						return "unreadable";
+					}
 					const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
 					if (renewed === "off") {
+						if (!lock.held()) return "locked";
 						deleteSpool(dataDir);
 						return "off";
 					}
@@ -4147,6 +4511,10 @@ async function runSender(options) {
 						return "unauthorized";
 					}
 					grant = renewed.grant;
+					unkept = renewed.unkept && {
+						grant,
+						before: renewed.unkept
+					};
 					fresh = renewed.fresh;
 					continue;
 				}
@@ -4171,9 +4539,37 @@ async function runSender(options) {
 			}
 		}
 	} finally {
-		lock.release();
+		try {
+			if (unkept !== void 0) {
+				if (await keepLate(options, lock, unkept.grant, unkept.before) === "unkept") await revoke(fetchFn, unkept.grant);
+			}
+		} finally {
+			lock.release();
+		}
+	}
+}
+/**
+* Keeps `grant`, which a run renewed and couldn't keep at once. Left out, the next run would spend the
+* old refresh token again, and the server would end the sign-in. One turned off or replaced since is
+* ended. "unkept" leaves it to the caller, to use for a while and then end.
+*/
+async function keepLate({ dataDir, store, fetch: fetchFn = fetch, sleep }, lock, grant, before, waits) {
+	if (store.ended() || turnedOff(dataDir) && !existsSync(join(dataDir, "server-off"))) {
+		await revoke(fetchFn, grant);
+		return "ended";
+	}
+	try {
+		await keepRenewal(store, grant, lock.held, before, sleep, waits);
+		return "kept";
+	} catch (error) {
+		if (error instanceof GrantReplacedError) {
+			await revoke(fetchFn, grant);
+			return "ended";
+		}
+		if (!mayKeepLater(error)) throw error;
+		return "unkept";
 	}
 }
 
-export { request as $, pkcePair as A, stripImagePlaceholders as At, handle as B, SIGN_IN_TIMEOUT_MS as C, signInMark as Ct, exchange as D, mayBeRead as Dt, discover as E, useHost as Et, saidNo as F, markTold as G, turnOff as H, signIn as I, isSmallTalk as J, readTold as K, listenLoopback as L, register as M, resourceOf as N, newState as O, callerPid as Ot, revoke as P, CaptureError as Q, openBrowser as R, REQUESTED_SCOPE as S, noteNewSession as St, authorizeUrl as T, host as Tt, canTell as U, setCapture as V, forgetTold as W, retryAfterOf as X, heldKeys as Y, startSend as Z, recallSignedIn as _, takeKeys as _t, readGrant as a, anyFile as at, RECALL_REQUESTED_SCOPE as b, mayUseSignIn as bt, renewWhileOn as c, readControls as ct, GrantNotKeptError as d, remotesRootOf as dt, PLUGIN_VERSION as et, GrantReplacedError as f, signedIn as ft, TOOLS_SIGNED_IN_FILE as g, recentKeys as gt, OLDER_RECALL_SIGNED_IN_FILE as h, forgotten as ht, claimSpend as i, RECALL_CONFIG_FILE as it, refresh as j, originOf as k, clean as kt, runSender as l, readRemotes as lt, GrantUnreadableError as m, deleteLedgers as mt, SERVER_OFF_FILE as n, OFF_FILE as nt, readState as o, captureEnvOff as ot, GrantStore as p, countKeys as pt, toldLine as q, STATE_FILE as r, OLDER_SIGNED_IN_FILE as rt, renew as s, excluded as st, LOCK_FILE as t, CONFIG_FILE as tt, takeLock as u, remotesNeeded as ut, CAPTURE_SCOPE as v, markSignIn as vt, answerIn as w, toolsServeAll as wt, RECALL_SCOPE as x, mayUseTools as xt, PRODUCTION_ORIGIN as y, mayUseClient as yt, dataDirOf as z };
+export { toldLine as $, answerIn as A, sessionsToForget as At, revoke as B, useHost as Bt, recallSignedIn as C, dropAsked as Ct, RECALL_SCOPE as D, markForgotten as Dt, RECALL_REQUESTED_SCOPE as E, ledgerBegan as Et, originOf as F, mayUseTools as Ft, dataDirOf as G, signIn as H, callerPid as Ht, pkcePair as I, noteNewSession as It, turnOff as J, handle as K, refresh as L, signInMark as Lt, discover as M, markSignIn as Mt, exchange as N, mayUseClient as Nt, REQUESTED_SCOPE as O, recentKeys as Ot, newState as P, mayUseSignIn as Pt, readTold as Q, register as R, toolsServeAll as Rt, keepRenewal as S, deleteLedgers as St, PRODUCTION_ORIGIN as T, isSessionCode as Tt, listenLoopback as U, clean as Ut, saidNo as V, mayBeRead as Vt, openBrowser as W, stripImagePlaceholders as Wt, forgetTold as X, canTell as Y, markTold as Z, GrantUnreadableError as _, remotesNeeded as _t, holdSpend as a, request as at, SHORT_KEEP_WAITS_MS as b, turnedOff as bt, readState as c, CONFIG_FILE as ct, runSender as d, RECALL_CONFIG_FILE as dt, isSmallTalk as et, takeLock as f, anyFile as ft, GrantStore as g, readRemotes as gt, GrantReplacedError as h, readControls as ht, claimSpend as i, CaptureError as it, authorizeUrl as j, takeKeys as jt, SIGN_IN_TIMEOUT_MS as k, sameSession as kt, renew as l, OFF_FILE as lt, GrantNotKeptError as m, excluded as mt, SERVER_OFF_FILE as n, retryAfterOf as nt, keepLate as o, PLUGIN_VERSION as ot, CAPTURE_LOST_FILE as p, captureEnvOff as pt, setCapture as q, STATE_FILE as r, startSend as rt, readGrant as s, CAPTURE_ENV as st, LOCK_FILE as t, heldKeys as tt, renewWhileOn as u, OLDER_SIGNED_IN_FILE as ut, OLDER_RECALL_SIGNED_IN_FILE as v, remotesRootOf as vt, CAPTURE_SCOPE as w, forgotten as wt, TOOLS_SIGNED_IN_FILE as x, countKeys as xt, RECALL_LOST_FILE as y, signedIn as yt, resourceOf as z, host as zt };
 //# sourceMappingURL=sender.mjs.map

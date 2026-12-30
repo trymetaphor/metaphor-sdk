@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
-//   src/keys.ts 67412b58cb99c4d105856aa3a60ee736a7432ba4
-//   src/payload.ts e84d51eb3bd186314f7dfa86903bf697033d996d
-//   src/spool.ts a1f636ea2e58e5e14587a605797bd6c204346604
+//   src/keys.ts 0b5dccbb17c44d38e3e06e7ff28b33bb9034dbf7
+//   src/payload.ts 3bf27c49e20c7c1ac8028035fca5c126237abed0
+//   src/spool.ts 52ec18cf001c543f4f5fb8319a23d4f30f2c81f8
 
 import { dirname, join } from "node:path";
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -153,9 +153,14 @@ function conversationId(clientId, session) {
 	if (!isConversationId(id)) throw new Error("A UUIDv5 did not have the UUID shape");
 	return id;
 }
-/** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
-function turnKey(session, turn, role) {
-	const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
+/**
+* The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous.
+* `nth` counts the other prompts sent before this one under the same turn ID: 0 for the first,
+* which is every prompt of an agent that gives each its own.
+*/
+function turnKey(session, turn, role, nth = 0) {
+	const name = `${session}\n${turn}\n${role}${nth === 0 ? "" : `\n${nth}`}`;
+	const key = uuidV5(CAPTURE_NAMESPACE, name);
 	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
 	return key;
 }
@@ -188,6 +193,8 @@ function promptIdOf(value) {
 function text(value) {
 	return typeof value === "string" && value.length <= 1e6 ? value : void 0;
 }
+/** A prompt's text, or "" for one too long to read: it isn't kept, but its reply still may be. */
+const promptText = (prompt) => text(prompt) ?? "";
 /** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
 const OTHER_AGENT_FIELDS = [
 	"cursor_version",
@@ -221,14 +228,15 @@ function hookInputOf(raw) {
 	const subagent = field(raw, "agent_id") !== void 0 || field(raw, "agent_type") !== void 0;
 	switch (event) {
 		case "UserPromptSubmit": {
-			const prompt = text(field(raw, "prompt"));
-			return prompt === void 0 ? void 0 : {
+			const prompt = field(raw, "prompt");
+			if (typeof prompt !== "string") return void 0;
+			return {
 				kind: "prompt",
 				session,
 				turn,
 				cwd,
 				subagent,
-				text: prompt
+				text: promptText(prompt)
 			};
 		}
 		case "Stop": {
@@ -357,20 +365,61 @@ function writeAtomic(path, text) {
 }
 /** Adds one to the count `name`. */
 function count(dataDir, name) {
+	addLine(dataDir, COUNTS_FILE, name);
+}
+/** Appends `line` to `file` in the data folder, until it holds MAX_COUNTS_BYTES. */
+function addLine(dataDir, file, line) {
 	mkdirSync(dataDir, {
 		recursive: true,
 		mode: DIR_MODE
 	});
-	const path = join(dataDir, COUNTS_FILE);
+	const path = join(dataDir, file);
 	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
 	try {
 		const stat = fstatSync(fd);
-		if (!stat.isFile()) throw new Error("counts.log is not a file");
+		if (!stat.isFile()) throw new Error(`${file} is not a file`);
 		if (stat.size >= MAX_COUNTS_BYTES) return;
-		writeSync(fd, `${name}\n`);
+		writeSync(fd, `${line}\n`);
 	} finally {
 		closeSync(fd);
 	}
+}
+/** Turns dropped unsent that the person hasn't been told of, one reason a line. */
+const DROPPED_FILE = "dropped.log";
+/** Counts a turn dropped unsent: for the server, and for the person (notice.ts). */
+function countDropped(dataDir, reason) {
+	count(dataDir, "spool_dropped");
+	try {
+		addLine(dataDir, DROPPED_FILE, reason);
+	} catch {}
+}
+/** The turns dropped unsent since the person was last told. */
+function readDropped(dataDir) {
+	let lines;
+	try {
+		const path = join(dataDir, DROPPED_FILE);
+		lines = lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
+	} catch {
+		return {
+			unsent: 0,
+			refused: 0
+		};
+	}
+	const of = (reason) => lines.filter((line) => line === reason).length;
+	return {
+		unsent: of("unsent"),
+		refused: of("refused")
+	};
+}
+/** Forgets the drops the person was told of. With more since, all are kept, to be told again. */
+function clearDropped(dataDir, told) {
+	const now = readDropped(dataDir);
+	if (now.unsent !== told.unsent || now.refused !== told.refused) return;
+	rmSync(join(dataDir, DROPPED_FILE), { force: true });
+}
+/** Forgets every drop, told of or not: the person turned capture off, or someone signs in. */
+function forgetDropped(dataDir) {
+	rmSync(join(dataDir, DROPPED_FILE), { force: true });
 }
 /** The counts in one counts file, by name. Lines it doesn't know are ignored. */
 function tally(text) {
@@ -453,7 +502,7 @@ function enforceCaps(dataDir, now) {
 		rmSync(entry.path, { force: true });
 		bytes -= entry.size;
 		left -= 1;
-		count(dataDir, "spool_dropped");
+		countDropped(dataDir, "unsent");
 	}
 }
 /** Spools one side of a turn and keeps the spool within its limits. */
@@ -463,8 +512,39 @@ function spool(dataDir, turn) {
 	enforceCaps(dataDir, turn.at);
 }
 /**
+* Spools a prompt for an agent that may give two prompts one turn ID, and returns the key it got.
+* The first takes `keyAt(0)`, and one with other words the next key no other has. `claim` says who
+* has a key (ledger.ts, claimKey). The same words under one turn ID are that prompt again: they are
+* spooled once more only while `used`, the keys known to be spooled, lacks theirs. Where the ledger
+* can't say, the prompts still waiting say which keys are taken.
+*/
+function spoolPrompt(dataDir, prompt, keyAt, claim, used) {
+	const words = createHash("sha256").update(JSON.stringify([
+		prompt.session,
+		prompt.turn,
+		prompt.text
+	]), "utf8").digest("hex");
+	for (let nth = 0;; nth += 1) {
+		const key = keyAt(nth);
+		const claimed = claim(key, words);
+		if (claimed === "taken") continue;
+		if (claimed === "unknown") {
+			const waits = spooled(dataDir).find((turn) => turn.key === key);
+			if (waits !== void 0 && waits.text !== prompt.text) continue;
+		}
+		if (claimed !== "again" || !used.has(key)) spool(dataDir, {
+			...prompt,
+			key
+		});
+		return key;
+	}
+}
+/**
 * Deletes each turn typed under another sign-in than the one kept now, which `markNow` reads after
 * the turns are listed: a caller that stalled while someone signed in deletes none of theirs.
+*
+* It isn't counted with the turns deleted unsent. The person here now may be someone else, who
+* mustn't learn that another person's turns waited here.
 */
 function dropOthers(dataDir, markNow) {
 	const dir = spoolDir(dataDir);
@@ -524,17 +604,17 @@ function unspoolSent(dataDir, turns) {
 	}
 }
 /**
-* Removes the turns spooled under `keys`, whatever they hold, and returns how many there were.
+* Removes the turns spooled under `keys`, whatever they hold, and returns the keys of those there were.
 * A forget-session runs this, under the sender lock, so no send has them out.
 */
 function dropKeys(dataDir, keys) {
 	const dir = spoolDir(dataDir);
-	let dropped = 0;
+	const dropped = /* @__PURE__ */ new Set();
 	for (const key of keys) {
 		if (!isTurnKey(key)) continue;
 		try {
 			unlinkSync(join(dir, `${key}.json`));
-			dropped += 1;
+			dropped.add(key);
 		} catch {}
 	}
 	return dropped;
@@ -712,5 +792,5 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
-export { MAX_CAPTURE_COUNT as C, CAPTURE_ANCHOR as S, captureVersionOf as T, recallHookInputOf as _, count as a, isTurnKey as b, dropOthers as c, spooled as d, takeCounts as f, otherAgentRan as g, hookInputOf as h, answeredCounts as i, enforceCaps as l, writeAtomic as m, SENT_COUNTS as n, deleteSpool as o, unspoolSent as p, SPOOL_DIR as r, dropKeys as s, MAX_SPOOL_AGE_MS as t, spool as u, sessionIdOf as v, captureClientOf as w, turnKey as x, conversationId as y };
+export { MAX_CAPTURE_COUNT as A, otherAgentRan as C, isTurnKey as D, conversationId as E, captureVersionOf as M, turnKey as O, hookInputOf as S, sessionIdOf as T, spoolPrompt as _, SPOOL_DIR as a, unspoolSent as b, count as c, dropKeys as d, dropOthers as f, spool as g, readDropped as h, SENT_COUNTS as i, captureClientOf as j, CAPTURE_ANCHOR as k, countDropped as l, forgetDropped as m, MAX_SPOOL_BYTES as n, answeredCounts as o, enforceCaps as p, MAX_SPOOL_TURNS as r, clearDropped as s, MAX_SPOOL_AGE_MS as t, deleteSpool as u, spooled as v, recallHookInputOf as w, writeAtomic as x, takeCounts as y };
 //# sourceMappingURL=spool.mjs.map

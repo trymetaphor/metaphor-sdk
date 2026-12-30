@@ -5,9 +5,9 @@
 //   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/data-dir.ts faee98fbdfecfe220b203b4131f63de76c3afdfc
-//   src/pending.ts 0e6858dcff8e6d233967401932b6c26adf191a55
+//   src/pending.ts 23f1ce748c386d57124b6a589a4f569b44c1a16d
 
-import { ct as promptIdOf, et as excluded, nt as signedIn, tt as readControls, ut as host } from "./host.mjs";
+import { ft as sessionIdOf, it as signedIn, nt as excluded, pt as host, rt as readControls, tt as captureEnvOff, ut as promptIdOf } from "./host.mjs";
 import "./recall-late.mjs";
 import { homedir } from "node:os";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
@@ -61,6 +61,7 @@ function pathOf(dataDir, session) {
 }
 /** Whether capture would keep a turn in `cwd` of `session` now. Counts nothing: handle does. */
 function wouldCapture(dataDir, where, env, home, now) {
+	if (captureEnvOff(env)) return false;
 	const controls = readControls(dataDir);
 	if (!controls.on || !signedIn(dataDir) || !host().attended(env)) return false;
 	return excluded(controls.exclusions, where, home, now) === void 0;
@@ -120,6 +121,46 @@ function takeReply(dataDir, session) {
 function dropReply(dataDir, session) {
 	rmSync(pathOf(dataDir, session), { force: true });
 }
+/** The session of each held reply, and when it was held. */
+function heldReplies(dataDir) {
+	const dir = join(dataDir, PENDING_DIR);
+	let names;
+	try {
+		names = readdirSync(dir);
+	} catch {
+		return [];
+	}
+	return names.flatMap((name) => {
+		const session = name.endsWith(".json") ? sessionIdOf(name.slice(0, -5)) : void 0;
+		const at = statSync(join(dir, name), { throwIfNoEntry: false })?.mtimeMs;
+		return session === void 0 || at === void 0 ? [] : [{
+			session,
+			at
+		}];
+	});
+}
+/**
+* Removes the reply held for each session `is` answers true for, half-written ones too, and
+* returns how many replies that was.
+*/
+function dropReplies(dataDir, is) {
+	const dir = join(dataDir, PENDING_DIR);
+	let names;
+	try {
+		names = readdirSync(dir);
+	} catch {
+		return 0;
+	}
+	let dropped = 0;
+	for (const name of names) {
+		const [id, ...rest] = name.split(".");
+		const session = sessionIdOf(id);
+		if (session === void 0 || !is(session)) continue;
+		rmSync(join(dir, name), { force: true });
+		if (rest.join(".") === "json") dropped += 1;
+	}
+	return dropped;
+}
 /** Removes every held reply, as turning capture off does. */
 function dropAll(dataDir) {
 	rmSync(join(dataDir, PENDING_DIR), {
@@ -143,5 +184,5 @@ function prune(dir, now) {
 	}
 }
 
-export { wouldCapture as a, takeReply as i, dropReply as n, cursorDataDir as o, holdReply as r, withCursorData as s, dropAll as t };
+export { holdReply as a, cursorDataDir as c, heldReplies as i, withCursorData as l, dropReplies as n, takeReply as o, dropReply as r, wouldCapture as s, dropAll as t };
 //# sourceMappingURL=pending.mjs.map

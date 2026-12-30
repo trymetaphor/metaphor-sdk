@@ -249,7 +249,7 @@ describe("capture", () => {
     expect(takeCounts(dataDir)).toEqual({ skipped_small_talk: 1 });
   });
 
-  it("keeps the reply to small talk when the telling can't be noted, without the fields", async () => {
+  it("keeps no reply to small talk when nothing can be noted: it may be another person's", async () => {
     captureOn();
     toldLongAgo(dataDir);
     // A file where the ledgers' folder goes.
@@ -258,9 +258,7 @@ describe("capture", () => {
     await plugin.onPrompt({ session: session(), messageID: MESSAGE, text: "go ahead" });
     expect(plugin.idleTurn(SESSION, [])).toBe(MESSAGE);
     plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
-    const kept = spooled(dataDir);
-    expect(kept.map((entry) => [entry.role, entry.text])).toEqual([["assistant", REPLY]]);
-    expect(kept.some((entry) => "context" in entry)).toBe(false);
+    expect(spooled(dataDir)).toEqual([]);
   });
 
   it("keeps a prompt without the conversation when the telling can't be noted for its reply", async () => {

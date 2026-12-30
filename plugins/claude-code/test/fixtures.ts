@@ -3,8 +3,9 @@
 // a secret scanner would report.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LEDGER_DIR } from "../src/ledger.ts";
 import { TOLD_FILE } from "../src/told.ts";
 
 export const j = (...parts: string[]) => parts.join("");
@@ -18,6 +19,12 @@ export const ATTENDED = {
   CLAUDE_CODE_SESSION_ATTENDED: "1",
   CLAUDE_PID: String(process.ppid),
 };
+
+/** The ledger files in `dataDir`, without the notes that outlive a sign-in (ledger.ts, dropAsked). */
+export function ledgersIn(dataDir: string): string[] {
+  const dir = join(dataDir, LEDGER_DIR);
+  return existsSync(dir) ? readdirSync(dir).filter((name) => !name.endsWith(".earlier")) : [];
+}
 
 /** Runs git in `dir`, with a made-up identity and no global or system config. */
 export function runGit(dir: string, ...args: string[]): string {

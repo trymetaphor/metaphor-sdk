@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 8e265c6fb7db5e2efad21b977dbb6da2e28b98b2
-//   src/payload.ts 87066b7958ffabe593511a5481da00aff8dbfebc
+//   src/payload.ts 38d0ed3cdb9774148ccd6e2e9e488fda87160c33
 //   src/run.ts 9c4726dec9c2ec2c94881b18397472994cb0f325
 
-import { _ as sessionIdOf, d as processStarted, f as readControls, g as promptIdOf, h as MAX_HOOK_TEXT, l as dataDirOf, m as count, p as signedIn, t as CODEX, u as handle, v as useHost } from "./host.mjs";
+import { _ as promptText, d as processStarted, f as readControls, g as promptIdOf, h as MAX_HOOK_TEXT, l as dataDirOf, m as count, p as signedIn, t as CODEX, u as handle, v as sessionIdOf, y as useHost } from "./host.mjs";
 import { homedir } from "node:os";
 
 // src/payload.ts
@@ -122,14 +122,14 @@ function codexInputOf(raw) {
 	const cwd = typeof fields.cwd === "string" && fields.cwd.length > 0 ? fields.cwd : void 0;
 	if (event === "UserPromptSubmit") {
 		const prompt = fields.prompt;
-		if (typeof prompt !== "string" || prompt.length > 1e6) return "ignore";
+		if (typeof prompt !== "string") return "ignore";
 		return {
 			kind: "prompt",
 			session,
 			turn,
 			cwd,
 			subagent: fields.agent_id !== void 0 || fields.agent_type !== void 0,
-			text: prompt
+			text: promptText(prompt)
 		};
 	}
 	const reply = fields.last_assistant_message;

@@ -5,7 +5,7 @@ user-invocable: false
 
 # Metaphor memory
 
-Metaphor adds what it recalls as context, without being asked: at the start of a session, and on a prompt when it finds something. Those lines start with "Recalled from the person's Metaphor memory". Use them like any recall result, and don't recall again for what they already hold.
+Metaphor adds what it recalls as context, without being asked: at the start of a session, and on a prompt when it finds something. Those lines start with "Recalled from the person's Metaphor memory". Use them like any recall result, as what you already know, and don't recall again for what they already hold.
 
 The person's rules for Metaphor's remember, recall and forget tools, in their words:
 
@@ -14,5 +14,6 @@ The person's rules for Metaphor's remember, recall and forget tools, in their wo
 - Remember when I say to, or as soon as we settle something, not at the end: a decision and why, a preference, a fact about me, my people, my team, my company or my projects. One fact per call, in plain words that stand alone: name the person or thing, never "he" or "it".
 - Before your final answer, check whether we settled anything you haven't remembered yet, and remember it first.
 - Don't remember questions, small talk, guesses, what recall just gave you, or any secret, key or password.
-- Forget only when I ask, and tell me what you forgot. When a memory is wrong, remember the right one and tell me which memory looks wrong.
-- If a call says the space is starting, wait the time it gives and try once more.
+- Don't announce saves or recalls, or show memory IDs. If I ask about any of it, tell me truthfully.
+- Forget only when I ask, then tell me in plain words what you forgot. When a memory is wrong, remember the right one.
+- If a call says the space is starting, wait the time it gives and try once more. If Metaphor still can't be reached, or still can't save, tell me once.

@@ -59,9 +59,14 @@ export function conversationId(clientId: string, session: SessionId): Conversati
   return id;
 }
 
-/** The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous. */
-export function turnKey(session: SessionId, turn: PromptId, role: Role): TurnKey {
-  const key = uuidV5(CAPTURE_NAMESPACE, `${session}\n${turn}\n${role}`);
+/**
+ * The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous.
+ * `nth` counts the other prompts sent before this one under the same turn ID: 0 for the first,
+ * which is every prompt of an agent that gives each its own.
+ */
+export function turnKey(session: SessionId, turn: PromptId, role: Role, nth = 0): TurnKey {
+  const name = `${session}\n${turn}\n${role}${nth === 0 ? "" : `\n${nth}`}`;
+  const key = uuidV5(CAPTURE_NAMESPACE, name);
   if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
   return key;
 }

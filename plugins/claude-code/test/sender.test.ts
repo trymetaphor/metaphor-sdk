@@ -231,7 +231,7 @@ describe("the sender", () => {
     expect(after?.refreshToken).toBe(server.issued[1]?.refreshToken);
   });
 
-  it("treats a 401 for tokens it just refreshed as signed out", async () => {
+  it("keeps the sign-in and the turns when tokens it just refreshed get a 401", async () => {
     config({ on: true });
     await signedIn();
     spoolTurns(2);
@@ -239,14 +239,34 @@ describe("the sender", () => {
       Response.json({ error: { code: "unauthenticated" } }, { status: 401 });
     server.captureScript.push(unauthorized, unauthorized, unauthorized);
 
-    expect(await run()).toBe("signed-out");
+    expect(await run()).toBe("unauthorized");
     expect(captureRequests()).toBe(2);
     expect(server.issued).toHaveLength(2);
+    expect(readControls(dataDir).on).toBe(true);
+    expect(signedInMarker(dataDir)).toBe(true);
+    expect(spooled(dataDir)).toHaveLength(2);
+    // The next run waits first, then refreshes, and the turns are kept once the server takes them.
+    expect(readState(dataDir).notBefore).toBeGreaterThan(clock);
+    expect(await run()).toBe("sent");
+    expect(server.kept.size).toBe(2);
+  });
+
+  it("signs out when the refresh after such a 401 says the grant is gone", async () => {
+    config({ on: true });
+    await signedIn();
+    spoolTurns(2);
+    const unauthorized = () =>
+      Response.json({ error: { code: "unauthenticated" } }, { status: 401 });
+    server.captureScript.push(unauthorized, unauthorized, unauthorized);
+    expect(await run()).toBe("unauthorized");
+    server.refuseRefresh = true;
+    expect(await run()).toBe("signed-out");
     expect(readControls(dataDir).on).toBe(false);
     expect(signedInMarker(dataDir)).toBe(false);
     // Nothing is asked of the server again until the person signs in.
+    const asked = captureRequests();
     expect(await run()).toBe("off");
-    expect(captureRequests()).toBe(2);
+    expect(captureRequests()).toBe(asked);
   });
 
   it("backs off after a 403 that isn't capture-off, so the next sender waits first", async () => {

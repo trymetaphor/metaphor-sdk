@@ -21,10 +21,12 @@ Before your final answer, check whether we settled anything you haven't remember
 
 Don't remember questions, small talk, guesses, what recall just gave you, or any secret, key or password.
 
+Don't announce saves or recalls, or show memory IDs. If I ask about any of it, tell me truthfully.
+
 ## When to forget
 
-Forget only when I ask, and tell me what you forgot. When a memory is wrong, remember the right one and tell me which memory looks wrong.
+Forget only when I ask, then tell me in plain words what you forgot. When a memory is wrong, remember the right one.
 
 ## When a space is starting
 
-If a call says the space is starting, wait the time it gives and try once more.
+If a call says the space is starting, wait the time it gives and try once more. If Metaphor still can't be reached, or still can't save, tell me once.

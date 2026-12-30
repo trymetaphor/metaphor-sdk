@@ -1,11 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/refresh.ts 4eae8916ebe6d5ffda16d29892e540df882e8aca
+//   ../claude-code/src/refresh.ts ee185eb635db19e23c7f95246e630db48c306c5c
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   src/refresh-main.ts 02ff2a68da9962ca106e4b7cff020e5d359d6f99
 
-import { G as revoke, I as takeLock, L as GrantReplacedError, P as claimSpend, R as GrantStore, U as RECALL_SCOPE, W as refresh, dt as useHost, j as RECALL_LOCK, n as CURSOR, q as dataDirOf } from "./host.mjs";
+import { F as holdSpend, G as RECALL_SCOPE, K as refresh, L as takeLock, P as claimSpend, R as GrantReplacedError, V as keepRenewal, Y as dataDirOf, j as RECALL_LOCK, mt as useHost, n as CURSOR, q as revoke, z as GrantStore } from "./host.mjs";
 import { E as recallTurnedOff, T as recallOn, a as clearRecallContent, b as clearRefused, j as wasRefused, n as dropLate, v as REFRESH_MARGIN_MS } from "./recall-late.mjs";
 
 // ../claude-code/src/refresh.ts
@@ -39,12 +39,15 @@ async function refreshRecall(options) {
 		switch (result.kind) {
 			case "refreshed":
 				clearRefused(dataDir);
+				holdSpend(spend);
 				return await keep(options, lock, {
 					noted,
 					ended
 				}, kept, result.grant, fetchFn, now);
 			case "signed-out":
 				clearRefused(dataDir);
+				if (!lock.held()) return "replaced";
+				store.markLost();
 				if (!await store.remove(lock.held)) return "replaced";
 				clearRecallContent(dataDir);
 				dropLate(dataDir);
@@ -72,13 +75,15 @@ async function keep(options, lock, before, kept, next, fetchFn, now) {
 		return "off";
 	}
 	try {
-		await store.write(next, lock.held, before);
+		await keepRenewal(store, next, lock.held, before, options.sleep);
 	} catch (error) {
 		if (error instanceof GrantReplacedError) {
 			await revoke(fetchFn, next);
 			return "replaced";
 		}
 		await revoke(fetchFn, next);
+		if (!lock.held()) return "replaced";
+		store.markLost();
 		if (!await store.remove(lock.held)) return "replaced";
 		clearRecallContent(dataDir);
 		dropLate(dataDir);

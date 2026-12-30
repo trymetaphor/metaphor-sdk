@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -17,10 +18,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  alreadyOnText,
   argsOf,
   type CommandContext,
   exitCodeOf,
   noDataText,
+  type OneSignIn,
   offTargets,
   runCommand,
   runOff,
@@ -30,17 +33,18 @@ import {
 import { DROP_BUDGET_MS, FORGET_PATH, MAX_DROP_KEYS, MAX_FORGET_KEYS } from "../src/forget.ts";
 import { CAPTURE_NAMESPACE, isTurnKey, turnKey, uuidV5 } from "../src/keys.ts";
 import { countKeys, LEDGER_DIR, record } from "../src/ledger.ts";
+import { claimDropped, DROPPED_TOLD_FILE, droppedLine } from "../src/notice.ts";
 import { hookInputOf, type SessionId, sessionIdOf } from "../src/payload.ts";
 import { readControls, signedIn } from "../src/policy.ts";
 import { RECALL_CACHE_DIR, RECALL_CONFIG_FILE } from "../src/recall.ts";
 import { runRecallCommand } from "../src/recall-command.ts";
-import { run } from "../src/run.ts";
+import { run, runHook } from "../src/run.ts";
 import { LOCK_STALE_MS, runSender, SERVER_OFF_FILE, takeLock } from "../src/sender.ts";
-import { SPOOL_DIR, spooled } from "../src/spool.ts";
+import { countDropped, DROPPED_FILE, enforceCaps, SPOOL_DIR, spooled } from "../src/spool.ts";
 import { GRANT_FILE, GrantNotKeptError, GrantStore, recallSignedIn } from "../src/token-store.ts";
 import { keepTyped, MAX_TYPED_CHARS, TYPED_DIR, TYPED_FRESH_MS, takeTyped } from "../src/typed.ts";
 import { browser, capture403, type FakeServer, fakeServer } from "./fake-server.ts";
-import { ATTENDED, gitRepo, promptPayload, stopPayload } from "./fixtures.ts";
+import { ATTENDED, gitRepo, ledgersIn, promptPayload, stopPayload } from "./fixtures.ts";
 
 let root: string;
 let dataDir: string;
@@ -329,7 +333,7 @@ describe("off", () => {
     expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
     expect(spooled(dataDir)).toHaveLength(0);
-    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+    expect(ledgersIn(dataDir)).toEqual([]);
     expect(readControls(dataDir).on).toBe(false);
     // Nothing waiting was sent on the way out.
     expect(server.kept.size).toBe(0);
@@ -340,7 +344,7 @@ describe("off", () => {
     await command(["off"]);
     turn(ONE, 1);
     expect(spooled(dataDir)).toHaveLength(0);
-    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+    expect(ledgersIn(dataDir)).toEqual([]);
   });
 
   it("revokes and deletes the grant even when the ledger can't be deleted", async () => {
@@ -581,7 +585,7 @@ describe("off", () => {
     const revoke = server.requests.indexOf("POST /auth/oauth2/revoke");
     expect(forget).toBeGreaterThan(-1);
     expect(forget).toBeLessThan(revoke);
-    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+    expect(ledgersIn(dataDir)).toEqual([]);
   });
 
   it("asks nothing of the server when no turn was spooled", async () => {
@@ -645,7 +649,7 @@ describe("off", () => {
     expect(server.forgets).toEqual([]);
     expect(server.revoked).toHaveLength(1);
     expect(signedIn(dataDir)).toBe(false);
-    expect(existsSync(join(dataDir, LEDGER_DIR))).toBe(false);
+    expect(ledgersIn(dataDir)).toEqual([]);
   });
 
   it("signs in again once when the access token is refused, then takes them back", async () => {
@@ -964,7 +968,7 @@ describe("forget-session", () => {
     turn(ONE, 1);
     turn(TWO, 1);
     const text = await command(["forget-session"]);
-    expect(text).toContain("2 turns had not been sent yet, and were deleted here.");
+    expect(text).toBe("Deleted 2 turns of this session that had not been sent.");
     expect(
       spooled(dataDir)
         .map((entry) => entry.key)
@@ -1445,5 +1449,230 @@ describe("the words it reads", () => {
     expect(argsOf(["--data", "rel", "--", "status"], {}).dataDir).toBeUndefined();
     expect(argsOf(["--data", "", "--"], { CLAUDE_PLUGIN_DATA: "/env" }).dataDir).toBe("/env");
     expect(argsOf(["--session", "a b", "--"], {}).session).toBeUndefined();
+  });
+});
+
+describe("forget-session in a terminal, which is in no session", () => {
+  const terminal = (words: string[], extra: Partial<CommandContext> = {}) =>
+    command(words, { session: undefined, ...extra });
+
+  it("lists the sessions to pick from, the latest last, then forgets the one picked", async () => {
+    await allowed();
+    turn(ONE, 1);
+    turn(TWO, 1);
+    turn(TWO, 2);
+    await send();
+    const files = readdirSync(join(dataDir, LEDGER_DIR)).filter((name) => name.endsWith(".log"));
+    expect(files).toHaveLength(2);
+    // The ledger's own time says when a session was last used, so the older is set back an hour.
+    const older = files.find((name) =>
+      readFileSync(join(dataDir, LEDGER_DIR, name), "utf8").includes(keysOf(ONE, 1)[0] ?? "?"),
+    );
+    const back = new Date(Date.now() - 3_600_000);
+    utimesSync(join(dataDir, LEDGER_DIR, older ?? "?"), back, back);
+
+    const listed = await terminal(["forget-session"]);
+    expect(server.forgets).toEqual([]);
+    const rows = [...listed.matchAll(/^ {2}([0-9a-f]{12}) {2}(.*), (\d+) turns$/gm)];
+    expect(rows.map((row) => row[3])).toEqual(["2", "4"]);
+    expect(rows[0]?.[2]).toBe(
+      new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(back),
+    );
+    expect(listed).not.toContain(ONE);
+    expect(listed).toContain("/metaphor:capture forget-session with its code.");
+
+    const said = await terminal(["forget-session", rows[1]?.[1] ?? "?"]);
+    expect(said).toBe("Forgot 4 turns that session captured.");
+    expect([...server.kept.keys()].sort()).toEqual(keysOf(ONE, 1).sort());
+    expect(await terminal(["forget-session"])).toContain(rows[0]?.[1]);
+    expect(await terminal(["forget-session"])).not.toContain(rows[1]?.[1]);
+  });
+
+  it("forgets neither of two sessions a code fits", async () => {
+    await allowed();
+    mkdirSync(join(dataDir, LEDGER_DIR), { recursive: true, mode: 0o700 });
+    const code = "0123456789ab";
+    // No real pair is known, so the two ledgers' names are made up.
+    for (const [n, last] of ["c", "d"].entries()) {
+      const name = `${code}${last.repeat(64 - code.length)}.log`;
+      writeFileSync(join(dataDir, LEDGER_DIR, name), `${keysOf(ONE, n + 1).join("\n")}\n`);
+    }
+    const listed = await terminal(["forget-session"]);
+    expect(listed.split(`  ${code}  `)).toHaveLength(3);
+    expect(await terminal(["forget-session", code])).not.toContain("Forgot");
+    expect(server.forgets).toEqual([]);
+    // More of the hash names one.
+    expect(await terminal(["forget-session", `${code}cccc`])).toContain("Forgot 2 turns");
+  });
+
+  it("finishes a forget that a limit stopped, by the same code", async () => {
+    await allowed();
+    turn(ONE, 1);
+    await send();
+    server.forgetScript.push(() => Response.json({}, { status: 429 }));
+    const code = /^ {2}([0-9a-f]{12})/m.exec(await terminal(["forget-session"]))?.[1] ?? "?";
+    expect(await terminal(["forget-session", code])).toContain("2 turns are left to forget");
+    expect(await terminal(["forget-session"])).toContain(code);
+    expect(await terminal(["forget-session", code])).toContain("Forgot 2 turns");
+    expect(server.kept.size).toBe(0);
+  });
+
+  it("says Metaphor refused, never signed out, when a new token is refused too", async () => {
+    await allowed();
+    turn(ONE, 1);
+    await send();
+    const no = () => Response.json({}, { status: 401 });
+    server.forgetScript.push(no, no);
+    const said = await command(["forget-session"]);
+    expect(said).toBe(
+      "2 turns are left to forget. Metaphor refused the forget: forget them in the console.",
+    );
+    expect(signedIn(dataDir)).toBe(true);
+    expect(await command(["forget-session"])).toContain("Forgot 2 turns");
+  });
+
+  it("says so when there is nothing to pick, or no session has the code", async () => {
+    expect(await terminal(["forget-session"])).toBe(
+      "No session here has captured turns to forget.",
+    );
+    for (const code of ["0123456789ab", "0123456789AB", "0123456789abc", "0123456789"]) {
+      expect(await terminal(["forget-session", code])).toBe(
+        `No session here has the code ${code}. /metaphor:capture forget-session lists them.`,
+      );
+    }
+  });
+
+  it("takes a code in capitals, and an ID that looks like a code", async () => {
+    await allowed();
+    const hex = "0a1b2c3d4e5f";
+    turn(ONE, 1);
+    turn(hex, 1);
+    const code = createHash("sha256").update(ONE).digest("hex").slice(0, 12);
+    expect(await terminal(["forget-session"])).toContain(code);
+    const deleted = "Deleted 2 turns of that session that had not been sent.";
+    expect(await terminal(["forget-session", code.toUpperCase()])).toBe(deleted);
+    expect(await terminal(["forget-session", hex])).toBe(deleted);
+    expect(spooled(dataDir)).toEqual([]);
+  });
+});
+
+describe("METAPHOR_CAPTURE=off", () => {
+  const env = { METAPHOR_CAPTURE: "off" };
+
+  it("is said in a session wherever capture is said to be on", async () => {
+    await allowed();
+    const line = "METAPHOR_CAPTURE=off is set, so nothing from this session is captured.";
+    for (const words of [["status"], ["on"], ["allow"]]) {
+      expect(await command(words, { env })).toContain(line);
+      expect(await command(words, { env: { METAPHOR_CAPTURE: "on" } })).not.toContain(line);
+    }
+    expect(await command(["allow"], { env })).not.toContain("from your next message");
+    // In a window open before the sign-in too.
+    const once = { leftOut: true } as OneSignIn;
+    expect(alreadyOnText("Automatic capture", "", once, line)).toContain(line);
+  });
+
+  it("is said of what is started from a terminal, not of a session", async () => {
+    await allowed();
+    expect(await command(["status"], { env, session: undefined })).toContain(
+      "METAPHOR_CAPTURE=off is set here: Claude Code captures nothing when it is started with that.",
+    );
+  });
+});
+
+describe("turns deleted here unsent", () => {
+  const LINE =
+    "3 captured turns were deleted here before Metaphor took them. Turns wait at most 7 days, and at most 1,000 of them or 10 MB.";
+  const age = () => {
+    for (const name of readdirSync(join(dataDir, SPOOL_DIR))) {
+      const old = new Date(clock - 8 * 24 * 60 * 60 * 1000);
+      utimesSync(join(dataDir, SPOOL_DIR, name), old, old);
+    }
+  };
+
+  it("are said by status until a person has read it, then no more", async () => {
+    await allowed();
+    turn(ONE, 1);
+    turn(ONE, 2);
+    age();
+    // The next turn's own spool deletes the old ones.
+    enforceCaps(dataDir, clock);
+    expect(await command(["status"])).toContain("4 captured turns were deleted here");
+    // No one may have read that answer, so it is said again.
+    let shown = () => {};
+    const said = await command(["status"], {
+      onNotice: (notice) => {
+        if (notice.line.includes("deleted here")) shown = () => notice.done(true);
+        else notice.done(false);
+      },
+    });
+    expect(said).toContain("4 captured turns were deleted here");
+    shown();
+    expect(await command(["status"])).not.toContain("deleted here");
+  });
+
+  it("counts drops since the answer was made as not told", async () => {
+    await allowed();
+    for (let n = 0; n < 3; n += 1) countDropped(dataDir, "unsent");
+    const notice = claimDropped(dataDir);
+    expect(notice?.line).toBe(LINE);
+    // Another process is saying it.
+    expect(claimDropped(dataDir)).toBeUndefined();
+    notice?.done(false);
+    // It didn't go out, so it is still to be said.
+    expect(droppedLine(dataDir)).toBe(LINE);
+    const again = claimDropped(dataDir);
+    expect(again?.line).toBe(LINE);
+    countDropped(dataDir, "refused");
+    again?.done(true);
+    expect(droppedLine(dataDir)).toBe(
+      `${LINE} 1 captured turn was refused by Metaphor, so it isn't saved.`,
+    );
+  });
+
+  it("are said under a prompt typed in Claude Code's terminal, once a day", async () => {
+    await allowed();
+    writeFileSync(join(dataDir, "capture-context-told"), `told ${Date.now() - 1000}\n`);
+    const env = { CLAUDE_PLUGIN_DATA: dataDir, ...ATTENDED, CLAUDE_CODE_ENTRYPOINT: "cli" };
+    const typed = async (n: number) => {
+      countDropped(dataDir, "unsent");
+      const payload = promptPayload(`Prompt ${n} says a thing`, {
+        prompt_id: promptId(n),
+        cwd: repo,
+      });
+      const out = await runHook(JSON.stringify(payload), env, { home: root });
+      return out === undefined ? undefined : JSON.parse(out).systemMessage;
+    };
+    expect(await typed(1)).toBe(
+      "1 captured turn was deleted here before Metaphor took it. Turns wait at most 7 days, and at most 1,000 of them or 10 MB. /metaphor:capture status says whether sending works now.",
+    );
+    expect(await typed(2)).toBeUndefined();
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    utimesSync(join(dataDir, DROPPED_TOLD_FILE), yesterday, yesterday);
+    expect(await typed(3)).toContain("2 captured turns were deleted here");
+    // A mark dated ahead, by a clock since set back, holds nothing back.
+    const ahead = new Date(Date.now() + 60 * 60 * 1000);
+    utimesSync(join(dataDir, DROPPED_TOLD_FILE), ahead, ahead);
+    expect(await typed(4)).toContain("deleted here");
+  });
+
+  it("never stop a turn from being kept when they can't be noted", async () => {
+    await allowed();
+    mkdirSync(join(dataDir, DROPPED_FILE));
+    turn(ONE, 1);
+    age();
+    turn(ONE, 2);
+    const left = spooled(dataDir).map((entry) => entry.key);
+    expect(left.sort()).toEqual(keysOf(ONE, 2).sort());
+    // Noted for a forget as well, which comes after the drop.
+    const session = sessionIdOf(ONE);
+    expect(session === undefined ? 0 : countKeys(dataDir, session)).toBe(4);
+  });
+
+  it("go with the spool when capture is turned off", async () => {
+    await allowed();
+    countDropped(dataDir, "unsent");
+    await command(["off"]);
+    expect(droppedLine(dataDir)).toBeUndefined();
   });
 });

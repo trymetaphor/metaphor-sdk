@@ -6,10 +6,10 @@
 //   ../claude-code/src/recall-command.ts 7e304d2f8e600469e8ab3189cf56162f715f55c5
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
-//   src/controls.ts 164b76f9d995acc56669fe496f0c2a14f2d4692a
+//   src/controls.ts 88d5f6d63e3983fd0130c18f635eb2269f34af65
 
-import { A as refusedText, B as recallSignedIn, C as tooLong, D as usageOf, E as unreadableText, H as RECALL_REQUESTED_SCOPE, K as signIn, M as endKept, N as keepOne, O as afterRefused, R as GrantStore, S as standing, T as turnCaptureOff, V as PRODUCTION_ORIGIN, X as CaptureError, Z as request, _ as runCommand, a as alreadyOnAloneText, at as signInMark, b as signedInSinceText, c as failedText, d as leftOutText, dt as useHost, f as noDataText, g as pageText, h as offTargets, i as UNCONFIRMED, j as RECALL_LOCK, k as endRefused, l as heldText, m as notKnownText, n as CURSOR, o as alreadyOnText, p as notDeletedText, r as printAnswer, s as argsOf, tt as readControls, u as holdsOff, ut as host, v as runOff, w as tooLongText, x as signsInOnce, y as setUpSinceText, z as GrantUnreadableError } from "./host.mjs";
-import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
+import { $ as request, A as refusedText, B as GrantUnreadableError, C as tooLong, D as usageOf, E as unreadableText, H as recallSignedIn, J as signIn, M as endKept, N as keepOne, O as afterRefused, Q as CaptureError, S as standing, T as turnCaptureOff, U as PRODUCTION_ORIGIN, W as RECALL_REQUESTED_SCOPE, _ as runCommand, a as alreadyOnAloneText, b as signedInSinceText, c as failedText, d as leftOutText, f as noDataText, g as pageText, h as offTargets, i as UNCONFIRMED, j as RECALL_LOCK, k as endRefused, l as heldText, m as notKnownText, mt as useHost, n as CURSOR, o as alreadyOnText, p as notDeletedText, pt as host, r as printAnswer, rt as readControls, s as argsOf, st as signInMark, u as holdsOff, v as runOff, w as tooLongText, x as signsInOnce, y as setUpSinceText, z as GrantStore } from "./host.mjs";
+import { c as cursorDataDir, i as heldReplies, l as withCursorData, n as dropReplies, t as dropAll } from "./pending.mjs";
 import { A as usableGrant, C as markRefused, D as setRecall, M as within, N as RECALL_CACHE_DIR, O as signInNow, P as BRIEF_OUTCOMES_FIELD, S as erasedOf, T as recallOn, _ as RECALL_DEADLINE_MS, a as clearRecallContent, c as forgotSince, d as noteFirstGrantId, f as noteSaysWhy, h as useGrantId, i as erased, k as startRefresh, l as grantIdOf, m as readBrief, n as dropLate, o as currentGrantId, p as putBrief, s as forgetMark, t as clearedAround, u as noteBriefFailed, y as bounded } from "./recall-late.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
@@ -392,6 +392,11 @@ async function commandOutput(argv, env, options = {}) {
 				dataDir,
 				session,
 				store: storeOf(dataDir, "capture"),
+				env,
+				held: {
+					list: () => heldReplies(dataDir),
+					drop: (is) => dropReplies(dataDir, is)
+				},
 				...options.onNotice === void 0 ? {} : { onNotice: options.onNotice }
 			};
 			return verb?.toLowerCase() === "forget-session" ? clearedAround(dataDir, (onForgot) => runCommand(captureWords, {

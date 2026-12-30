@@ -354,10 +354,27 @@ export async function exchange(
 
 export type RefreshResult =
   | { readonly kind: "refreshed"; readonly grant: Grant }
-  /** The refresh token is no good: revoked, expired or used. The person must sign in again. */
+  /** The server said the refresh token or its client is no good. The person must sign in again. */
   | { readonly kind: "signed-out" }
-  /** The server couldn't be reached or failed. Try again later. */
+  /** Anything else: no answer, a failure, or a refusal that says nothing of the grant. Try later. */
   | { readonly kind: "retry" };
+
+/**
+ * The errors that say a grant is gone (RFC 6749, section 5.2): its refresh token is revoked,
+ * expired or spent, or the client it was issued to is not one the server knows or lets refresh.
+ */
+const GRANT_GONE: ReadonlySet<unknown> = new Set([
+  "invalid_grant",
+  "invalid_client",
+  "unauthorized_client",
+]);
+
+/**
+ * Whether the token endpoint's refusal says the grant is gone. Only its own error says so: a 403
+ * from a firewall, a 404 during a deploy or a 408 says nothing of the grant.
+ */
+const saysGone = (status: number, json: unknown): boolean =>
+  (status === 400 || status === 401) && GRANT_GONE.has(fieldOf(json, "error"));
 
 /**
  * Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
@@ -386,8 +403,9 @@ export async function refresh(
   } catch {
     return { kind: "retry" };
   }
-  if (answer.status === 429 || answer.status >= 500) return { kind: "retry" };
-  if (answer.status !== 200) return { kind: "signed-out" };
+  if (answer.status !== 200) {
+    return { kind: saysGone(answer.status, answer.json) ? "signed-out" : "retry" };
+  }
   const tokens = tokensOf(answer.json);
   if (tokens === undefined) return { kind: "retry" };
   if (!holds(tokens.scope, required)) return { kind: "signed-out" };

@@ -25,12 +25,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  captureEnvOff,
   excluded,
   host,
   type PromptId,
   promptIdOf,
   readControls,
   type SessionId,
+  sessionIdOf,
   signedIn,
 } from "@metaphorlabs/claude-code-plugin/core";
 
@@ -59,6 +61,7 @@ export function wouldCapture(
   home: string,
   now: number,
 ): boolean {
+  if (captureEnvOff(env)) return false;
   const controls = readControls(dataDir);
   if (!controls.on || !signedIn(dataDir) || !host().attended(env)) return false;
   return excluded(controls.exclusions, where, home, now) === undefined;
@@ -116,6 +119,47 @@ export function takeReply(dataDir: string, session: SessionId): Pending | undefi
 /** Removes `session`'s held reply, if any. */
 export function dropReply(dataDir: string, session: SessionId): void {
   rmSync(pathOf(dataDir, session), { force: true });
+}
+
+/** The session of each held reply, and when it was held. */
+export function heldReplies(dataDir: string): { session: SessionId; at: number }[] {
+  const dir = join(dataDir, PENDING_DIR);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const session = name.endsWith(".json")
+      ? sessionIdOf(name.slice(0, -".json".length))
+      : undefined;
+    const at = statSync(join(dir, name), { throwIfNoEntry: false })?.mtimeMs;
+    return session === undefined || at === undefined ? [] : [{ session, at }];
+  });
+}
+
+/**
+ * Removes the reply held for each session `is` answers true for, half-written ones too, and
+ * returns how many replies that was.
+ */
+export function dropReplies(dataDir: string, is: (session: SessionId) => boolean): number {
+  const dir = join(dataDir, PENDING_DIR);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return 0;
+  }
+  let dropped = 0;
+  for (const name of names) {
+    const [id, ...rest] = name.split(".");
+    const session = sessionIdOf(id);
+    if (session === undefined || !is(session)) continue;
+    rmSync(join(dir, name), { force: true });
+    if (rest.join(".") === "json") dropped += 1;
+  }
+  return dropped;
 }
 
 /** Removes every held reply, as turning capture off does. */

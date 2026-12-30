@@ -96,6 +96,9 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= MAX_HOOK_TEXT ? value : undefined;
 }
 
+/** A prompt's text, or "" for one too long to read: it isn't kept, but its reply still may be. */
+export const promptText = (prompt: string): string => text(prompt) ?? "";
+
 /** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
 const OTHER_AGENT_FIELDS = ["cursor_version", "conversation_id", "hookEventName"] as const;
 
@@ -130,10 +133,9 @@ export function hookInputOf(raw: unknown): HookInput | undefined {
   const subagent = field(raw, "agent_id") !== undefined || field(raw, "agent_type") !== undefined;
   switch (event) {
     case "UserPromptSubmit": {
-      const prompt = text(field(raw, "prompt"));
-      return prompt === undefined
-        ? undefined
-        : { kind: "prompt", session, turn, cwd, subagent, text: prompt };
+      const prompt = field(raw, "prompt");
+      if (typeof prompt !== "string") return undefined;
+      return { kind: "prompt", session, turn, cwd, subagent, text: promptText(prompt) };
     }
     case "Stop": {
       const reply = text(field(raw, "last_assistant_message"));

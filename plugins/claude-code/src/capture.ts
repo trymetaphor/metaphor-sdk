@@ -18,13 +18,46 @@ import { isAbsolute, join } from "node:path";
 import { clean } from "./clean.ts";
 import { host } from "./host.ts";
 import { type TurnKey, turnKey } from "./keys.ts";
-import { record, recordStart, recordTold, startedAt, wasTold } from "./ledger.ts";
+import {
+  beganEarlier,
+  claimKey,
+  clearForgotten,
+  keysOf,
+  pruneLedgers,
+  record,
+  recordAsked,
+  recordStart,
+  recordTold,
+  startedAt,
+  wasAsked,
+  wasForgotten,
+  wasTold,
+} from "./ledger.ts";
+
 import type { HookInput, SessionId } from "./payload.ts";
-import { CONFIG_FILE, decide, OFF_FILE, readControls, type Skip, signedIn } from "./policy.ts";
+import {
+  CONFIG_FILE,
+  decide,
+  isOff,
+  OFF_FILE,
+  readControls,
+  type Skip,
+  signedIn,
+} from "./policy.ts";
 import { startSend } from "./send.ts";
 import { mayUseSignIn, signInMark } from "./signed-in-since.ts";
 import { isSmallTalk } from "./small-talk.ts";
-import { type Count, count, deleteSpool, spool, writeAtomic } from "./spool.ts";
+import {
+  type Count,
+  count,
+  deleteSpool,
+  enforceCaps,
+  type SpooledTurn,
+  spool,
+  spooled,
+  spoolPrompt,
+  writeAtomic,
+} from "./spool.ts";
 import { forgetTold, readTold, toldBefore } from "./told.ts";
 
 export interface Context {
@@ -82,6 +115,25 @@ function mayCarryContext(
   );
 }
 
+/** Notes a prompt for its reply. A note that can't be written costs no prompt. */
+function noteAsked(
+  dataDir: string,
+  session: SessionId,
+  key: TurnKey,
+  mark: string | undefined,
+): void {
+  try {
+    recordAsked(dataDir, session, key, mark);
+  } catch {
+    // Its reply is then kept only while the prompt waits to be sent. A kept prompt's own line in
+    // the ledger fails the same way next, and the entry point counts that.
+  }
+}
+
+/** Whether the prompt `key`, typed under `mark`, still waits to be sent. */
+const waits = (dataDir: string, key: TurnKey, mark: string | undefined): boolean =>
+  spooled(dataDir).some((turn) => turn.key === key && turn.under === mark);
+
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
 export function handle(input: HookInput, at: Context): Handled {
   const { env, home, now } = at;
@@ -91,8 +143,13 @@ export function handle(input: HookInput, at: Context): Handled {
   const controls = readControls(dataDir);
   // Signed out is off too: a turn spooled with no grant would go to whoever signs in next.
   if (!controls.on || !signedIn(dataDir)) {
+    if (!existsSync(dataDir)) return "done";
     // Removes the spool and every count, including counts left with no spool beside them.
-    if (existsSync(dataDir)) deleteSpool(dataDir);
+    if (isOff(dataDir, controls) || !signedIn(dataDir)) deleteSpool(dataDir);
+    // Kept, but no longer than any turn is.
+    else enforceCaps(dataDir, now);
+    // No send runs while capture is off, and what an off left here has its time too.
+    pruneLedgers(dataDir, now);
     return "done";
   }
   // Read once, before the check: a turn checked under one sign-in never names a later one.
@@ -119,54 +176,82 @@ export function handle(input: HookInput, at: Context): Handled {
       return "done";
     case "prompt":
     case "reply": {
-      const verdict = decide(input, controls, env, home, now);
-      if (!verdict.capture) {
-        if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
-        return "done";
+      {
+        // Its turn was running when the session was forgotten, and may repeat what that took.
+        if (input.kind === "reply" && wasForgotten(dataDir, input.session)) return "done";
+        const verdict = decide(input, controls, env, home, now);
+        if (!verdict.capture) {
+          if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
+          return "done";
+        }
+        if (input.turn === undefined) {
+          count(dataDir, "skipped_no_turn");
+          return "done";
+        }
+        const role = input.kind === "prompt" ? "user" : "assistant";
+        const { session, turn } = input;
+        const asked = turnKey(session, turn, "user");
+        // A message sent while the agent replies may share its turn (host.ts, promptsShareTurn).
+        const running = role === "user" && wasAsked(dataDir, session, asked, mark);
+        if (role === "user") noteAsked(dataDir, session, asked, mark);
+        // Its prompt was typed under another sign-in, or while capture was off: the reply may repeat
+        // what another person said.
+        else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark))
+          return "done";
+        // Another person's message was sent into the turn since: one reply answers both.
+        else if (beganEarlier(dataDir, session, asked)) return "done";
+        const cleaned = clean(input.text, role);
+        // Only words a person typed start a turn. The agent's own notices come while one still runs, and
+        // are "injected" or, with their block cut out, "empty".
+        if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) {
+          clearForgotten(dataDir, session);
+        }
+        if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
+        if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
+        if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
+        if (cleaned.kind !== "keep") return "done";
+        const context = mayCarryContext(dataDir, input.session, asked, role, at);
+        // "ok" or "thanks" holds no fact to keep. Its reply is still spooled, and is sent alone,
+        // since only a spooled prompt holds its reply back (send.ts heldKeys).
+        if (role === "user" && isSmallTalk(cleaned.text)) {
+          count(dataDir, "skipped_small_talk");
+          return "small-talk";
+        }
+        if (cleaned.truncated) count(dataDir, "truncated");
+        const kept: SpooledTurn = {
+          key: turnKey(session, turn, role),
+          role,
+          text: cleaned.text,
+          ...(context ? { context } : {}),
+          // Kept with the turn while it waits, as places in its text, and deleted with it. An empty
+          // list says the agent marks pastes and marked none here, no list that it can't be told.
+          ...(context &&
+          role === "user" &&
+          host().marksPastes?.(env, cleaned.text, input.text) === true
+            ? { pasted: cleaned.pasted ?? [] }
+            : {}),
+          at: now,
+          ...(mark === undefined ? {} : { under: mark }),
+          session: input.session,
+          turn: input.turn,
+          // Set: decide skips a turn with no folder.
+          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+        };
+        let { key } = kept;
+        if (role === "user" && host().promptsShareTurn === true) {
+          key = spoolPrompt(
+            dataDir,
+            kept,
+            (nth) => turnKey(session, turn, role, nth),
+            (free, words) => claimKey(dataDir, session, free, words, mark),
+            keysOf(dataDir, session, mark),
+          );
+        } else spool(dataDir, kept);
+        // After the spool, so a key is in the ledger only once its turn could be sent.
+        record(dataDir, input.session, key, mark);
+        if (input.kind === "reply") startSend(dataDir);
+        return "kept";
       }
-      if (input.turn === undefined) {
-        count(dataDir, "skipped_no_turn");
-        return "done";
-      }
-      const role = input.kind === "prompt" ? "user" : "assistant";
-      const key = turnKey(input.session, input.turn, role);
-      const cleaned = clean(input.text, role);
-      if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
-      if (cleaned.kind === "injected") count(dataDir, "skipped_injected");
-      if (cleaned.kind === "empty") count(dataDir, "skipped_empty");
-      if (cleaned.kind !== "keep") return "done";
-      const prompt = turnKey(input.session, input.turn, "user");
-      const context = mayCarryContext(dataDir, input.session, prompt, role, at);
-      // "ok" or "thanks" holds no fact to keep. Its reply is still spooled, and is sent alone,
-      // since only a spooled prompt holds its reply back (send.ts heldKeys).
-      if (role === "user" && isSmallTalk(cleaned.text)) {
-        count(dataDir, "skipped_small_talk");
-        return "small-talk";
-      }
-      if (cleaned.truncated) count(dataDir, "truncated");
-      spool(dataDir, {
-        key,
-        role,
-        text: cleaned.text,
-        ...(context ? { context } : {}),
-        // Kept with the turn while it waits, as places in its text, and deleted with it. An empty
-        // list says the agent marks pastes and marked none here, no list that it can't be told.
-        ...(context &&
-        role === "user" &&
-        host().marksPastes?.(env, cleaned.text, input.text) === true
-          ? { pasted: cleaned.pasted ?? [] }
-          : {}),
-        at: now,
-        ...(mark === undefined ? {} : { under: mark }),
-        session: input.session,
-        turn: input.turn,
-        // Set: decide skips a turn with no folder.
-        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-      });
-      // After the spool, so a key is in the ledger only once its turn could be sent.
-      record(dataDir, input.session, key, mark);
-      if (input.kind === "reply") startSend(dataDir);
-      return "kept";
     }
   }
 }

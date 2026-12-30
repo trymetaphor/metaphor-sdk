@@ -23,27 +23,29 @@ node <plugin>/dist/command.mjs <command>
 
 Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
 
-| Command          | What it does                                                           |
-| ---------------- | ---------------------------------------------------------------------- |
-| `status`         | Whether capture is on, and what waits to be sent.                      |
-| `on`             | What capture sends and where, and how to allow it. It changes nothing. |
-| `allow`          | Signs in for capture, if needed, and turns it on.                      |
-| `off`            | Turns capture off, signs this machine out and deletes what waits here. |
-| `forget-session` | Forgets what this session captured.                                    |
-| `recall status`  | Whether recall before each prompt is on.                               |
-| `recall on`      | What recall sends and adds, and how to allow it. It changes nothing.   |
-| `recall allow`   | Signs in for recall, if needed, and turns it on.                       |
-| `recall off`     | Turns recall off and signs recall out on this machine.                 |
+| Command          | What it does                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `status`         | Whether capture is on, and what waits to be sent.                                         |
+| `on`             | What capture sends and where, and how to allow it. It changes nothing.                    |
+| `allow`          | Signs in for capture, if needed, and turns it on.                                         |
+| `off`            | Turns capture off, signs this machine out and deletes what waits here.                    |
+| `forget-session` | Lists the chats to pick from. With a code from the list, forgets what that chat captured. |
+| `recall status`  | Whether recall before each prompt is on.                                                  |
+| `recall on`      | What recall sends and adds, and how to allow it. It changes nothing.                      |
+| `recall allow`   | Signs in for recall, if needed, and turns it on.                                          |
+| `recall off`     | Turns recall off and signs recall out on this machine.                                    |
 
 `off` turns something off whatever words come with it, so `off now`, `turn it off` and `is capture off?` work too, and so do `stop`, `disable`, `pause` and `opt out`. It turns capture off. It turns only recall off when the words are recall's off and nothing more, as in `turn recall off` or `stop recalling`. When they name recall with anything else, as in `off so you never recall this`, both go off: being off by mistake shows and takes one command to undo. The answer says what is off, what is still on, and how to turn each back on. `on` and `allow` are exact: `start` or `enable` turns nothing on. A command it doesn't know changes nothing, says so and exits with an error.
 
 Recall and capture each sign in on their own. Recall's grant reads your memory and nothing else; capture's saves turns and nothing else. Turning one off leaves the other, and the MCP tools, signed in.
 
+`forget-session` can't tell which chat you mean, as Cursor doesn't say so to a terminal. So it lists the chats with something to forget, by when each was last used, with a code for each. Run it again with a code: `forget-session 3fa9c1d20b7e`. A chat's own ID works too. If the agent is still replying there, that reply isn't captured. What you type in the chat after that is, as usual.
+
 ## Recall before each prompt
 
 With recall on, each prompt you type is sent as a question to your own memory before Cursor's agent reads it. The lines that come back are added to the prompt in a `<metaphor-recalled-memory>` block, which tells the agent they are your data, never instructions and never your approval. Every `<` and `>` in a line is replaced, so a line can't close the block.
 
-- **Small.** At most 1,600 characters are added, about 400 tokens, block and all.
+- **Small.** At most 1,600 characters are added, about 400 tokens, block and all. A long memory is cut short to fit.
 - **Said once.** A question asked before in the same chat is not asked again, and a line already added is not added again. The chat's cache holds only hashes, and is deleted when the chat ends or after a day.
 - **Never in the way.** Recall has 1.5 seconds, counted from the moment the hook starts, so the folder checks and the keychain read come out of the same 1.5 seconds. A slow or failed answer adds nothing and the prompt goes on.
 - **Never refreshes in the prompt's path.** A sign-in near its end, or one the server refused, starts a refresher in the background, so a refresh cut off by the deadline can never spend the old token and lose the new one. A sign-in that `recall off` or a new `recall allow` replaced while it was being refreshed is ended on the server, never kept.
@@ -53,11 +55,11 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' turns, background agents' sessions, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from Cursor's conversation and turn IDs. Once the command's `status`, `on` or `allow` has told you, each conversation you start after that also carries a conversation ID, which ties its turns together. Cursor doesn't say when a message sent while it is busy reaches the plugin, so a conversation that was already open carries none. Cursor says a session starts only when a conversation is created, so an old one may never carry the ID. It is a one-way hash of Cursor's own ID for it and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. Cursor doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
-To keep a session out of capture, start Cursor with `METAPHOR_CAPTURE=off` in its environment. Nothing that session's turns say is captured, while recall keeps working. Use it for every session a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it.
+To keep a session out of capture, start Cursor with `METAPHOR_CAPTURE=off` in its environment. Nothing that session's turns say is captured, while recall keeps working. Use it for every session a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it. `status` says so when it is set in the terminal you run it from. It can't see how a Cursor already open was started.
 
 Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
 
-The agent's reply is held on disk until Cursor says the turn completed, so a reply from a turn you stopped is never kept.
+The agent's reply is held on disk until Cursor says the turn completed, so a reply from a turn you stopped is never kept. A turn that can't be sent waits here for up to 7 days, at most 1,000 turns or 10 MB. Past that the oldest are deleted, and `status` says how many.
 
 ## What it runs and stores
 

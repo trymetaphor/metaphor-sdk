@@ -47,6 +47,12 @@ export interface Host {
     raw: string,
   ) => boolean;
   /**
+   * Set for an agent that may give two prompts one turn ID, such as a message sent while it
+   * replies: each then gets a key of its own (spool.ts, spoolPrompt). Unset, a prompt under a turn
+   * ID seen before is the same one sent or edited again, and replaces it.
+   */
+  readonly promptsShareTurn?: true;
+  /**
    * The remotes of the repo at `root`, normalized, or undefined when they aren't known, which
    * denies the turn. Unset, git is run for them, synchronously: a host whose hooks run inside the
    * agent's own process reads them ahead of time instead (readRemotes).
@@ -65,6 +71,7 @@ export const CLAUDE_CODE: Host = {
   attended,
   agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
   marksPastes,
+  promptsShareTurn: true,
 };
 
 let current: Host = CLAUDE_CODE;

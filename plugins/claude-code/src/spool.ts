@@ -11,9 +11,10 @@
 // and each drop is counted. Turning capture off, or a 403 `capture-off`, deletes it at once.
 //
 // Counts of skipped and dropped turns are lines appended to `counts.log`, one name a line. An
-// append of a short line is atomic, so hooks running at once don't lose each other's counts.
+// append of a short line is atomic, so hooks running at once don't lose each other's counts. The
+// turns dropped unsent are counted once more in `dropped.log`, until the person has been told.
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -122,9 +123,14 @@ export function writeAtomic(path: string, text: string): void {
 
 /** Adds one to the count `name`. */
 export function count(dataDir: string, name: Count): void {
+  addLine(dataDir, COUNTS_FILE, name);
+}
+
+/** Appends `line` to `file` in the data folder, until it holds MAX_COUNTS_BYTES. */
+function addLine(dataDir: string, file: string, line: string): void {
   mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
-  const path = join(dataDir, COUNTS_FILE);
-  // O_NOFOLLOW refuses a counts.log that is a symlink, which could append somewhere else.
+  const path = join(dataDir, file);
+  // O_NOFOLLOW refuses a file that is a symlink, which could append somewhere else.
   const fd = openSync(
     path,
     constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW,
@@ -132,12 +138,57 @@ export function count(dataDir: string, name: Count): void {
   );
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile()) throw new Error("counts.log is not a file");
+    if (!stat.isFile()) throw new Error(`${file} is not a file`);
     if (stat.size >= MAX_COUNTS_BYTES) return;
-    writeSync(fd, `${name}\n`);
+    writeSync(fd, `${line}\n`);
   } finally {
     closeSync(fd);
   }
+}
+
+/** Turns dropped unsent that the person hasn't been told of, one reason a line. */
+export const DROPPED_FILE = "dropped.log";
+/** `unsent` for a turn past the spool's limits, `refused` for one the server wouldn't take. */
+export type DropReason = "unsent" | "refused";
+
+/** Counts a turn dropped unsent: for the server, and for the person (notice.ts). */
+export function countDropped(dataDir: string, reason: DropReason): void {
+  count(dataDir, "spool_dropped");
+  try {
+    addLine(dataDir, DROPPED_FILE, reason);
+  } catch {
+    // Something else is at its place. The count above holds, and the turn being kept matters more.
+  }
+}
+
+export interface Dropped {
+  readonly unsent: number;
+  readonly refused: number;
+}
+
+/** The turns dropped unsent since the person was last told. */
+export function readDropped(dataDir: string): Dropped {
+  let lines: string[];
+  try {
+    const path = join(dataDir, DROPPED_FILE);
+    lines = lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
+  } catch {
+    return { unsent: 0, refused: 0 };
+  }
+  const of = (reason: DropReason) => lines.filter((line) => line === reason).length;
+  return { unsent: of("unsent"), refused: of("refused") };
+}
+
+/** Forgets the drops the person was told of. With more since, all are kept, to be told again. */
+export function clearDropped(dataDir: string, told: Dropped): void {
+  const now = readDropped(dataDir);
+  if (now.unsent !== told.unsent || now.refused !== told.refused) return;
+  rmSync(join(dataDir, DROPPED_FILE), { force: true });
+}
+
+/** Forgets every drop, told of or not: the person turned capture off, or someone signs in. */
+export function forgetDropped(dataDir: string): void {
+  rmSync(join(dataDir, DROPPED_FILE), { force: true });
 }
 
 /** The counts in one counts file, by name. Lines it doesn't know are ignored. */
@@ -229,7 +280,7 @@ export function enforceCaps(dataDir: string, now: number): void {
     rmSync(entry.path, { force: true });
     bytes -= entry.size;
     left -= 1;
-    count(dataDir, "spool_dropped");
+    countDropped(dataDir, "unsent");
   }
 }
 
@@ -241,8 +292,41 @@ export function spool(dataDir: string, turn: SpooledTurn): void {
 }
 
 /**
+ * Spools a prompt for an agent that may give two prompts one turn ID, and returns the key it got.
+ * The first takes `keyAt(0)`, and one with other words the next key no other has. `claim` says who
+ * has a key (ledger.ts, claimKey). The same words under one turn ID are that prompt again: they are
+ * spooled once more only while `used`, the keys known to be spooled, lacks theirs. Where the ledger
+ * can't say, the prompts still waiting say which keys are taken.
+ */
+export function spoolPrompt(
+  dataDir: string,
+  prompt: SpooledTurn,
+  keyAt: (nth: number) => TurnKey,
+  claim: (key: TurnKey, words: string) => "mine" | "again" | "taken" | "unknown",
+  used: ReadonlySet<TurnKey>,
+): TurnKey {
+  const words = createHash("sha256")
+    .update(JSON.stringify([prompt.session, prompt.turn, prompt.text]), "utf8")
+    .digest("hex");
+  for (let nth = 0; ; nth += 1) {
+    const key = keyAt(nth);
+    const claimed = claim(key, words);
+    if (claimed === "taken") continue;
+    if (claimed === "unknown") {
+      const waits = spooled(dataDir).find((turn) => turn.key === key);
+      if (waits !== undefined && waits.text !== prompt.text) continue;
+    }
+    if (claimed !== "again" || !used.has(key)) spool(dataDir, { ...prompt, key });
+    return key;
+  }
+}
+
+/**
  * Deletes each turn typed under another sign-in than the one kept now, which `markNow` reads after
  * the turns are listed: a caller that stalled while someone signed in deletes none of theirs.
+ *
+ * It isn't counted with the turns deleted unsent. The person here now may be someone else, who
+ * mustn't learn that another person's turns waited here.
  */
 export function dropOthers(
   dataDir: string,
@@ -321,17 +405,17 @@ export function unspoolSent(dataDir: string, turns: Iterable<SpooledTurn>): void
 }
 
 /**
- * Removes the turns spooled under `keys`, whatever they hold, and returns how many there were.
+ * Removes the turns spooled under `keys`, whatever they hold, and returns the keys of those there were.
  * A forget-session runs this, under the sender lock, so no send has them out.
  */
-export function dropKeys(dataDir: string, keys: Iterable<TurnKey>): number {
+export function dropKeys(dataDir: string, keys: Iterable<TurnKey>): ReadonlySet<TurnKey> {
   const dir = spoolDir(dataDir);
-  let dropped = 0;
+  const dropped = new Set<TurnKey>();
   for (const key of keys) {
     if (!isTurnKey(key)) continue;
     try {
       unlinkSync(join(dir, `${key}.json`));
-      dropped += 1;
+      dropped.add(key);
     } catch {
       // Sent already, or never spooled.
     }

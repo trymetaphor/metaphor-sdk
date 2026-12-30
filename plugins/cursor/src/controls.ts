@@ -17,6 +17,7 @@ import {
   offTargets,
   runCommand,
   runOff,
+  type SessionId,
   standing,
   tooLong,
   tooLongText,
@@ -34,7 +35,7 @@ import {
 import { clearedAround } from "@metaphorlabs/plugin-core/recall-late";
 import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { CURSOR } from "./host.ts";
-import { dropAll } from "./pending.ts";
+import { dropAll, dropReplies, heldReplies } from "./pending.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -77,6 +78,11 @@ export async function commandOutput(
         dataDir,
         session,
         store: storeOf(dataDir, "capture"),
+        env,
+        held: {
+          list: () => heldReplies(dataDir),
+          drop: (is: (session: SessionId) => boolean) => dropReplies(dataDir, is),
+        },
         ...(options.onNotice === undefined ? {} : { onNotice: options.onNotice }),
       };
       // What recall holds here, or is still asking for, may be what the command forgets.

@@ -142,7 +142,7 @@ describe("Codex's capture controls", () => {
     const context = { dataDir, session: undefined, store: new GrantStore(dataDir) };
     expect(await runCommand(["on"], context)).toContain("what you and Codex say");
     expect(await runCommand(["forget-session"], context)).toBe(
-      "No session to forget: run this inside a Codex session.",
+      "No session here has captured turns to forget.",
     );
   });
 });

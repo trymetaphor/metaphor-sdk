@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
+//   src/recall-cache.ts 15ed2575834d87750d45b6e13326de8cd8c7760f
 //   src/recall-late.ts 74aac2f38795fc2a448c939ab3c6da101124be32
 
-import { C as signInNow, T as stillSignedIn, _t as discardCached, bt as readChecked, gt as discard, ht as cacheDir, k as writeWhole, o as ask, vt as madeCacheDir, y as recallOn, yt as posix } from "./recall.mjs";
+import { A as cutLine, C as signInNow, Ct as readChecked, St as posix, T as stillSignedIn, bt as discardCached, j as fitLines, k as writeWhole, o as ask, vt as cacheDir, xt as madeCacheDir, y as recallOn, yt as discard } from "./recall.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, ftruncateSync, linkSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
@@ -28,6 +28,10 @@ const MAX_CACHE_FILE_BYTES = 16384;
 /** The most lines a cache file may hold, and the longest line. */
 const MAX_CACHED_LINES = 40;
 const MAX_LINE_CHARS = 2e3;
+/** The most characters of lines kept: well over a block's, and within a file's bytes in any script. */
+const MAX_CACHED_CHARS = 5e3;
+/** What is kept of `lines`: long ones cut short, never left out while a later one is kept. */
+const cachedLines = (lines) => fitLines(lines.slice(0, 40).map((line) => cutLine(line, MAX_LINE_CHARS)), MAX_CACHED_CHARS);
 const ID_CHARS = 32;
 const ID = /^[0-9a-f]{32}$/;
 const SESSION$1 = /^[A-Za-z0-9_-]{1,128}$/;
@@ -256,7 +260,7 @@ function keptBeforeForget(raw, dataDir, platform) {
 */
 function putCarry(dataDir, session, gid, lines, now, mark, platform = process.platform) {
 	if (!SESSION$1.test(session) || !ID.test(gid)) return false;
-	const kept = linesIn(lines.slice(0, 40).filter((l) => l.length <= MAX_LINE_CHARS));
+	const kept = linesIn(cachedLines(lines));
 	if (kept === void 0 || kept.length === 0) return false;
 	const dir = madeCacheDir(dataDir, [CARRY_DIR], platform);
 	return dir !== void 0 && writeSafe(dir, `${session}.json`, {
@@ -297,7 +301,7 @@ function dropCarry(dataDir, session) {
 function putBrief(dataDir, gid, lines, now, mark, platform = process.platform) {
 	if (!ID.test(gid)) return false;
 	if (currentGrantId(dataDir, platform) !== gid) return false;
-	const kept = linesIn(lines.slice(0, 40).filter((l) => l.length <= MAX_LINE_CHARS));
+	const kept = linesIn(cachedLines(lines));
 	if (kept === void 0) return false;
 	const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
 	if (dir === void 0) return false;

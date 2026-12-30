@@ -4,7 +4,7 @@
 //   src/stdin.ts d500cb9796fe0a91cf83d1279715e2146d8b5c73
 //   src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
 
-import { m as writeAtomic, v as sessionIdOf } from "./spool.mjs";
+import { T as sessionIdOf, x as writeAtomic } from "./spool.mjs";
 import { isAbsolute, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";

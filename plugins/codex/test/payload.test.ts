@@ -91,7 +91,11 @@ describe("reading a Codex hook input", () => {
   });
 
   it("ignores a turn longer than a hook reads, as Claude Code's does", () => {
-    expect(codexInputOf(userPromptSubmit({ prompt: "x".repeat(1_000_001) }))).toBe("ignore");
+    // Its text isn't kept, but the reply to it may be.
+    expect(codexInputOf(userPromptSubmit({ prompt: "x".repeat(1_000_001) }))).toMatchObject({
+      kind: "prompt",
+      text: "",
+    });
   });
 
   it("reads only own fields, not ones on the prototype", () => {

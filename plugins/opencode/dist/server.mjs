@@ -1,7 +1,7 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   ../claude-code/src/refresh.ts 4eae8916ebe6d5ffda16d29892e540df882e8aca
+//   ../claude-code/src/refresh.ts ee185eb635db19e23c7f95246e630db48c306c5c
 //   ../claude-code/src/session-context.ts 4f28b9e4908bf7b27c150f209f5a336e42c86705
 //   ../core/src/refresh.ts c09fb55008082c3038450b6ef466320c8c54a7b4
 //   ../core/src/session-context.ts 1f84502ece9cb41ed0c0c3e2adb0c5ac0c905d86
@@ -9,7 +9,7 @@
 //   src/plugin.ts ea2a13b7a009c706ee2f4f5056e2baeb45dbd965
 //   src/server.ts a3fe18d7448c525932eb4225cc8ae62c1e306a2c
 
-import { Bt as count, C as clearRefused, D as recallOn, E as recallFor, Et as revoke, Ft as remotesNeeded, Gt as useHost, Ht as sessionIdOf, It as remotesRootOf, L as pluginDataDir, Lt as signedIn, Mt as captureEnvOff, N as wasRefused, Nt as readControls, O as recallTurnedOff, Ot as handle, Pt as readRemotes, Tt as refresh, Ut as turnKey, Vt as promptIdOf, _t as takeLock, a as eraseChecks, b as RECALL_DEADLINE_MS, ft as RECALL_LOCK, gt as runSender, ht as claimSpend, i as dropLate, jt as CAPTURE_ENV, n as OPENCODE, s as clearRecallContent, t as ATTENDED_ENV, v as MAX_INJECTED_CHARS, vt as GrantReplacedError, wt as RECALL_SCOPE, x as REFRESH_MARGIN_MS, xt as recallSignedIn, y as RECALLED_TAG, yt as GrantStore, zt as SPOOL_DIR } from "./host.mjs";
+import { At as handle, C as clearRefused, Ct as recallSignedIn, D as recallOn, Dt as refresh, E as recallFor, Et as RECALL_SCOPE, Ft as readControls, Gt as turnKey, Ht as count, It as readRemotes, L as pluginDataDir, Lt as remotesNeeded, N as wasRefused, Nt as CAPTURE_ENV, O as recallTurnedOff, Ot as revoke, Pt as captureEnvOff, Rt as remotesRootOf, St as keepRenewal, Ut as promptIdOf, Vt as SPOOL_DIR, Wt as sessionIdOf, _t as runSender, a as eraseChecks, b as RECALL_DEADLINE_MS, bt as GrantStore, ft as RECALL_LOCK, gt as holdSpend, ht as claimSpend, i as dropLate, n as OPENCODE, qt as useHost, s as clearRecallContent, t as ATTENDED_ENV, v as MAX_INJECTED_CHARS, vt as takeLock, x as REFRESH_MARGIN_MS, y as RECALLED_TAG, yt as GrantReplacedError, zt as signedIn } from "./host.mjs";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -45,12 +45,15 @@ async function refreshRecall(options) {
 		switch (result.kind) {
 			case "refreshed":
 				clearRefused(dataDir);
+				holdSpend(spend);
 				return await keep(options, lock, {
 					noted,
 					ended
 				}, kept, result.grant, fetchFn, now);
 			case "signed-out":
 				clearRefused(dataDir);
+				if (!lock.held()) return "replaced";
+				store.markLost();
 				if (!await store.remove(lock.held)) return "replaced";
 				clearRecallContent(dataDir);
 				dropLate(dataDir);
@@ -78,13 +81,15 @@ async function keep(options, lock, before, kept, next, fetchFn, now) {
 		return "off";
 	}
 	try {
-		await store.write(next, lock.held, before);
+		await keepRenewal(store, next, lock.held, before, options.sleep);
 	} catch (error) {
 		if (error instanceof GrantReplacedError) {
 			await revoke(fetchFn, next);
 			return "replaced";
 		}
 		await revoke(fetchFn, next);
+		if (!lock.held()) return "replaced";
+		store.markLost();
 		if (!await store.remove(lock.held)) return "replaced";
 		clearRecallContent(dataDir);
 		dropLate(dataDir);

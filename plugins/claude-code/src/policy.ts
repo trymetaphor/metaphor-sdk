@@ -157,6 +157,13 @@ export function turnedOff(dataDir: string): boolean {
   return existsSync(join(dataDir, OFF_FILE));
 }
 
+/**
+ * Whether what waits must be deleted: capture is off, and not only for a controls file that can't be
+ * read just now, as one an editor has half saved. That stops capture and keeps what waits.
+ */
+export const isOff = (dataDir: string, controls: Controls): boolean =>
+  !controls.on && (controls.exclusions !== undefined || turnedOff(dataDir));
+
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */
 function isLink(path: string): boolean {
   try {

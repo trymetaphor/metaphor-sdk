@@ -402,9 +402,12 @@ describe("what a brief answer changes", () => {
 });
 
 describe("picking the lines a block holds", () => {
-  it("skips a line too long for the room left and keeps a shorter one after it", () => {
+  it("cuts a line too long for the room short, and keeps a shorter one after it", () => {
     const long = `- ${"Plan the migration. ".repeat(60).trim()}`;
     const short = "- Short saved fact.";
-    expect(pick([long, short], [], BRIEF_CHARS, BRIEF_NOTE, "brief").lines).toEqual([short]);
+    expect(pick([long, short], [], BRIEF_CHARS, BRIEF_NOTE, "brief").lines).toEqual([
+      expect.stringMatching(/^- Plan the migration\. .*…$/),
+      short,
+    ]);
   });
 });

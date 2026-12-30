@@ -20,7 +20,7 @@ Codex gives a hook no sign of whether a person is at the terminal. `codex exec` 
 ## What it runs, sends and stores
 
 - `node dist/hook.mjs` on each hook event. It prints nothing and always exits 0.
-- `node dist/command.mjs [status | on | allow | off | forget-session] --data <plugin data folder>`, run by the person in a terminal. Codex has no command only a person can run, so the model can never turn capture on.
+- `node dist/command.mjs [status | on | allow | off | forget-session] --data <plugin data folder>`, run by the person in a terminal. Codex has no command only a person can run, so the model can never turn capture on. A terminal isn't told which session is yours, so `forget-session` lists them, each with a code, and forgets the one whose code you give it.
 - `node dist/send-main.mjs`, started in the background after a reply or at the session's end. It sends the kept turns over HTTPS to the Metaphor API, with the person's own grant, and nothing else. Once `status`, `on` or `allow` has said so, each session started or resumed after that carries a conversation ID with its turns: a one-way hash of the session ID and the sign-in's client ID, so another machine or a new sign-in gets another ID. Codex keeps a prompt sent while it is busy in a queue and runs the hook when its turn starts, so a session that was already open carries none. Codex doesn't say which parts of a prompt were pasted, so nothing is sent about pastes.
 - Turns waiting to be sent, and the counts, are kept in Codex's plugin data folder (`PLUGIN_DATA`). The grant is kept in the system keychain under an account that starts with `codex`, apart from Claude Code's.
 

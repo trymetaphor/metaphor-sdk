@@ -37,6 +37,7 @@ import {
 import { join } from "node:path";
 import { cacheDir, discard, discardCached, madeCacheDir, posix, readChecked } from "./cache-dir.ts";
 import type { Grant, SessionId } from "./core.ts";
+import { cutLine, fitLines } from "./line-room.ts";
 import { writeWhole } from "./recall.ts";
 
 export const GRANT_ID_FILE = "grant-id";
@@ -57,6 +58,15 @@ export const MAX_CACHE_FILE_BYTES = 16 * 1024;
 /** The most lines a cache file may hold, and the longest line. */
 export const MAX_CACHED_LINES = 40;
 export const MAX_LINE_CHARS = 2000;
+/** The most characters of lines kept: well over a block's, and within a file's bytes in any script. */
+const MAX_CACHED_CHARS = 5000;
+
+/** What is kept of `lines`: long ones cut short, never left out while a later one is kept. */
+const cachedLines = (lines: readonly string[]): string[] =>
+  fitLines(
+    lines.slice(0, MAX_CACHED_LINES).map((line) => cutLine(line, MAX_LINE_CHARS)),
+    MAX_CACHED_CHARS,
+  );
 
 const ID_CHARS = 32;
 const ID = /^[0-9a-f]{32}$/;
@@ -387,7 +397,7 @@ export function putCarry(
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (!SESSION.test(session) || !ID.test(gid)) return false;
-  const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
+  const kept = linesIn(cachedLines(lines));
   if (kept === undefined || kept.length === 0) return false;
   const dir = madeCacheDir(dataDir, [CARRY_DIR], platform);
   return (
@@ -446,7 +456,7 @@ export function putBrief(
 ): boolean {
   if (!ID.test(gid)) return false;
   if (currentGrantId(dataDir, platform) !== gid) return false;
-  const kept = linesIn(lines.slice(0, MAX_CACHED_LINES).filter((l) => l.length <= MAX_LINE_CHARS));
+  const kept = linesIn(cachedLines(lines));
   if (kept === undefined) return false;
   const dir = madeCacheDir(dataDir, [BRIEF_DIR], platform);
   if (dir === undefined) return false;

@@ -21,6 +21,7 @@ import {
   type HookInput,
   MAX_HOOK_TEXT,
   promptIdOf,
+  promptText,
   sessionIdOf,
 } from "@metaphorlabs/claude-code-plugin/core";
 
@@ -137,9 +138,9 @@ export function codexInputOf(raw: unknown): CodexInput {
   const cwd = typeof fields.cwd === "string" && fields.cwd.length > 0 ? fields.cwd : undefined;
   if (event === "UserPromptSubmit") {
     const prompt = fields.prompt;
-    if (typeof prompt !== "string" || prompt.length > MAX_HOOK_TEXT) return "ignore";
+    if (typeof prompt !== "string") return "ignore";
     const subagent = fields.agent_id !== undefined || fields.agent_type !== undefined;
-    return { kind: "prompt", session, turn, cwd, subagent, text: prompt };
+    return { kind: "prompt", session, turn, cwd, subagent, text: promptText(prompt) };
   }
   const reply = fields.last_assistant_message;
   if (typeof reply !== "string" || reply.length > MAX_HOOK_TEXT) return "ignore";

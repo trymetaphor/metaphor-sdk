@@ -8,7 +8,7 @@
 import { disconnectCapture } from "./account.ts";
 import { refreshBrief } from "./brief.ts";
 import { turnOff } from "./capture.ts";
-import { heldText, turnCaptureOn, unreadableText } from "./command.ts";
+import { captureHeldText, heldText, turnCaptureOn, unreadableText } from "./command.ts";
 import {
   CaptureError,
   type Fetch,
@@ -240,7 +240,11 @@ export async function setUp(context: SetUpContext): Promise<string> {
   if (!tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
   if (!recall) lines.push(`Auto recall is off. Run ${again.recall} to turn it on.`);
   if (!capture) lines.push(`Auto capture is off. Run ${again.capture} to turn it on.`);
-  const held = recall || capture ? heldText(dataDir, context.session, now()) : undefined;
+  const held = capture
+    ? captureHeldText({ dataDir, session: context.session, env: context.env ?? process.env }, now())
+    : recall
+      ? heldText(dataDir, context.session, now())
+      : undefined;
   if (held !== undefined) lines.push(held);
   if (capture) {
     // The page says what capture sends; this says the rest, as `allow` does.

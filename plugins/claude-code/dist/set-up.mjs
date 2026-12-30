@@ -1,15 +1,15 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/one-allow.ts ead027fbc1d4596626faf1e673f102589b04726b
+//   src/one-allow.ts 382f39d87cb56d910fed0ec1f717c834a561f7d9
 //   src/recall-command.ts 7e304d2f8e600469e8ab3189cf56162f715f55c5
-//   src/set-up.ts 9825f9820cac306e2213c96e0669becf841ed3f9
+//   src/set-up.ts 38ffdda80782bd6a703307d44a9d01294c308b4b
 
-import { $ as turnCaptureOn, B as notDeletedText, I as heldText, J as signsInOnce, K as setUpSinceText, L as holdsOff, M as alreadyOnAloneText, N as alreadyOnText, R as leftOutText, S as setRecall, U as pageText, V as notKnownText, at as withoutNothingChanged, ct as LocksLostError, dt as endKept, ft as keepOne, it as refusedText, j as UNCONFIRMED, lt as RECALL_LOCK, mt as RECALL_CACHE_DIR, nt as afterRefused, ot as disconnectCapture, pt as takeGrantLocks, q as signedInSinceText, r as RECALL_DEADLINE_MS, rt as endRefused, st as ALL_LOCKS, tt as unreadableText, y as recallOn } from "./recall.mjs";
+import { B as holdsOff, F as alreadyOnText, K as pageText, L as captureHeldText, N as UNCONFIRMED, P as alreadyOnAloneText, S as setRecall, U as notDeletedText, V as leftOutText, W as notKnownText, X as signedInSinceText, Y as setUpSinceText, Z as signsInOnce, _t as RECALL_CACHE_DIR, at as afterRefused, ct as withoutNothingChanged, dt as LocksLostError, ft as RECALL_LOCK, gt as takeGrantLocks, ht as keepOne, it as unreadableText, lt as disconnectCapture, mt as endKept, nt as turnCaptureOn, ot as endRefused, r as RECALL_DEADLINE_MS, st as refusedText, ut as ALL_LOCKS, y as recallOn, z as heldText } from "./recall.mjs";
 import { r as refreshBrief } from "./brief.mjs";
-import { A as pkcePair, C as SIGN_IN_TIMEOUT_MS, Ct as signInMark, D as exchange, E as discover, F as saidNo, G as markTold, H as turnOff, I as signIn, L as listenLoopback, M as register, N as resourceOf, O as newState, P as revoke, Q as CaptureError, R as openBrowser, S as REQUESTED_SCOPE, T as authorizeUrl, Tt as host, W as forgetTold, _ as recallSignedIn, b as RECALL_REQUESTED_SCOPE, ct as readControls, f as GrantReplacedError, ft as signedIn, k as originOf$1, m as GrantUnreadableError, mt as deleteLedgers, p as GrantStore, q as toldLine, v as CAPTURE_SCOPE, vt as markSignIn, w as answerIn, wt as toolsServeAll, xt as mayUseTools, y as PRODUCTION_ORIGIN } from "./sender.mjs";
+import { $ as toldLine, A as answerIn, B as revoke, C as recallSignedIn, E as RECALL_REQUESTED_SCOPE, F as originOf$1, Ft as mayUseTools, H as signIn, I as pkcePair, J as turnOff, Lt as signInMark, M as discover, Mt as markSignIn, N as exchange, O as REQUESTED_SCOPE, P as newState, R as register, Rt as toolsServeAll, St as deleteLedgers, T as PRODUCTION_ORIGIN, U as listenLoopback, V as saidNo, W as openBrowser, X as forgetTold, Z as markTold, _ as GrantUnreadableError, g as GrantStore, h as GrantReplacedError, ht as readControls, it as CaptureError, j as authorizeUrl, k as SIGN_IN_TIMEOUT_MS, w as CAPTURE_SCOPE, yt as signedIn, z as resourceOf, zt as host } from "./sender.mjs";
 import { A as useGrantId, T as readBrief, i as dropLate, m as clearRecallContent, y as grantIdOf } from "./recall-late.mjs";
-import { o as deleteSpool } from "./spool.mjs";
+import { m as forgetDropped, u as deleteSpool } from "./spool.mjs";
 import { t as captureOn } from "./session-context.mjs";
 import { n as noteSetUp, o as ownTools, s as toolsOwner } from "./setup-line.mjs";
 import { join } from "node:path";
@@ -493,6 +493,7 @@ var SignedOutError = class extends CaptureError {
 function dropUnsent(dataDir) {
 	try {
 		deleteSpool(dataDir);
+		forgetDropped(dataDir);
 		deleteLedgers(dataDir);
 	} catch {
 		throw new CaptureError("unsent-not-deleted");
@@ -678,7 +679,11 @@ async function setUp(context) {
 	if (!tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
 	if (!recall) lines.push(`Auto recall is off. Run ${again.recall} to turn it on.`);
 	if (!capture) lines.push(`Auto capture is off. Run ${again.capture} to turn it on.`);
-	const held = recall || capture ? heldText(dataDir, context.session, now()) : void 0;
+	const held = capture ? captureHeldText({
+		dataDir,
+		session: context.session,
+		env: context.env ?? process.env
+	}, now()) : recall ? heldText(dataDir, context.session, now()) : void 0;
 	if (held !== void 0) lines.push(held);
 	if (capture) {
 		const line = toldLine();

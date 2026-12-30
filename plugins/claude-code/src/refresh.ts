@@ -35,7 +35,8 @@ import {
 } from "./recall.ts";
 import { clearRecallContent } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
-import { GrantReplacedError } from "./token-store.ts";
+import { holdSpend } from "./sender.ts";
+import { GrantReplacedError, keepRenewal } from "./token-store.ts";
 
 export type RefreshOutcome =
   | "busy"
@@ -52,6 +53,7 @@ export interface RefreshOptions {
   readonly store: GrantStore;
   readonly fetch?: Fetch;
   readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /** Renews the kept recall grant once. A server's answer never makes it throw. */
@@ -95,10 +97,14 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
     switch (result.kind) {
       case "refreshed":
         clearRefused(dataDir);
+        holdSpend(spend);
         return await keep(options, lock, { noted, ended }, kept, result.grant, fetchFn, now);
       case "signed-out":
         clearRefused(dataDir);
         // Setup may have signed in since, and what is kept is then its own.
+        if (!lock.held()) return "replaced";
+        // First: a process that dies before the grant is gone still leaves the person told.
+        store.markLost();
         if (!(await store.remove(lock.held))) return "replaced";
         // The lines fetched under the ended sign-in go with it, and the recalls still asking.
         clearRecallContent(dataDir);
@@ -142,15 +148,17 @@ async function keep(
     return "off";
   }
   try {
-    await store.write(next, lock.held, before);
+    await keepRenewal(store, next, lock.held, before, options.sleep);
   } catch (error) {
     if (error instanceof GrantReplacedError) {
       await revoke(fetchFn, next);
       return "replaced";
     }
     // Not kept, and the old refresh token is spent: end the new grant rather than leave it live,
-    // and the person signs in again with `recall allow`.
+    // and the person is told to sign in again.
     await revoke(fetchFn, next);
+    if (!lock.held()) return "replaced";
+    store.markLost();
     if (!(await store.remove(lock.held))) return "replaced";
     clearRecallContent(dataDir);
     dropLate(dataDir);
