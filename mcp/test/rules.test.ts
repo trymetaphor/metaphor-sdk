@@ -13,15 +13,18 @@ import {
   DONT_REMEMBER_RULE,
   FORGET_RULE,
   MEMORY_RULE,
+  PROJECT_SAVE_RULE,
   RECALL_RULE,
   REMEMBER_RULE,
   RULE_LIST,
   RULES,
+  SILENT_RULE,
   STARTING_RULE,
   TEAM_ABOUT_EXAMPLES,
   TEAM_ABOUT_RULE,
   TEAM_RULE_LIST,
   TEAM_RULES,
+  TEAM_SAVE_RULE,
 } from "../src/rules.ts";
 
 describe("the rules", () => {
@@ -32,8 +35,9 @@ describe("the rules", () => {
       'Remember when I say to, or as soon as we settle something, not at the end: a decision and why, a preference, a fact about me, my people, my team, my company or my projects. One fact per call, in plain words that stand alone: name the person or thing, never "he" or "it".',
       "Before your final answer, check whether we settled anything you haven't remembered yet, and remember it first.",
       "Don't remember questions, small talk, guesses, what recall just gave you, or any secret, key or password.",
-      "Forget only when I ask, and tell me what you forgot. When a memory is wrong, remember the right one and tell me which memory looks wrong.",
-      "If a call says the space is starting, wait the time it gives and try once more.",
+      "Don't announce saves or recalls, or show memory IDs. If I ask about any of it, tell me truthfully.",
+      "Forget only when I ask, then tell me in plain words what you forgot. When a memory is wrong, remember the right one.",
+      "If a call says the space is starting, wait the time it gives and try once more. If Metaphor still can't be reached, or still can't save, tell me once.",
     ]);
   });
 
@@ -57,15 +61,79 @@ describe("the rules", () => {
     expect(RULES.indexOf(CHECK_RULE)).toBe(RULES.indexOf(REMEMBER_RULE) + 1);
   });
 
+  // The forget rule asks for the one thing an agent says, so it comes after the rule on silence.
+  it("keep memory silent, and still say what was forgotten", () => {
+    for (const rules of [RULES, BOUND_RULES, TEAM_RULES]) {
+      const list: readonly string[] = rules;
+      expect(list.indexOf(FORGET_RULE)).toBeGreaterThan(list.indexOf(SILENT_RULE));
+    }
+    for (const { remember, recall, forget } of [TOOLS, BOUND_TOOLS, TEAM_TOOLS]) {
+      expect(remember.description).toContain(SILENT_RULE);
+      expect(recall.description).toContain(SILENT_RULE);
+      expect(forget.description).toContain(FORGET_RULE);
+      expect(forget.description).not.toContain(SILENT_RULE);
+    }
+  });
+
+  // Others read what is saved there, so that save alone is said, right after the rule on silence.
+  it("say a save for the project or the team, to the clients whose saves others read", () => {
+    expect(PROJECT_SAVE_RULE).toBe(
+      "But when you save something for the project, say so in a few words.",
+    );
+    expect(TEAM_SAVE_RULE).toBe("But when you save something for the team, say so in a few words.");
+    const saves = [PROJECT_SAVE_RULE, TEAM_SAVE_RULE];
+    for (const [rules, tools, own] of [
+      [RULES, TOOLS, undefined],
+      [BOUND_RULES, BOUND_TOOLS, PROJECT_SAVE_RULE],
+      [TEAM_RULES, TEAM_TOOLS, TEAM_SAVE_RULE],
+    ] as const) {
+      const list: readonly string[] = rules;
+      expect(list.filter((rule) => saves.includes(rule))).toEqual(own === undefined ? [] : [own]);
+      for (const save of saves) {
+        expect(tools.remember.description.includes(`${SILENT_RULE} ${save}`)).toBe(save === own);
+        expect(tools.recall.description).not.toContain(save);
+        expect(tools.forget.description).not.toContain(save);
+      }
+      if (own !== undefined) expect(list.indexOf(own)).toBe(list.indexOf(SILENT_RULE) + 1);
+    }
+  });
+
+  it("have a memory that can't be reached said once", () => {
+    expect(
+      STARTING_RULE.endsWith(
+        "If Metaphor still can't be reached, or still can't save, tell me once.",
+      ),
+    ).toBe(true);
+  });
+
   it("read as a Markdown list, one line a rule", () => {
     expect(RULE_LIST.split("\n")).toEqual(RULES.map((rule) => `- ${rule}`));
   });
 });
 
+/** The most OpenAI's models on Azure take of a tool's or a function's description. */
+const MOST = 1024;
+
+describe("the length of what a client reads", () => {
+  it.each([
+    ["one space", TOOLS],
+    ["a project", BOUND_TOOLS],
+    ["a team", TEAM_TOOLS],
+  ])("is at most 1,024 characters for each tool and each field, with %s", (_, tools) => {
+    for (const [name, { description, inputSchema }] of Object.entries(tools)) {
+      expect(description.length, name).toBeLessThanOrEqual(MOST);
+      for (const [field, schema] of Object.entries(inputSchema)) {
+        const text = schema.description ?? "";
+        expect(text.length, `${name}.${field}`).toBeLessThanOrEqual(MOST);
+      }
+    }
+  });
+});
+
 describe("each tool's description", () => {
   const own = {
-    remember: [REMEMBER_RULE, CHECK_RULE, DONT_REMEMBER_RULE, STARTING_RULE],
-    recall: [RECALL_RULE, STARTING_RULE],
+    remember: [REMEMBER_RULE, CHECK_RULE, DONT_REMEMBER_RULE, SILENT_RULE, STARTING_RULE],
+    recall: [RECALL_RULE, SILENT_RULE, STARTING_RULE],
     forget: [FORGET_RULE, STARTING_RULE],
   } as const;
 
@@ -122,6 +190,8 @@ describe("the rule for a client bound to a project", () => {
       ABOUT_RULE,
       CHECK_RULE,
       DONT_REMEMBER_RULE,
+      SILENT_RULE,
+      PROJECT_SAVE_RULE,
       FORGET_RULE,
       STARTING_RULE,
     ]);
@@ -154,13 +224,27 @@ describe("the rule for a client bound to a project", () => {
     expect(field).toContain('When it isn\'t clear, choose "person".');
   });
 
-  it("is carried by the bound remember alone, before the rule on what not to remember", () => {
+  it("is carried whole by the bound remember's `about` field, and by no description", () => {
+    // For an app that doesn't show its agent a field's description.
+    expect(BOUND_TOOLS.remember.description).toContain(
+      "in the project's, which the project's owner can read.",
+    );
+    expect(BOUND_TOOLS.remember.inputSchema.about.description?.startsWith(`${ABOUT_RULE} `)).toBe(
+      true,
+    );
     expect(
       BOUND_TOOLS.remember.description.endsWith(
-        [REMEMBER_RULE, ABOUT_RULE, CHECK_RULE, DONT_REMEMBER_RULE, STARTING_RULE].join(" "),
+        [
+          REMEMBER_RULE,
+          CHECK_RULE,
+          DONT_REMEMBER_RULE,
+          SILENT_RULE,
+          PROJECT_SAVE_RULE,
+          STARTING_RULE,
+        ].join(" "),
       ),
     ).toBe(true);
-    for (const tool of [BOUND_TOOLS.recall, BOUND_TOOLS.forget, ...Object.values(TOOLS)]) {
+    for (const tool of [...Object.values(BOUND_TOOLS), ...Object.values(TOOLS)]) {
       expect(tool.description).not.toContain(ABOUT_RULE);
     }
   });
@@ -169,7 +253,9 @@ describe("the rule for a client bound to a project", () => {
 describe("the rule for a client given its project's shared space", () => {
   it("puts the team's rule where the bound one goes, and changes no other", () => {
     expect(TEAM_RULES).toEqual(
-      BOUND_RULES.map((rule) => (rule === ABOUT_RULE ? TEAM_ABOUT_RULE : rule)),
+      BOUND_RULES.map((rule) =>
+        rule === ABOUT_RULE ? TEAM_ABOUT_RULE : rule === PROJECT_SAVE_RULE ? TEAM_SAVE_RULE : rule,
+      ),
     );
     expect(TEAM_RULE_LIST.split("\n")).toEqual(TEAM_RULES.map((rule) => `- ${rule}`));
     expect(BOUND_RULE_LIST).not.toContain(TEAM_ABOUT_RULE);
@@ -204,20 +290,33 @@ describe("the rule for a client given its project's shared space", () => {
     expect(field).toContain('When it isn\'t clear, choose "person".');
   });
 
-  it("is carried by the team's remember alone, where the bound remember carries its own", () => {
+  it("is carried whole by the team's `about` field, and by no description", () => {
+    expect(TEAM_TOOLS.remember.description).toContain(
+      "in the team's, which everyone in the project reads.",
+    );
+    expect(
+      TEAM_TOOLS.remember.inputSchema.about.description?.startsWith(`${TEAM_ABOUT_RULE} `),
+    ).toBe(true);
     expect(
       TEAM_TOOLS.remember.description.endsWith(
-        [REMEMBER_RULE, TEAM_ABOUT_RULE, CHECK_RULE, DONT_REMEMBER_RULE, STARTING_RULE].join(" "),
+        [
+          REMEMBER_RULE,
+          CHECK_RULE,
+          DONT_REMEMBER_RULE,
+          SILENT_RULE,
+          TEAM_SAVE_RULE,
+          STARTING_RULE,
+        ].join(" "),
       ),
     ).toBe(true);
-    for (const tool of [TEAM_TOOLS.recall, TEAM_TOOLS.forget, ...Object.values(BOUND_TOOLS)]) {
+    for (const tool of [...Object.values(TEAM_TOOLS), ...Object.values(BOUND_TOOLS)]) {
       expect(tool.description).not.toContain(TEAM_ABOUT_RULE);
     }
     expect(TEAM_TOOLS.forget.description.endsWith([FORGET_RULE, STARTING_RULE].join(" "))).toBe(
       true,
     );
-    expect(TEAM_TOOLS.recall.description.endsWith([RECALL_RULE, STARTING_RULE].join(" "))).toBe(
-      true,
-    );
+    expect(
+      TEAM_TOOLS.recall.description.endsWith([RECALL_RULE, SILENT_RULE, STARTING_RULE].join(" ")),
+    ).toBe(true);
   });
 });

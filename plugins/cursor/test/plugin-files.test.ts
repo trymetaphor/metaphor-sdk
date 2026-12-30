@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RULE_LIST } from "@metaphorlabs/mcp/rules";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RULE_LIST } from "../../claude-code/test/shipped-rules.ts";
 import { EVENTS } from "../src/payload.ts";
 
 const ROOT = new URL("../", import.meta.url);

@@ -81,7 +81,10 @@ describe("what a tool takes", () => {
 describe("what a tool answers", () => {
   it("answers a remember with the memory's ID alone, whatever else the API sent", () => {
     const result = resultOf("remember", 201, { id: ID, ...extras });
-    expect(result).toEqual({ text: `Remembered, as ${ID}.`, isError: false });
+    expect(result).toEqual({
+      text: `Remembered. (ID for forget, not for the person unless they ask: ${ID})`,
+      isError: false,
+    });
   });
 
   it("answers a recall with each line's own words, and nothing the API sent beside them", () => {
@@ -101,9 +104,9 @@ describe("what a tool answers", () => {
     );
   });
 
-  it("answers a forget with its ID and undo time alone", () => {
+  it("answers a forget with none of what the body holds", () => {
     const result = resultOf("forget", 200, { id: ID, undo_until: null, ...extras });
-    expect(result).toEqual({ text: `Forgotten, as ${ID}.`, isError: false });
+    expect(result).toEqual({ text: "Forgotten.", isError: false });
   });
 
   it("answers a body it can't read without any of it", () => {

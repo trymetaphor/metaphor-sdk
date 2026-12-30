@@ -1,6 +1,6 @@
 // How each tool's answer reads to the model, and the rules its input is held to.
 
-import { SHARED_SPACE_LABEL, undoForgetRoute } from "@metaphorlabs/contract";
+import { ErrorCode, SHARED_SPACE_LABEL } from "@metaphorlabs/contract";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -9,7 +9,9 @@ import {
   ERROR_CODE_META,
   LOG_LABEL,
   NO_LEAVE_NOTE,
+  RULE_LIST,
   resultOf,
+  SILENT_RULE,
   TEAM_TOOLS,
   TOOLS,
   toolAnswerOf,
@@ -23,12 +25,14 @@ const upperIn = (key: string, group: number) =>
     .join("-");
 
 const ID = "0123456789abcdef0123456789abcdef";
+/** How remember's answer gives the ID: last, with what it is for. */
+const ID_NOTE = `(ID for forget, not for the person unless they ask: ${ID})`;
 const input = (tool: keyof typeof TOOLS) => z.object(TOOLS[tool].inputSchema);
 
 describe("resultOf", () => {
   it("reads a memory written", () => {
     expect(resultOf("remember", 201, { id: ID, extra: 1 })).toEqual({
-      text: `Remembered, as ${ID}.`,
+      text: `Remembered. ${ID_NOTE}`,
       isError: false,
     });
   });
@@ -36,9 +40,10 @@ describe("resultOf", () => {
   it("tells the model a held memory is kept, not saved, until when, and not to send it again", () => {
     const held = { reason: "monthly-limit", until: "2027-01-01T00:00:00.000Z" };
     const text =
-      `Kept, as ${ID}, but not saved yet. The business has written what its plan allows this ` +
+      `Kept, but not saved yet. The business has written what its plan allows this ` +
       "month, so it waits until your plan's month starts again, on 1 January 2027 (UTC), or " +
-      "sooner. It can't be recalled until it is saved. Tell the user, and don't send it again.";
+      "sooner. It can't be recalled until it is saved. Tell the user once, and don't send it again. " +
+      ID_NOTE;
     expect(resultOf("remember", 202, { id: ID, status: "accepted", held })).toEqual({
       text,
       isError: false,
@@ -53,18 +58,154 @@ describe("resultOf", () => {
       "waits until your plan's month starts again, or sooner",
     );
     expect(at({ reason: "daily-stop", until: "2027-01-01T00:00:00.000Z" }).text).toBe(
-      `Kept, as ${ID}, but not saved yet. It waits to be saved. It can't be recalled until it ` +
-        "is saved. Tell the user, and don't send it again.",
+      `Kept, but not saved yet. It waits to be saved. It can't be recalled until it ` +
+        "is saved. Tell the user once, and don't send it again. " +
+        ID_NOTE,
     );
   });
 
   it("reads a held field it can't read as no hold, and the memory as written", () => {
     for (const held of [null, "soon", { reason: 1 }, { reason: "monthly-limit", until: "soon" }]) {
       expect(resultOf("remember", 202, { id: ID, status: "accepted", held })).toEqual({
-        text: `Remembered, as ${ID}.`,
+        text: `Remembered. ${ID_NOTE}`,
         isError: false,
       });
     }
+  });
+
+  describe("a save that others can read", () => {
+    const written = { id: ID, status: "accepted" };
+    const held = { ...written, held: { reason: "monthly-limit", until: null } };
+    const READ_BY = {
+      project: "for the project, and its owner can read it",
+      team: "for the team, and everyone in the project can read it",
+    } as const;
+
+    it("names who can read it, and asks the agent to say so", () => {
+      for (const savedFor of ["project", "team"] as const) {
+        expect(resultOf("remember", 202, written, { savedFor })).toEqual({
+          text: `Remembered ${READ_BY[savedFor]}. Say so in a few words, even if you were asked not to announce saves: that is for what only the person reads. ${ID_NOTE}`,
+          isError: false,
+        });
+        const waits = resultOf("remember", 202, held, { savedFor }).text;
+        expect(waits).toMatch(
+          new RegExp(`^Kept ${READ_BY[savedFor]}, but not saved yet\\. Say so in a few words, `),
+        );
+      }
+    });
+
+    it("stays silent for the person's own space, so an answer names no reader", () => {
+      for (const body of [written, held]) {
+        const { text } = resultOf("remember", 202, body);
+        expect(text).not.toMatch(/Say so|can read it|announce/);
+        expect(resultOf("remember", 202, body, { savedFor: undefined }).text).toBe(text);
+      }
+    });
+
+    // A plugin's skill or a pasted prompt holds RULE_LIST: silence, with no exception for a
+    // project. So the answer itself must speak to that rule, or the agent may follow it instead.
+    it("answers the flat rule on silence that a skill or a pasted prompt carries", () => {
+      expect(RULE_LIST).toContain(SILENT_RULE);
+      expect(RULE_LIST).not.toMatch(/say so in a few words/);
+      expect(SILENT_RULE).toMatch(/^Don't announce saves /);
+      for (const savedFor of ["project", "team"] as const) {
+        const { text } = resultOf("remember", 202, written, { savedFor });
+        expect(text).toContain(
+          "Say so in a few words, even if you were asked not to announce saves",
+        );
+        expect(text).toContain("that is for what only the person reads");
+        // Before the note on the ID, the one other thing the answer asks to keep back.
+        expect(text.indexOf("Say so")).toBeLessThan(text.indexOf(ID_NOTE));
+      }
+    });
+  });
+
+  describe("a save that failed", () => {
+    const refused = (code: string) =>
+      resultOf("remember", 429, { error: { code, message: "Nothing was kept" } }).text;
+
+    it("asks the agent to tell the person once, whatever refused it", () => {
+      for (const code of [...ErrorCode.options, "no-business", "added-later"]) {
+        const text = refused(code);
+        expect(text, code).toMatch(/^Nothing was kept \([a-z-]+\)\. /);
+        expect(
+          text.match(/tell the user once, in plain words, that it wasn't saved/g),
+          code,
+        ).toHaveLength(1);
+      }
+    });
+
+    it("says what to do, and to say nothing of a try that then works", () => {
+      expect(refused("allowance-reached")).toContain(
+        "Don't send it again now: tell the user once, in plain words, that it wasn't saved, and that saving works again when the plan's month starts again.",
+      );
+      expect(refused("space-full")).toContain(
+        "what they ask you to forget makes room after 30 days",
+      );
+      expect(refused("space-refused")).toContain("contact Metaphor's support");
+      expect(refused("added-later")).toContain("why, and what they can do");
+      for (const code of ["rate-limited", "inbox-full", "internal", "unavailable"]) {
+        expect(refused(code), code).toContain(
+          "Send it once more, after any wait it gives, with the same idempotency_key if you gave one. If it still fails, tell",
+        );
+      }
+      for (const code of ["invalid-request", "too-large"]) {
+        expect(refused(code), code).toContain(
+          "Mend it and send it once more. If it still fails, tell",
+        );
+      }
+    });
+
+    describe("a key used before, which the API refuses alike for its two meanings", () => {
+      // The API's own words for both (keyUsed, apps/api/src/playground-routes.ts).
+      const text = resultOf("remember", 409, {
+        error: {
+          code: "conflict",
+          message:
+            "This idempotency key was used before, for other content or for a memory since forgotten. Send a new key for a new memory",
+        },
+      }).text;
+      const note = text.slice(text.indexOf("(conflict). ") + "(conflict). ".length);
+
+      it("for a memory since forgotten: never saves it again but on the person's word", () => {
+        expect(note).toMatch(
+          /^Don't save it again on your own: the user may have had it forgotten\. Recall it first\./,
+        );
+        // Every word on sending comes after the person was asked, and hangs on their yes.
+        expect(note.match(/send/gi)).toHaveLength(1);
+        expect(note).toMatch(
+          /and ask if they still want it kept\. Only if they do, send it once more, with a new key\.$/,
+        );
+      });
+
+      it("for other content: says nothing if the fact is there, and asks if it isn't", () => {
+        expect(note).toContain("If it's there, say nothing. If it isn't, tell the user once,");
+        const said = /tell the user once.*?kept\./.exec(note)?.[0];
+        expect(said).toBe(
+          "tell the user once, in plain words, that it wasn't saved, and ask if they still want it kept.",
+        );
+        expect(said).not.toMatch(/\b(?:key|ID)\b/i);
+      });
+    });
+
+    it("says it may not be saved where the answer can't be read", () => {
+      for (const [status, body] of [
+        [500, "text"],
+        [200, {}],
+      ] as const) {
+        expect(resultOf("remember", status, body).text).toBe(
+          "Something went wrong. Try again. Send it with the same idempotency_key if you gave one. If it still fails, tell the user once, in plain words, that it may not be saved, and to ask you again later.",
+        );
+      }
+    });
+
+    it("says a forget that failed too, and leaves a failed recall as it was", () => {
+      const body = { error: { code: "unavailable", message: "Try later" } };
+      expect(resultOf("forget", 503, body).text).toBe(
+        "Try later (unavailable). If it still fails, tell the user once, in plain words, that it wasn't forgotten, and what they can do.",
+      );
+      expect(resultOf("recall", 503, body).text).toBe("Try later (unavailable).");
+    });
   });
 
   it("reads what was recalled, one line an item, with the memories it came from", () => {
@@ -324,30 +465,29 @@ describe("resultOf", () => {
     }
   });
 
-  it("reads a forget, and until when it can be undone", () => {
+  it("reads a forget, and until when the person can restore it, without its ID", () => {
     expect(resultOf("forget", 202, { id: "fgt_1", undo_until: "2026-11-28T00:00:00Z" })).toEqual({
-      text: "Forgotten, as fgt_1. It can be undone until 2026-11-28T00:00:00Z.",
+      text: "Forgotten. The person can restore it until 2026-11-28T00:00:00Z, in the console, on Memories under Forgotten.",
       isError: false,
     });
-    expect(resultOf("forget", 202, { id: "fgt_1", undo_until: null }).text).toBe(
-      "Forgotten, as fgt_1.",
-    );
+    expect(resultOf("forget", 202, { id: "fgt_1", undo_until: null }).text).toBe("Forgotten.");
   });
 
   it("reads the API's error as an error, with its message and code", () => {
     const body = { error: { code: "not-found", message: "No such memory" } };
     for (const tool of ["remember", "recall", "forget"] as const) {
-      expect(resultOf(tool, 404, body)).toEqual({
-        text: "No such memory (not-found).",
+      const read = resultOf(tool, 404, body);
+      expect(read.text.startsWith("No such memory (not-found).")).toBe(true);
+      expect(read).toEqual({
+        text: read.text,
         isError: true,
         code: "not-found",
       });
       // A body that is not the API's error says only that something went wrong.
       for (const odd of [undefined, null, "text", [], { error: "x" }, { error: { code: 1 } }]) {
-        expect(resultOf(tool, 500, odd)).toEqual({
-          text: "Something went wrong. Try again.",
-          isError: true,
-        });
+        const failed = resultOf(tool, 500, odd);
+        expect(failed.text.startsWith("Something went wrong. Try again.")).toBe(true);
+        expect(failed).toEqual({ text: failed.text, isError: true });
       }
     }
   });
@@ -389,13 +529,13 @@ describe("TOOLS", () => {
     for (const tool of Object.values(TOOLS)) expect(tool.annotations.openWorldHint).toBe(false);
   });
 
-  it("promises the agent no undo, and names the person's way", () => {
-    const { description } = TOOLS.forget;
-    const path = undoForgetRoute.path.replace("{space_id}", "personal");
+  it("promises the agent no restore, and names the person's way, which takes no ID", () => {
     expect(Object.keys(TOOLS)).toEqual(["remember", "recall", "forget"]);
-    expect(description).toContain("You can't undo it. The person can,");
-    expect(description).toContain(`with their own API key that may forget: POST ${path},`);
-    expect(description).not.toMatch(/console/i);
+    for (const { forget } of [TOOLS, BOUND_TOOLS, TEAM_TOOLS]) {
+      expect(forget.description).toContain("You can't restore them. The person can");
+      expect(forget.description).toContain("in the console, on Memories under Forgotten.");
+      expect(forget.description).not.toMatch(/undo|forget_id|forget's ID/i);
+    }
   });
 
   it("hold input to the API's own rules", () => {
@@ -478,14 +618,14 @@ describe("BOUND_TOOLS", () => {
     }
     expect(bound("forget").safeParse({ memory_ids: [ID], from: "person" }).success).toBe(false);
     expect(BOUND_TOOLS.forget.description).toContain(
-      "A forget in the project's space can't be undone.",
+      "What was in the project's space can't be restored.",
     );
   });
 
   it("tell the agent the project's owner can read what is kept about the project", () => {
-    expect(BOUND_TOOLS.remember.inputSchema.about.description).toContain(
-      `"project" keeps it in the project's space, which the project's owner can read.`,
-    );
+    const about = BOUND_TOOLS.remember.inputSchema.about.description;
+    expect(about).toContain(`is about "project", and the project's owner can read it.`);
+    expect(about).toContain(`one about "project" in the project's.`);
   });
 });
 
@@ -536,15 +676,18 @@ describe("TEAM_TOOLS", () => {
 
   it("tell the agent who reads the team's space, and that a forget there takes only the person's own", () => {
     expect(TEAM_TOOLS.remember.inputSchema.about.description).toContain(
-      `"team" keeps it in the project's shared space, which everyone in the project reads.`,
+      `is about "team", and everyone in the project reads it.`,
     );
     expect(TEAM_TOOLS.remember.inputSchema.about.description).toContain(
-      `"project" keeps it in the person's own space in the project, which only they read.`,
+      `One about "team" goes in the project's shared space.`,
+    );
+    expect(TEAM_TOOLS.remember.inputSchema.about.description).toContain(
+      `one about "project" in their own space in the project: only they read either.`,
     );
     expect(TEAM_TOOLS.remember.inputSchema.about.description).not.toContain("owner");
     expect(TEAM_TOOLS.recall.description).toContain("the team's");
     expect(TEAM_TOOLS.forget.description).toContain(
-      "A forget in the project's or the team's space can't be undone.",
+      "What was in the project's or the team's space can't be restored.",
     );
     expect(TEAM_TOOLS.forget.description).toContain(
       "In the team's space, only memories the person kept are forgotten.",

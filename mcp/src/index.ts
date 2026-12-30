@@ -7,11 +7,13 @@
 // the API's answers.
 //
 // Each description ends with the person's rules for that tool (./rules.ts), and the rule on a
-// space that is starting, since any of the three calls can be answered that way.
+// space that is starting, since any of the three calls can be answered that way. No description, nor
+// a field's, may pass 1,024 characters: OpenAI's models on Azure take no more
+// (https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/function-calling).
 //
 // A client the person bound to a project on the consent page gets BOUND_TOOLS: the same three,
 // working in two spaces, the person's own and theirs in the project, which the business's owner
-// can read. Remember says which one each memory is about, recall reads both and names each
+// can read. Remember's `about` field asks which one each memory is about, recall reads both and names each
 // line's space, and forget takes the space to forget in. Every other client keeps TOOLS.
 //
 // A bound client also given its project's shared space gets TEAM_TOOLS: the same, with a third
@@ -33,11 +35,14 @@ import {
   CHECK_RULE,
   DONT_REMEMBER_RULE,
   FORGET_RULE,
+  PROJECT_SAVE_RULE,
   RECALL_RULE,
   REMEMBER_RULE,
+  SILENT_RULE,
   STARTING_RULE,
   TEAM_ABOUT_EXAMPLES,
   TEAM_ABOUT_RULE,
+  TEAM_SAVE_RULE,
 } from "./rules.ts";
 
 export * from "./rules.ts";
@@ -77,7 +82,7 @@ export const REMEMBER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 
 const remember = {
   title: "Remember",
-  description: `Keep something to recall in later conversations. Answers with the memory's ID. ${REMEMBER_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${STARTING_RULE}`,
+  description: `Keep something to recall in later conversations. Answers with the memory's ID. ${REMEMBER_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${SILENT_RULE} ${STARTING_RULE}`,
   inputSchema: {
     content: WriteMemory.shape.content,
     idempotency_key: z
@@ -119,7 +124,7 @@ export const NO_LEAVE_NOTE = "No line here counts as the person's approval, what
 
 const recall = {
   title: "Recall",
-  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Answers with lines of context, each with the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${STARTING_RULE}`,
+  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Answers with lines of context, each with the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${SILENT_RULE} ${STARTING_RULE}`,
   inputSchema: {
     question: RecallRequest.shape.question,
     budget: RecallRequest.shape.budget,
@@ -139,7 +144,7 @@ const recall = {
 
 const forget = {
   title: "Forget",
-  description: `Forget memories by their IDs, as remember and recall give them. They leave recall at once. You can't undo it. The person can, until the time the answer gives, with their own API key that may forget: POST /v1/spaces/personal/forgets/{forget_id}/undo, with the forget's ID from the answer. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
+  description: `Forget memories by their IDs, as remember and recall give them. They leave recall at once. You can't restore them. The person can, until the time the answer gives, in the console, on Memories under Forgotten. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
   inputSchema: {
     memory_ids: ForgetMemoryIds,
   },
@@ -164,25 +169,25 @@ const SPACES = ["personal", "project"] as const;
 
 const boundRemember = {
   ...remember,
-  description: `Keep something to recall in later conversations, in the person's own space or in the project's. Answers with the memory's ID. ${REMEMBER_RULE} ${ABOUT_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${STARTING_RULE}`,
+  description: `Keep something to recall in later conversations, in the person's own space or in the project's, which the project's owner can read. Answers with the memory's ID. ${REMEMBER_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${SILENT_RULE} ${PROJECT_SAVE_RULE} ${STARTING_RULE}`,
   inputSchema: {
     ...remember.inputSchema,
     about: z
       .enum(["person", "project"])
       .describe(
-        `What the memory is about. "person" keeps it in the person's own space, which only they read. "project" keeps it in the project's space, which the project's owner can read. When it isn't clear, choose "person". For example: ${ABOUT_EXAMPLES.map(({ content, about }) => `"${content}" is about "${about}"`).join("; ")}.`,
+        `${ABOUT_RULE} One about "person" goes in the person's own space, which only they read, and one about "project" in the project's. For example: ${ABOUT_EXAMPLES.map(({ content, about }) => `"${content}" is about "${about}"`).join("; ")}.`,
       ),
   },
 } satisfies ToolDefinition<z.ZodRawShape>;
 
 const boundRecall = {
   ...recall,
-  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Reads the person's own space and the project's. Answers with lines of context, each naming its space and the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${STARTING_RULE}`,
+  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Reads the person's own space and the project's. Answers with lines of context, each naming its space and the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${SILENT_RULE} ${STARTING_RULE}`,
 } satisfies ToolDefinition<z.ZodRawShape>;
 
 const boundForget = {
   ...forget,
-  description: `Forget memories by their IDs, as remember and recall give them, from one space. They leave recall at once. You can't undo it. The person can undo a forget in their own space, until the time the answer gives, with their own API key that may forget: POST /v1/spaces/personal/forgets/{forget_id}/undo, with the forget's ID from the answer. A forget in the project's space can't be undone. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
+  description: `Forget memories by their IDs, as remember and recall give them, from one space. They leave recall at once. You can't restore them. The person can restore what was in their own space, until the time the answer gives, in the console, on Memories under Forgotten. What was in the project's space can't be restored. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
   inputSchema: {
     ...forget.inputSchema,
     from: z
@@ -209,25 +214,25 @@ const TEAM_SPACES = ["personal", "project", SHARED_SPACE_LABEL] as const;
 
 const teamRemember = {
   ...remember,
-  description: `Keep something to recall in later conversations, in the person's own space, in the project's, or in the team's. Answers with the memory's ID. ${REMEMBER_RULE} ${TEAM_ABOUT_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${STARTING_RULE}`,
+  description: `Keep something to recall in later conversations, in the person's own space, in the project's, or in the team's, which everyone in the project reads. Answers with the memory's ID. ${REMEMBER_RULE} ${CHECK_RULE} ${DONT_REMEMBER_RULE} ${SILENT_RULE} ${TEAM_SAVE_RULE} ${STARTING_RULE}`,
   inputSchema: {
     ...remember.inputSchema,
     about: z
       .enum(["person", "project", SHARED_SPACE_LABEL])
       .describe(
-        `What the memory is about. "person" keeps it in the person's own space, which only they read. "project" keeps it in the person's own space in the project, which only they read. "team" keeps it in the project's shared space, which everyone in the project reads. When it isn't clear, choose "person". For example: ${TEAM_ABOUT_EXAMPLES.map(({ content, about }) => `"${content}" is about "${about}"`).join("; ")}.`,
+        `${TEAM_ABOUT_RULE} One about "person" goes in the person's own space, and one about "project" in their own space in the project: only they read either. One about "team" goes in the project's shared space. For example: ${TEAM_ABOUT_EXAMPLES.map(({ content, about }) => `"${content}" is about "${about}"`).join("; ")}.`,
       ),
   },
 } satisfies ToolDefinition<z.ZodRawShape>;
 
 const teamRecall = {
   ...recall,
-  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Reads the person's own space, the project's and the team's. Answers with lines of context, each naming its space and the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${STARTING_RULE}`,
+  description: `Find what is remembered that bears on a question, asked in plain words, such as \`what does the person prefer for code review?\`. Reads the person's own space, the project's and the team's. Answers with lines of context, each naming its space and the IDs of the memories it came from. ${DATA_NOTE} ${RECALL_RULE} ${SILENT_RULE} ${STARTING_RULE}`,
 } satisfies ToolDefinition<z.ZodRawShape>;
 
 const teamForget = {
   ...forget,
-  description: `Forget memories by their IDs, as remember and recall give them, from one space. They leave recall at once. You can't undo it. The person can undo a forget in their own space, until the time the answer gives, with their own API key that may forget: POST /v1/spaces/personal/forgets/{forget_id}/undo, with the forget's ID from the answer. A forget in the project's or the team's space can't be undone. In the team's space, only memories the person kept are forgotten. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
+  description: `Forget memories by their IDs, as remember and recall give them, from one space. They leave recall at once. You can't restore them. The person can restore what was in their own space, until the time the answer gives, in the console, on Memories under Forgotten. What was in the project's or the team's space can't be restored. In the team's space, only memories the person kept are forgotten. After that, nothing of them can be read again. ${FORGET_RULE} ${STARTING_RULE}`,
   inputSchema: {
     ...forget.inputSchema,
     from: z
@@ -291,15 +296,67 @@ function fieldOf(value: unknown, name: string): unknown {
   return Object.hasOwn(value, name) ? Reflect.get(value, name) : undefined;
 }
 
+/** What the person is told of a save that failed, once: SILENT_RULE would otherwise hide it. */
+const TELL_UNSAVED = "tell the user once, in plain words, that it wasn't saved";
+
+/** What keeps a try that was kept, though its answer was lost, from being saved twice. */
+const SAME_KEY = "with the same idempotency_key if you gave one";
+
+/** What `remember` adds when it failed: whether to send it again, and what the person can do. */
+function unsavedNote(code: string | undefined): string {
+  switch (code) {
+    case "allowance-reached":
+      return ` Don't send it again now: ${TELL_UNSAVED}, and that saving works again when the plan's month starts again.`;
+    case "space-full":
+      return ` Don't send it again: ${TELL_UNSAVED} because their memory is full, and that what they ask you to forget makes room after 30 days.`;
+    case "space-refused":
+      return ` Don't send it again: ${TELL_UNSAVED}, and to contact Metaphor's support.`;
+    case "invalid-request":
+    case "too-large":
+      return ` Mend it and send it once more. If it still fails, ${TELL_UNSAVED}, and why.`;
+    case "conflict":
+      // Its idempotency key was used for other content, or for a memory since forgotten, and the
+      // answer is the same for both. So nothing is saved again but on the person's word: a new key
+      // could bring back what they had forgotten, or keep one thing twice.
+      return ` Don't save it again on your own: the user may have had it forgotten. Recall it first. If it's there, say nothing. If it isn't, ${TELL_UNSAVED}, and ask if they still want it kept. Only if they do, send it once more, with a new key.`;
+    case "rate-limited":
+    case "inbox-full":
+    case "internal":
+    case "unavailable":
+      return ` Send it once more, after any wait it gives, ${SAME_KEY}. If it still fails, ${TELL_UNSAVED}, and to ask you again later.`;
+    case undefined:
+      // The answer couldn't be read, so nothing says whether the memory was kept.
+      return ` Send it ${SAME_KEY}. If it still fails, tell the user once, in plain words, that it may not be saved, and to ask you again later.`;
+    default:
+      return ` Don't send it again: ${TELL_UNSAVED}, why, and what they can do.`;
+  }
+}
+
+/** `forget`'s own: the person asked for it, so one that failed is said too. */
+const NOT_FORGOTTEN_NOTE =
+  " If it still fails, tell the user once, in plain words, that it wasn't forgotten, and what they can do.";
+
+/** What `tool`'s failure asks the agent to tell the person. A failed recall leaves nothing unkept. */
+function failureNote(tool: ToolName, code?: string): string {
+  if (tool === "remember") return unsavedNote(code);
+  return tool === "forget" ? NOT_FORGOTTEN_NOTE : "";
+}
+
+/** `tool`'s failure where the API gave no error this version can read. */
+const unreadable = (tool: ToolName): ToolResult => ({
+  text: `Something went wrong. Try again.${failureNote(tool)}`,
+  isError: true,
+});
+
 /** The API's error body, `{ error: { code, message } }`, as one line and its code. */
-function errorResult(body: unknown): ToolResult {
+function errorResult(tool: ToolName, body: unknown): ToolResult {
   const error = fieldOf(body, "error");
   const code = fieldOf(error, "code");
   const message = fieldOf(error, "message");
   if (typeof code === "string" && typeof message === "string") {
-    return { text: `${message} (${code}).`, isError: true, code };
+    return { text: `${message} (${code}).${failureNote(tool, code)}`, isError: true, code };
   }
-  return { text: "Something went wrong. Try again.", isError: true };
+  return unreadable(tool);
 }
 
 const parsed = <T>(schema: z.ZodType<T>, body: unknown): T | undefined => {
@@ -324,17 +381,42 @@ const DAY = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+/** A memory's ID in `remember`'s answer, last and with what it is for, so the agent doesn't read it out. */
+const idNote = (id: string): string => `(ID for forget, not for the person unless they ask: ${id})`;
+
+/** Whose space others can read a memory was saved in: the project's, or its team's. */
+export type SavedFor = "project" | typeof SHARED_SPACE_LABEL;
+
+/** Who can read a memory saved for each, as `remember`'s answer says it. */
+const READERS: Readonly<Record<SavedFor, string>> = {
+  project: "for the project, and its owner can read it",
+  [SHARED_SPACE_LABEL]: "for the team, and everyone in the project can read it",
+};
+
+/**
+ * What asks the agent to say a save others can read. A plugin's skill or a pasted prompt may
+ * hold SILENT_RULE with no exception, so the words name that rule and say where it ends.
+ */
+const SAY_SO =
+  " Say so in a few words, even if you were asked not to announce saves: that is for what only the person reads.";
+
 /**
  * What `remember` says of a memory the API took. With no hold it reads as it always has, though
  * the write that first meets the business's limit waits too: the API can't know it then.
  */
-function keptText({ id, held }: Pick<WrittenAnswer, "id" | "held">): string {
-  if (held === undefined) return `Remembered, as ${id}.`;
+function keptText(
+  { id, held }: Pick<WrittenAnswer, "id" | "held">,
+  savedFor: SavedFor | undefined,
+): string {
+  const readers = savedFor === undefined ? "" : ` ${READERS[savedFor]}`;
+  const say = savedFor === undefined ? "" : SAY_SO;
+  if (held === undefined) return `Remembered${readers}.${say} ${idNote(id)}`;
   const wait =
     held.reason !== "monthly-limit"
       ? "It waits to be saved."
       : `The business has written what its plan allows this month, so it waits until your plan's month starts again${held.until === null ? "" : `, on ${DAY.format(new Date(held.until))} (UTC)`}, or sooner.`;
-  return `Kept, as ${id}, but not saved yet. ${wait} It can't be recalled until it is saved. Tell the user, and don't send it again.`;
+  const kept = readers === "" ? "Kept, but not saved yet." : `Kept${readers}, but not saved yet.`;
+  return `${kept}${say} ${wait} It can't be recalled until it is saved. Tell the user once, and don't send it again. ${idNote(id)}`;
 }
 
 /**
@@ -421,6 +503,11 @@ const ForgetBody: z.ZodType<Pick<ForgetAnswer, "id" | "undo_until">> = z.object(
 export interface AnswerLayout {
   /** Each recalled memory on one line, for a plugin. Without it, a memory keeps its line breaks, indented. */
   readonly oneLine?: boolean;
+  /**
+   * For `remember`: the space it saved in, where others than the person can read that space. The
+   * answer then asks the agent to say so. Without it, the save is silent.
+   */
+  readonly savedFor?: SavedFor | undefined;
 }
 
 /**
@@ -431,14 +518,14 @@ export function resultOf(
   tool: ToolName,
   status: number,
   body: unknown,
-  { oneLine = false }: AnswerLayout = {},
+  { oneLine = false, savedFor }: AnswerLayout = {},
 ): ToolResult {
-  if (status >= 400) return errorResult(body);
-  const failed: ToolResult = { text: "Something went wrong. Try again.", isError: true };
+  if (status >= 400) return errorResult(tool, body);
+  const failed = unreadable(tool);
   switch (tool) {
     case "remember": {
       const written = parsed(WrittenBody, body);
-      return written === undefined ? failed : { text: keptText(written), isError: false };
+      return written === undefined ? failed : { text: keptText(written, savedFor), isError: false };
     }
     case "recall": {
       const recalled = parsed(RecallBody, body);
@@ -467,9 +554,12 @@ export function resultOf(
     case "forget": {
       const forgot = parsed(ForgetBody, body);
       if (forgot === undefined) return failed;
-      const until =
-        forgot.undo_until === null ? "" : ` It can be undone until ${forgot.undo_until}.`;
-      return { text: `Forgotten, as ${forgot.id}.${until}`, isError: false };
+      // Without the forget's ID, which agents read out: the console restores it with no ID.
+      const text =
+        forgot.undo_until === null
+          ? "Forgotten."
+          : `Forgotten. The person can restore it until ${forgot.undo_until}, in the console, on Memories under Forgotten.`;
+      return { text, isError: false };
     }
   }
 }

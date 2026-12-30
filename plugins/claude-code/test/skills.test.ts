@@ -2,12 +2,12 @@
 // words recall's context starts with, so the model can tell recalled lines when it sees them.
 
 import { readFileSync } from "node:fs";
-import { RULE_LIST } from "@metaphorlabs/mcp/rules";
 import { describe, expect, it } from "vitest";
 import { BRIEF_NOTE } from "../src/brief.ts";
 import { CARRIED_NOTE, PROMPT_NOTE } from "../src/recall.ts";
 import { SETUP_COMMAND } from "../src/setup-command.ts";
 import { COMMAND_NAMES } from "../src/typed.ts";
+import { RULE_LIST } from "./shipped-rules.ts";
 
 const skill = (name: string): string =>
   readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");

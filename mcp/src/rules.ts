@@ -1,7 +1,8 @@
 // The rules an agent follows with Metaphor's tools, in the person's words. The same text is
 // the MCP server's instructions (apps/mcp), each tool's description (./index.ts) and Step 4
-// of the prompt the console has the person paste into their agent (apps/console). Each place
-// takes it from here, so the three can't drift apart.
+// of the prompt the console has the person paste into their agent (apps/console). ABOUT_RULE and
+// TEAM_ABOUT_RULE are in remember's `about` field instead of its description. Each place takes
+// the text from here, so they can't drift apart.
 //
 // This file imports nothing, so the console's browser bundle takes these strings alone.
 
@@ -42,16 +43,26 @@ export const CHECK_RULE =
 export const DONT_REMEMBER_RULE =
   "Don't remember questions, small talk, guesses, what recall just gave you, or any secret, key or password.";
 
+/**
+ * Memory works in silence: the person sees better answers, not reports of what was kept. It
+ * stands before FORGET_RULE, which asks for the one thing an agent does say. The forget tool's
+ * description leaves it out, so nothing there argues with that.
+ */
+export const SILENT_RULE =
+  "Don't announce saves or recalls, or show memory IDs. If I ask about any of it, tell me truthfully.";
+
 /** When to forget. */
 export const FORGET_RULE =
-  "Forget only when I ask, and tell me what you forgot. When a memory is wrong, remember the right one and tell me which memory looks wrong.";
+  "Forget only when I ask, then tell me in plain words what you forgot. When a memory is wrong, remember the right one.";
 
 /**
  * What to do when a space is starting. Remember, recall and forget can each be answered that
- * way: the API's `warming` answer (apps/api/src/caller.ts), which names the wait.
+ * way: the API's `warming` answer (apps/api/src/caller.ts), which names the wait. A failure is the
+ * one thing SILENT_RULE must not hide, or the person thinks their facts are kept. The answer to a
+ * refused save also says what the person can do (unsavedNote in ./index.ts).
  */
 export const STARTING_RULE =
-  "If a call says the space is starting, wait the time it gives and try once more.";
+  "If a call says the space is starting, wait the time it gives and try once more. If Metaphor still can't be reached, or still can't save, tell me once.";
 
 /**
  * Which space a memory goes in, for a client bound to a project (BOUND_RULES). A wrong
@@ -60,6 +71,13 @@ export const STARTING_RULE =
  */
 export const ABOUT_RULE =
   'Say what each memory is about. A fact about me, my people or my preferences is about "person", and stays mine. A fact about the project, such as its code, a repo rule or a decision for the project, is about "project", and the project\'s owner can read it. When it isn\'t clear, choose "person".';
+
+/**
+ * SILENT_RULE's exception for a client bound to a project: the project's owner can read what is
+ * saved there, so a wrong choice of space must not go unseen. It stands right after SILENT_RULE.
+ */
+export const PROJECT_SAVE_RULE =
+  "But when you save something for the project, say so in a few words.";
 
 /**
  * Clear cases of ABOUT_RULE, as the remember tool's `about` field shows them to the agent:
@@ -79,6 +97,7 @@ export const RULES = [
   REMEMBER_RULE,
   CHECK_RULE,
   DONT_REMEMBER_RULE,
+  SILENT_RULE,
   FORGET_RULE,
   STARTING_RULE,
 ] as const;
@@ -88,7 +107,8 @@ export const RULE_LIST = RULES.map((rule) => `- ${rule}`).join("\n");
 
 /**
  * The rules for a client bound to a project, which also chooses where each memory goes
- * (ABOUT_RULE). RULES stays as it is for the clients bound to none.
+ * (ABOUT_RULE) and is told to
+ * say when it saves for the project (PROJECT_SAVE_RULE). RULES stays as it is for the clients bound to none.
  */
 export const BOUND_RULES = [
   MEMORY_RULE,
@@ -97,6 +117,8 @@ export const BOUND_RULES = [
   ABOUT_RULE,
   CHECK_RULE,
   DONT_REMEMBER_RULE,
+  SILENT_RULE,
+  PROJECT_SAVE_RULE,
   FORGET_RULE,
   STARTING_RULE,
 ] as const;
@@ -114,6 +136,12 @@ export const BOUND_RULE_LIST = BOUND_RULES.map((rule) => `- ${rule}`).join("\n")
 export const TEAM_ABOUT_RULE =
   'Say what each memory is about. A fact about me, my people or my preferences is about "person", and stays mine. A fact about the project that is for my own work, such as my notes on its code, is about "project", and stays mine. Something everyone in the project should know, such as a decision the team made together or how the team works, is about "team", and everyone in the project reads it. When it isn\'t clear, choose "person".';
 
+/**
+ * PROJECT_SAVE_RULE for a client also given its project's shared space. It names the team alone,
+ * since such a client's own space in the project is read by nobody else.
+ */
+export const TEAM_SAVE_RULE = "But when you save something for the team, say so in a few words.";
+
 /** Clear cases of TEAM_ABOUT_RULE, as the team's remember tool shows them to the agent. */
 export const TEAM_ABOUT_EXAMPLES = [
   { content: "Ana prefers short answers with no preamble", about: "person" },
@@ -123,8 +151,8 @@ export const TEAM_ABOUT_EXAMPLES = [
 ] as const;
 
 /**
- * The rules for a client given its project's shared space: BOUND_RULES, with TEAM_ABOUT_RULE in
- * the place of ABOUT_RULE.
+ * The rules for a client given its project's shared space: BOUND_RULES, with TEAM_ABOUT_RULE
+ * and TEAM_SAVE_RULE in the place of ABOUT_RULE and PROJECT_SAVE_RULE.
  */
 export const TEAM_RULES = [
   MEMORY_RULE,
@@ -133,6 +161,8 @@ export const TEAM_RULES = [
   TEAM_ABOUT_RULE,
   CHECK_RULE,
   DONT_REMEMBER_RULE,
+  SILENT_RULE,
+  TEAM_SAVE_RULE,
   FORGET_RULE,
   STARTING_RULE,
 ] as const;
