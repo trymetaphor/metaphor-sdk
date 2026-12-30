@@ -2,7 +2,7 @@
 // runs a model that can remember, recall and forget with tools, until it answers.
 //
 // Run with your own keys, never committed:
-//   METAPHOR_API_KEY=... METAPHOR_USER=... LANGCHAIN_MODEL=... node src/langgraph.ts "What do I prefer?"
+//   METAPHOR_API_KEY=... LANGCHAIN_MODEL=... node src/langgraph.ts "What do I prefer?"
 // LANGCHAIN_MODEL is a model as `initChatModel` takes it, such as `provider:model-id`. Install
 // that provider's LangChain package and set its key as its docs say.
 

@@ -15,10 +15,7 @@ import { metaphorMemory, metaphorTools } from "@metaphorlabs/ai-sdk";
 import { createClient } from "@metaphorlabs/sdk";
 import { generateText, isStepCount, wrapLanguageModel } from "ai";
 
-const client = createClient({
-  apiKey: process.env.METAPHOR_API_KEY!,
-  user: "customer-4821", // who your server acts for; leave out for a key held to one user
-});
+const client = createClient({ apiKey: process.env.METAPHOR_API_KEY! });
 
 const { text } = await generateText({
   model: wrapLanguageModel({ model: yourModel, middleware: metaphorMemory({ client }) }),
@@ -27,6 +24,8 @@ const { text } = await generateText({
   prompt: "How do I like code reviews?",
 });
 ```
+
+A key you make in the console acts for you, so the client takes no `user`. Keys for a server that acts for its own users come later.
 
 `yourModel` is any AI SDK language model, such as `gateway("provider/model-id")` or a provider package's model.
 

@@ -10,13 +10,12 @@ npm install @metaphorlabs/sdk
 
 ## Quick start
 
+Save this as `quickstart.mts`, so Node.js reads it as an ES module, and run `node quickstart.mts`. Running it that way needs Node.js 22.18 or later.
+
 ```ts
 import { createClient } from "@metaphorlabs/sdk";
 
-const metaphor = createClient({
-  apiKey: process.env.METAPHOR_API_KEY!,
-  user: "customer-4821", // who your server acts for; leave out for a key held to one user
-});
+const metaphor = createClient({ apiKey: process.env.METAPHOR_API_KEY! });
 
 const written = await metaphor.remember("Prefers small pull requests");
 await metaphor.memories.waitUntilWritten(written.id);
@@ -26,6 +25,8 @@ const { items } = await metaphor.recall("How do they like code reviews?");
 const forget = await metaphor.forget({ memory_ids: [written.id] });
 await metaphor.forgets.undo(forget.id); // until forget.undo_until
 ```
+
+A key you make in the console acts for you, so the client takes no `user`. Keys for a server that acts for its own users come later.
 
 The SDK never reads the key from the environment itself. Pass it in, from wherever you keep secrets.
 
@@ -44,6 +45,8 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 | `forgets.get(id)`, `forgets.undo(id)`     | `GET …/forgets/{id}`, `POST …/forgets/{id}/undo` |
 | `keys.create`, `keys.list`, `keys.revoke` | `/v1/keys`                                       |
 | `health()`                                | `GET /health`, with no key                       |
+
+A key made in the console can't call `keys`.
 
 Every space call goes to the client's `space` (`personal` by default) as its `user`. Pass `{ space, user }` as the last argument to change either for one call, and `{ signal }` to stop it.
 

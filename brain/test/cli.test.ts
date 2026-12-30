@@ -110,7 +110,7 @@ describe("metaphor-brain", () => {
       ...over,
     });
     expect(await main(["import", root, "--project"], noSpace())).toBe(1);
-    expect(err.join("\n")).toMatch(/choose the project's shared space/);
+    expect(err.join("\n")).toMatch(/Shared spaces come later/);
     expect(err.join("\n")).not.toContain("No such space.");
 
     // Any other space's 404 is the API's own words.

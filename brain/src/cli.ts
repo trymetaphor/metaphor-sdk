@@ -30,10 +30,11 @@ Options:
   --file <path>       Also import this file, by its path inside the folder. Repeatable.
   --source <name>     The source the memories are written under. Defaults to brain.
   --project           Write to your project's shared space, team, which every member of
-                      the project reads. Needs a key made in the console for that
-                      project's shared space.
+                      the project reads, with a key held to that space. Shared
+                      spaces come later.
   --space <id>        The space to write to. Defaults to personal.
-  --user <id>         The user to act for, for a key of your own server.
+  --user <id>         The user to act for, for a key of your own server. Those
+                      keys come later.
   --base-url <url>    The API's address. Defaults to ${DEFAULT_BASE_URL}.
   --dry-run           Say what an import would do, and send nothing.
   -h, --help          Show this.
@@ -50,15 +51,12 @@ one an earlier export wrote: each export clears it and writes it again.
 const SHARED_SPACE = "team";
 
 /**
- * What --project says when the API answers that the key reaches no shared space. The API answers
- * a space the key may not reach as one that does not exist, so this names the likely causes: a
- * key for the person's own space, or a project they are no longer in.
+ * What --project says when the API answers that the key reaches no shared space. It answers a
+ * space the key may not reach as one that does not exist.
  */
 const NO_SHARED_SPACE =
-  "Your key reaches no project's shared space. In the console, create a key and choose the " +
-  "project's shared space as its space. A key for your own space can't use --project, and a " +
-  "project key stops working there once you leave the project. Import without --project to " +
-  "write to your personal space.";
+  "Your key reaches no project's shared space. Shared spaces come later. " +
+  "Import without --project to write to your personal space.";
 
 /** A source name the API takes, but for those in KEPT_SOURCES. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;

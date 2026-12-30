@@ -2,7 +2,7 @@
 // the tools let the model remember and forget.
 //
 // Run with your own keys, never committed:
-//   METAPHOR_API_KEY=... METAPHOR_USER=... AI_GATEWAY_API_KEY=... AI_GATEWAY_MODEL=... \
+//   METAPHOR_API_KEY=... AI_GATEWAY_API_KEY=... AI_GATEWAY_MODEL=... \
 //     node src/vercel-ai-sdk.ts "What do I prefer for code review?"
 // AI_GATEWAY_MODEL is a model ID from the Vercel AI Gateway. Any other AI SDK provider's model
 // works the same way in place of `gateway(...)`.

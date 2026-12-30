@@ -15,10 +15,7 @@ import os
 
 from metaphor_sdk import Metaphor
 
-with Metaphor(
-    api_key=os.environ["METAPHOR_API_KEY"],
-    user="customer-4821",  # who your server acts for; leave out for a key held to one user
-) as metaphor:
+with Metaphor(api_key=os.environ["METAPHOR_API_KEY"]) as metaphor:
     written = metaphor.remember("Prefers small pull requests")
     metaphor.memories.wait_until_written(written.id)
 
@@ -29,6 +26,8 @@ with Metaphor(
     forget = metaphor.forget({"memory_ids": [written.id]})
     metaphor.forgets.undo(forget.id)  # until forget.undo_until
 ```
+
+A key you make in the console acts for you, so the client takes no `user`. Keys for a server that acts for its own users come later.
 
 The SDK never reads the key from the environment itself. Pass it in, from wherever you keep secrets.
 
@@ -48,6 +47,8 @@ The SDK never reads the key from the environment itself. Pass it in, from wherev
 | `health()`                                           | `GET /health`, with no key                       |
 
 A request is a dict or one of the SDK's models, such as `WriteMemory` or `RecallRequest`. An answer is a model, with dates read as `datetime`. A field the API adds later is left out of it, so an older SDK keeps working.
+
+A key made in the console can't call `keys`.
 
 Every space call goes to the client's `space` (`personal` by default) as its `user`. Pass `space=` or `user=` to change either for one call.
 
