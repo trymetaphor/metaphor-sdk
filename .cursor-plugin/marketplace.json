@@ -1,0 +1,14 @@
+{
+  "name": "metaphor",
+  "owner": { "name": "Metaphor AI Inc.", "email": "support@metaphorlabs.io" },
+  "metadata": {
+    "description": "Metaphor's plugins for Grok: long-term memory on Metaphor's MCP server."
+  },
+  "plugins": [
+    {
+      "name": "metaphor-grok",
+      "source": "./plugins/grok",
+      "description": "Long-term memory for Grok. It keeps your facts, preferences and decisions, and finds them in later chats."
+    }
+  ]
+}

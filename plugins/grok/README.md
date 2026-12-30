@@ -1,6 +1,6 @@
 # Metaphor for Grok
 
-This plugin connects Grok Build to Metaphor, so what you settle in one session can be recalled in the next, and by your other agents. It holds:
+This plugin connects Grok Build and Grok Bot to Metaphor, so what you settle in one chat can be recalled in the next, and by your other agents. It holds:
 
 - **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`.
 - **The `metaphor-memory` skill**: when to recall, what to remember and when to forget.
@@ -10,18 +10,27 @@ The skill and the rule are the rules Metaphor's MCP server sends, word for word.
 
 It loads in both of Grok Build's surfaces. The terminal UI reads `.grok-plugin/plugin.json` and `.mcp.json`. The Agents Window reads `.cursor-plugin/plugin.json` and `mcp.json`. The two MCP files name the same server.
 
+The Agents Window's manifest is named `metaphor-grok`, and shows as Metaphor. Its marketplace needs unique names, and the Metaphor plugin for Cursor is `metaphor` there.
+
+Grok Bot reads `.cursor-plugin/plugin.json` too. Its docs say it installs packaged skills and don't mention rules (read on 30 December 2026), so there the skill carries them.
+
 ## Sign in
 
 The plugin holds no key. Grok signs you in with OAuth the first time it reaches the server: Metaphor's sign-in opens in your browser, and Grok keeps the tokens.
 
 ## Install
 
-Once xAI lists it, open `/plugin` in Grok Build, search for **Metaphor** and install it.
+Once it is listed:
 
-Grok Bot and grok.com take the same server as a custom connector, with no plugin:
+- **Grok Build**: open `/plugins`, search for **Metaphor** and install it.
+- **Grok Bot**: open **Connect apps**, search for **Metaphor** and add it.
+
+Until then, Grok Bot and grok.com take the server alone as a custom connector, without the skill or the rule:
 
 - **Grok Bot**: in the desktop app, open **Connect apps**, choose **Add a custom connector**, pick **Remote HTTPS** and enter `https://mcp.metaphorlabs.io/mcp`. Leave **Client ID** empty: the server registers Grok itself.
 - **grok.com**: go to `grok.com/connectors`, click **New Connector**, choose **Custom** and enter the same URL.
+
+If you added the connector first, remove it once the plugin is in and signed in. Otherwise Grok has two connections to the same memory.
 
 ## Platform features
 
