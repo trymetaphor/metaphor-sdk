@@ -8,7 +8,18 @@
     {
       "name": "metaphor-grok",
       "source": "./plugins/grok",
-      "description": "Long-term memory for Grok. It keeps your facts, preferences and decisions, and finds them in later chats."
+      "description": "Long-term memory for Grok. It keeps your facts, preferences and decisions, and finds them in later chats.",
+      "keywords": [
+        "metaphor",
+        "memory",
+        "long-term memory",
+        "ai memory",
+        "remember",
+        "recall",
+        "context",
+        "mcp"
+      ],
+      "category": "productivity"
     }
   ]
 }

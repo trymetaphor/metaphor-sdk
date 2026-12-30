@@ -12,6 +12,11 @@ It loads in both of Grok Build's surfaces. The terminal UI reads `.grok-plugin/p
 
 The Agents Window's manifest is named `metaphor-grok`, and shows as Metaphor. Its marketplace needs unique names, and the Metaphor plugin for Cursor is `metaphor` there.
 
+The two manifests' `keywords` differ, because two marketplaces read them and use them differently (both read on 30 December 2026):
+
+- **`.cursor-plugin/plugin.json`**, and the entry in `.cursor-plugin/marketplace.json` at the root of `metaphor-sdk`: the words people search for, such as "memory". The [plugin reference](https://docs.grok.com/build/agents-window/reference/plugins) calls them "Search tags".
+- **`.grok-plugin/plugin.json`**: only words that name Metaphor. xAI's catalog for the terminal UI [asks for that](https://github.com/xai-org/plugin-marketplace/blob/main/CONTRIBUTING.md), because there they make Grok suggest the plugin by itself, and a general word would do so at the wrong time.
+
 Grok Bot reads `.cursor-plugin/plugin.json` too. Its docs say it installs packaged skills and don't mention rules (read on 30 December 2026), so there the skill carries them.
 
 ## Sign in
@@ -104,7 +109,7 @@ Then run `python3 scripts/generate-plugin-index.py`, `python3 scripts/validate-c
 | `plugin-index.json` regenerated and committed, never hand-edited            | Left to the operator: run the script in their fork                                           |
 | `validate-catalog.py` and `generate-plugin-index.py --check` pass           | Left to the operator: they passed with this folder added as a local entry on 8 December 2026 |
 | A `homepage` and a clear `description`                                      | Met                                                                                          |
-| Brand-scoped `keywords` and `domains`, not generic terms                    | Met: every keyword names Metaphor                                                            |
+| Brand-scoped `keywords` and `domains`, not generic terms                    | Met: every keyword in `.grok-plugin/plugin.json` and the entry above names Metaphor          |
 | A `category` where it helps                                                 | Met: `productivity`. The operator may pick another from the catalog                          |
 | A `README.md` and a `.grok-plugin/plugin.json` manifest                     | Met. There is a `.cursor-plugin/plugin.json` for the Agents Window too                       |
 | The plugin is licensed and the license is stated                            | Met: Apache-2.0                                                                              |

@@ -11,7 +11,7 @@
   "homepage": "https://metaphorlabs.io",
   "repository": "https://github.com/trymetaphor/metaphor-sdk",
   "license": "Apache-2.0",
-  "keywords": ["memory", "agents", "mcp"],
+  "keywords": ["memory", "long-term memory", "remember", "recall", "agents", "mcp"],
   "extensions": {
     "com.openai": {
       "interface": {

@@ -7,7 +7,7 @@
   "homepage": "https://metaphorlabs.io",
   "repository": "https://github.com/trymetaphor/metaphor-sdk",
   "license": "Apache-2.0",
-  "keywords": ["memory", "mcp", "recall", "context"],
+  "keywords": ["memory", "long-term memory", "remember", "recall", "context", "mcp"],
   "icon": "./assets/icon.png",
   "documentationUrl": "https://docs.metaphorlabs.io",
   "privacyPolicyUrl": "https://metaphorlabs.io/privacy/service/",

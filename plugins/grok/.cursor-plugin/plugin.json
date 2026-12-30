@@ -10,6 +10,15 @@
   "homepage": "https://metaphorlabs.io",
   "repository": "https://github.com/trymetaphor/metaphor-sdk",
   "license": "Apache-2.0",
-  "keywords": ["metaphor", "metaphor memory", "metaphor mcp"],
+  "keywords": [
+    "metaphor",
+    "memory",
+    "long-term memory",
+    "ai memory",
+    "remember",
+    "recall",
+    "context",
+    "mcp"
+  ],
   "logo": "assets/logo.svg"
 }

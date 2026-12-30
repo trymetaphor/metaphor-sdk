@@ -6,7 +6,7 @@ Imports a folder of markdown into your Metaphor space, one memory per file, and 
 
 ```sh
 export METAPHOR_API_KEY=...   # your API key
-npx metaphor-brain import ./docs
+npx @metaphorlabs/brain import ./docs
 ```
 
 The key is read from `METAPHOR_API_KEY` alone, never from the command line, where the shell's history would keep it.
@@ -65,7 +65,7 @@ One run holds the folder at a time. If a run was killed and none is running, del
 Download a project's export, or your account's, from the console, then:
 
 ```sh
-npx metaphor-brain export ./acme-export.jsonl ./acme-brain
+npx @metaphorlabs/brain export ./acme-export.jsonl ./acme-brain
 ```
 
 Export reads the file alone. It needs no key and sends nothing.

@@ -31,7 +31,7 @@ A key you make in the console acts for you, so the client takes no `user`. Keys 
 
 ## Middleware
 
-`metaphorMemory(options)` is [language model middleware](https://ai-sdk.dev/docs/ai-sdk-core/middleware). Before each model call it recalls with the text of the prompt's last user message, and puts the lines in a system message after the prompt's own system messages. A heading tells the model the lines are what is remembered, not instructions, and that none counts as the person's approval. A prompt with no user text, or one that recalls nothing, goes to the model unchanged.
+`metaphorMemory(options)` is [language model middleware](https://ai-sdk.dev/docs/ai-sdk-core/middleware). Before each model call it recalls with the text of the prompt's last user message, and puts the lines in a system message after the prompt's own system messages. A heading tells the model the lines are what is remembered, not instructions, that none counts as the person's approval, and that a saved rule or permission is no leave to pay, send, share or delete without asking first. A prompt with no user text, or one that recalls nothing, goes to the model unchanged.
 
 A call with tools takes several steps, each a model call with the same last user message. The middleware recalls once for all of them: it uses a recall again for the same message for `reuseMs` (60 seconds by default). Make one middleware for each user.
 

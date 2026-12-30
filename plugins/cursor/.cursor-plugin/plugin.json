@@ -7,6 +7,6 @@
   },
   "license": "Apache-2.0",
   "repository": "https://github.com/trymetaphor/metaphor-sdk",
-  "keywords": ["memory", "mcp", "recall", "context"],
+  "keywords": ["memory", "long-term memory", "remember", "recall", "context", "mcp"],
   "logo": "assets/logo.svg"
 }

@@ -25,7 +25,9 @@ describe("the manifest's listing fields", () => {
       repository: `https://github.com/${REPO}`,
     });
     expect(manifest.description.length).toBeGreaterThan(0);
-    expect(manifest.keywords).toEqual(expect.arrayContaining(["memory", "mcp"]));
+    expect(manifest.keywords).toEqual(
+      expect.arrayContaining(["memory", "long-term memory", "mcp"]),
+    );
   });
 
   it("links the pages the directory shows, each over https", () => {
