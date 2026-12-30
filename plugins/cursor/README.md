@@ -21,6 +21,8 @@ node <plugin>/dist/command.mjs <command>
 
 `<plugin>` is the folder Cursor installed the plugin in.
 
+Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
+
 | Command          | What it does                                                           |
 | ---------------- | ---------------------------------------------------------------------- |
 | `status`         | Whether capture is on, and what waits to be sent.                      |
@@ -63,7 +65,7 @@ The agent's reply is held on disk until Cursor says the turn completed, so a rep
 - After a reply, or when the chat ends, `dist/send-main.mjs` in the background. It sends the kept turns over HTTPS to Metaphor with your own grant.
 - When recall's sign-in nears its end, `dist/refresh-main.mjs` in the background.
 - Cursor gives a plugin no data folder, so the plugin keeps its controls, waiting turns and counts in your own: `~/Library/Application Support/Metaphor/cursor` on macOS, `$XDG_DATA_HOME/metaphor/cursor` (or `~/.local/share/metaphor/cursor`) on Linux, and `%LOCALAPPDATA%\Metaphor\cursor` on Windows. Files are yours alone (`0600` in a `0700` folder).
-- Sign-ins are kept in the system keychain under the `cursor` and `cursor-recall` accounts, apart from Claude Code's and Codex's.
+- Sign-ins are kept in the system keychain under accounts that start with `cursor`, apart from Claude Code's and Codex's.
 
 ## Cursor features
 

@@ -87,7 +87,7 @@ beforeEach(async () => {
   mkdirSync(folder, { recursive: true });
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   hosts.length = 0;
   server = createServer((req, res) => {
     const auth = String(req.headers.authorization ?? "");
@@ -188,6 +188,7 @@ describe("a sign-in a release before left un-noted", () => {
         origin,
         startRefresh: () => {},
         clock: () => NOW,
+        allowed: () => true,
         checkMs: 10_000,
       },
     );
@@ -220,6 +221,7 @@ describe("a sign-in a release before left un-noted", () => {
         origin,
         startRefresh: () => {},
         clock: () => NOW,
+        allowed: () => true,
         checkMs: 10_000,
       },
     );

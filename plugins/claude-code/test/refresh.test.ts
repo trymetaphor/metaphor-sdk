@@ -3,17 +3,26 @@
 // new grant nobody wants any more, because recall was turned off or signed in afresh meanwhile,
 // is ended on the server rather than kept or left live.
 
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionId } from "../src/core.ts";
 import { claimSpend, type Grant, GrantStore, takeLock } from "../src/core.ts";
+import { keepOne } from "../src/grant-locks.ts";
 import type { PromptId } from "../src/payload.ts";
-import { markRefused, RECALL_CACHE_DIR, RECALL_LOCK, setRecall } from "../src/recall.ts";
+import {
+  markRefused,
+  RECALL_CACHE_DIR,
+  RECALL_CONFIG_FILE,
+  RECALL_LOCK,
+  setRecall,
+} from "../src/recall.ts";
 import { BRIEF_DIR, grantIdOf, LATE_DIR } from "../src/recall-cache.ts";
 import { claimLate, noteTurn } from "../src/recall-late.ts";
 import { refreshRecall } from "../src/refresh.ts";
+import { LOCK_STALE_MS } from "../src/sender.ts";
+import { RECALL_SIGNED_IN_FILE } from "../src/token-store.ts";
 import { j, keptBrief, SESSION } from "./recall-fixtures.ts";
 
 const NOW = 1_800_000_000_000;
@@ -183,6 +192,8 @@ describe("the refresher", () => {
 
   it("ends the new grant when recall is turned off as it is kept", async () => {
     const racing = {
+      notedFor: () => store.notedFor(),
+      ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: () => store.remove(),
       write: async (next: Grant) => {
@@ -212,6 +223,8 @@ describe("the refresher", () => {
 
   it("ends the new grant when the keychain won't keep it, rather than leave it live", async () => {
     const refusing = {
+      notedFor: () => store.notedFor(),
+      ended: () => store.ended(),
       read: (now: number) => store.read(now),
       remove: () => store.remove(),
       write: async () => {
@@ -231,6 +244,83 @@ describe("the refresher", () => {
     expect(lateGone()).toBe(true);
     expect(revoked).toEqual([j("mtph", "_rt_", "new")]);
     expect(await store.read(NOW)).toBeUndefined();
+  });
+
+  it.each([
+    ["half written, as it refreshes", false, "{"],
+    ["gone, as it refreshes", false, undefined],
+    ["half written, as the grant is kept", true, "{"],
+    ["gone, as the grant is kept", true, undefined],
+  ])("keeps the new grant when recall's file is %s", async (_, asKept, text) => {
+    const path = join(dataDir, RECALL_CONFIG_FILE);
+    const spoil = async (): Promise<void> => {
+      if (text === undefined) rmSync(path);
+      else writeFileSync(path, text);
+    };
+    const spoiling = {
+      notedFor: () => store.notedFor(),
+      ended: () => store.ended(),
+      read: (now: number) => store.read(now),
+      remove: (held?: () => boolean) => store.remove(held),
+      write: async (next: Grant) => {
+        const kept = await store.write(next);
+        if (asKept) await spoil();
+        return kept;
+      },
+    } as unknown as GrantStore;
+    const outcome = await refreshRecall({
+      dataDir,
+      store: spoiling,
+      fetch: tokens(SCOPE, 200, asKept ? undefined : spoil),
+      now: () => NOW,
+    });
+    expect([outcome, revoked]).toEqual(["refreshed", []]);
+    expect((await store.read(NOW))?.refreshToken).toBe(j("mtph", "_rt_", "new"));
+  });
+
+  it.each([
+    ["recall was turned off as it refreshed", "off"],
+    ["the keychain wouldn't keep the new grant", "replaced"],
+    ["recall was turned off as the grant was kept", "off"],
+  ])("leaves the next person's sign-in alone, asleep past its lock: %s", async (why, says) => {
+    const bens = grant({ clientId: "client-2", refreshToken: j("mtph", "_rt_", "bens") });
+    const answers = tokens(SCOPE, 200, async () => {
+      if (why.endsWith("as it refreshed")) setRecall(dataDir, false);
+    });
+    let slept = false;
+    // Ben signs in with `recall allow` as this ends the grant it may not keep.
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (!slept && String(input).endsWith("/revoke")) {
+        slept = true;
+        const old = new Date(NOW - LOCK_STALE_MS - 1000);
+        utimesSync(join(dataDir, RECALL_LOCK), old, old);
+        await keepOne(dataDir, store, bens, RECALL_LOCK, { now: () => NOW, fetch: answers });
+      }
+      return answers(input, init);
+    }) as typeof fetch;
+    const adas = {
+      notedFor: () => store.notedFor(),
+      ended: () => store.ended(),
+      read: (now: number) => store.read(now),
+      remove: (held?: () => boolean) => store.remove(held),
+      removeEnded: (ended: Grant) => store.removeEnded(ended),
+      write: async (next: Grant) => {
+        if (says === "replaced") throw new Error("not kept");
+        const kept = await store.write(next);
+        setRecall(dataDir, false);
+        return kept;
+      },
+    } as unknown as GrantStore;
+    const outcome = await refreshRecall({
+      dataDir,
+      store: adas,
+      fetch: fetchFn,
+      now: () => NOW,
+    });
+    expect([outcome, slept]).toEqual([says, true]);
+    expect((await store.read(NOW))?.refreshToken).toBe(bens.refreshToken);
+    expect(existsSync(join(dataDir, RECALL_SIGNED_IN_FILE))).toBe(true);
+    expect(revoked).not.toContain(bens.refreshToken);
   });
 
   it("releases its lock whatever happens", async () => {

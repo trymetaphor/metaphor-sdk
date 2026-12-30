@@ -12,13 +12,16 @@
 // names, as `dropped`, the turns the server had kept but not yet saved: it took them back, so
 // they are never saved and never said to have failed. A server from before says none.
 
+import { mkdirSync } from "node:fs";
 import type { Fetch } from "./http.ts";
 import { request } from "./http.ts";
 import { forgotten, recentKeys, takeKeys } from "./ledger.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import type { SessionId } from "./payload.ts";
+import { readControls } from "./policy.ts";
 import { retryAfterOf } from "./send.ts";
-import { readGrant, renew, takeLock } from "./sender.ts";
+import { readGrant, renew, renewWhileOn, takeLock } from "./sender.ts";
+import { signInMark } from "./signed-in-since.ts";
 import { dropKeys } from "./spool.ts";
 import type { Grant, GrantStore } from "./token-store.ts";
 
@@ -53,6 +56,8 @@ export type ForgetStop =
   | "busy"
   /** No grant for this host, or the server no longer takes it. */
   | "signed-out"
+  /** Setup signed in while this ran: the keys left are of the sign-in it ended. */
+  | "replaced"
   /** Where the grant is kept can't be read just now: a locked keychain. */
   | "unreadable"
   /** The server's limits on forgets: try again after `retryAfterMs`. */
@@ -162,8 +167,10 @@ export async function dropWaiting(options: {
   readonly fetch?: Fetch;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
-  /** Told of each grant a renew made, so the off revokes it even if it was never kept. */
-  readonly onRenewed?: (grant: Grant) => void;
+  /** Setup's mark as the off began. Under another one, nothing waiting is the off's to take back. */
+  readonly mark: string | undefined;
+  /** Told of each grant a renew made. The off ends it, even if it was never kept. */
+  readonly onRenewed: (grant: Grant) => void;
 }): Promise<DropResult> {
   const { dataDir, store, onRenewed } = options;
   const now = options.now ?? Date.now;
@@ -178,7 +185,8 @@ export async function dropWaiting(options: {
     lock = takeLock(dataDir, now());
   }
   try {
-    const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS);
+    const under = options.mark;
+    const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS, under);
     if (keys.length === 0) return { taken: 0, incomplete: more };
     // Past the lock's wait, a send may still have a turn out that lands after this drop.
     let incomplete = more || lock === undefined;
@@ -186,6 +194,8 @@ export async function dropWaiting(options: {
 
     const kept = await readGrant(store, now());
     if (kept === "unreadable" || kept === undefined) return { taken, incomplete: true };
+    // Setup may have signed in since the keys were read, and they are not of its sign-in.
+    if (signInMark(dataDir) !== under) return { taken, incomplete: true };
     let origin: string;
     try {
       origin = originOf(kept.origin).origin;
@@ -194,12 +204,18 @@ export async function dropWaiting(options: {
     }
     let grant = kept;
     let refreshed = false;
+    // The off that asked for this ends each new grant itself, so one is made even with no lock.
+    const renewal = (): ReturnType<typeof renew> =>
+      renew(fetchFn, store, grant, now(), origin, dataDir, {
+        held: () => lock?.held() === true,
+        onRenewed,
+      });
     try {
       for (let done = 0; done < keys.length; ) {
         if (now() - started >= DROP_BUDGET_MS) return { taken, incomplete: true };
         lock?.touch(now());
         if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
+          const renewed = await renewal();
           if (typeof renewed === "string") return { taken, incomplete: true };
           grant = renewed.grant;
           refreshed = true;
@@ -209,7 +225,7 @@ export async function dropWaiting(options: {
         if (answer === "unauthorized") {
           // Refreshed once for this batch already: the sign-in is over.
           if (refreshed) return { taken, incomplete: true };
-          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
+          const renewed = await renewal();
           if (typeof renewed === "string") return { taken, incomplete: true };
           grant = renewed.grant;
           refreshed = true;
@@ -264,6 +280,8 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
   const fetchFn = options.fetch ?? fetch;
   const origin = originOf(options.origin ?? PRODUCTION_ORIGIN).origin;
 
+  // The lock is a file in it, and nothing may have made it yet.
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   let lock = takeLock(dataDir, now());
   for (let waited = 0; lock === undefined && waited < LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
     await sleep(LOCK_POLL_MS);
@@ -272,7 +290,8 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
   if (lock === undefined) return { forgotten: 0, taken: 0, dropped: 0, left: 0, stop: "busy" };
 
   try {
-    const keys = takeKeys(dataDir, session);
+    const under = signInMark(dataDir);
+    const keys = takeKeys(dataDir, session, under);
     const dropped = dropKeys(dataDir, keys);
     let done = 0;
     let taken = 0;
@@ -289,16 +308,25 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
     const kept = await readGrant(store, now());
     if (kept === "unreadable") return stopped("unreadable");
     if (kept === undefined || kept.origin !== origin) return stopped("signed-out");
+    // Read after the grant, so a grant setup kept since the keys were read is never theirs.
+    if (signInMark(dataDir) !== under) return stopped("replaced");
     let grant = kept;
     let refreshed = false;
+    // Capture may be off already, by the server's word, and its grant may still forget. Only an off
+    // since then ends the grant.
+    const { on } = readControls(dataDir);
+    const renewal = (): ReturnType<typeof renewWhileOn> =>
+      on
+        ? renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock)
+        : renew(fetchFn, store, grant, now(), origin, dataDir, { held: lock.held });
 
     while (done < keys.length) {
       if (!lock.held()) return stopped("busy");
       lock.touch(now());
       if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-        const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
-        if (renewed === "signed-out") return stopped("signed-out");
-        if (renewed === "retry") return stopped("unavailable");
+        const renewed = await renewal();
+        if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
+        if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
         grant = renewed.grant;
         refreshed = true;
       }
@@ -307,7 +335,7 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
       switch (answer.kind) {
         case "forgotten":
           options.onForgot?.();
-          forgotten(dataDir, session, batch);
+          forgotten(dataDir, session, batch, under);
           done += batch.length;
           taken += answer.taken;
           refreshed = false;
@@ -315,9 +343,9 @@ export async function forgetSession(options: ForgetOptions): Promise<ForgetResul
         case "unauthorized": {
           // Refreshed once for this batch already: the sign-in is over.
           if (refreshed) return stopped("signed-out");
-          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
-          if (renewed === "signed-out") return stopped("signed-out");
-          if (renewed === "retry") return stopped("unavailable");
+          const renewed = await renewal();
+          if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
+          if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
           grant = renewed.grant;
           refreshed = true;
           continue;

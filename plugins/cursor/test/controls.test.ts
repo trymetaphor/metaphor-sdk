@@ -32,7 +32,6 @@ import {
   setRecall,
 } from "@metaphorlabs/plugin-core/recall";
 import {
-  OFF_WAIT_MS,
   type RecallCommandContext,
   recallClientName,
   runRecallCommand,
@@ -40,6 +39,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Backend, Kept } from "../../claude-code/src/token-store.ts";
 import { browser, type FakeServer, fakeServer } from "../../claude-code/test/fake-server.ts";
+import { STUCK, stuckStore } from "../../claude-code/test/stuck-keychain.ts";
 import { commandOutput } from "../src/controls.ts";
 import { cursorDataDir } from "../src/data-dir.ts";
 import { CURSOR, RECALL_CLIENT_NAME } from "../src/host.ts";
@@ -207,7 +207,7 @@ describe("the controls", () => {
       platform: "linux",
       storeOf: (dir, slot) => {
         const store = fileStore(dir, slot);
-        store.remove = async () => {
+        store.removeSurely = async () => {
           throw new Error("no keychain program");
         };
         return store;
@@ -287,6 +287,8 @@ describe("recall's controls", () => {
       read: async () => {
         throw new GrantUnreadableError();
       },
+      refused: async () => false,
+      spent: async () => false,
     } as unknown as GrantStore;
     expect(await recall(["allow"], { store: locked })).toContain("keychain is locked");
     expect(server.authorizeUrls).toEqual([]);
@@ -316,9 +318,8 @@ describe("recall's controls", () => {
         if (clock >= 1000) held?.release();
       },
     });
-    expect(waits).toBe(4);
+    expect(waits).toBe(10);
     expect(said).toBe("Recall is off, and this machine is signed out of recall.");
-    expect(OFF_WAIT_MS).toBe(20_000);
   });
 
   it("revokes a grant left in the file once a keychain appears, as well as the keychain's", async () => {
@@ -373,5 +374,24 @@ describe("recall's controls", () => {
     setRecall(dataDir, true);
     expect(await recall(words)).toContain("Recall is off");
     expect(recallOn(dataDir)).toBe(false);
+  });
+});
+
+describe("an off whose sign-in the keychain keeps", () => {
+  const cases = STUCK.flatMap((fault) => [
+    { fault, slot: "capture" as const, words: ["off"] },
+    { fault, slot: "recall" as const, words: ["recall", "off"] },
+  ]);
+  it.each(cases)("never says $slot is signed out: $fault", async ({ fault, slot, words }) => {
+    useHost(CURSOR);
+    const store = await stuckStore(dataDir, slot, fault, server.origin);
+    const said = await commandOutput(words, env, {
+      home: root,
+      platform: "linux",
+      storeOf: (dir, use) => (use === slot ? store : fileStore(dir, use)),
+    });
+    expect(said).toContain("so the sign-in couldn't be deleted.");
+    expect(said).not.toMatch(/signed out|deleted here/);
+    expect(store.ended()).toBe(true);
   });
 });

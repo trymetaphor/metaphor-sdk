@@ -124,7 +124,7 @@ const send = () =>
   });
 
 async function allowed(): Promise<void> {
-  expect(await command(["allow"])).toContain("Automatic capture is on.");
+  expect(await command(["allow"])).toMatch(/Automatic capture is on[.,]/);
 }
 
 describe("on", () => {
@@ -155,6 +155,15 @@ describe("allow", () => {
     expect(server.authorizeUrls).toHaveLength(2);
     await command(["allow"]);
     expect(server.authorizeUrls).toHaveLength(2);
+  });
+
+  it("says whose account it goes to, and how to change it, when someone is signed in", async () => {
+    await allowed();
+    const said = await command(["allow"]);
+    expect(said).toContain(
+      "Automatic capture is on, for the account already signed in here. To change it, run /metaphor:capture off, then /metaphor:capture allow.",
+    );
+    expect(server.issued).toHaveLength(1);
   });
 
   it("never sends turns left from before an off that failed part way", async () => {
@@ -592,8 +601,8 @@ describe("off", () => {
       });
     const older = keysFor("older", 100);
     const newer = keysFor("newer", MAX_DROP_KEYS - 50);
-    for (const key of older) record(dataDir, session(ONE), key);
-    for (const key of newer) record(dataDir, session(TWO), key);
+    for (const key of older) record(dataDir, session(ONE), key, undefined);
+    for (const key of newer) record(dataDir, session(TWO), key, undefined);
     const ledgers = join(dataDir, LEDGER_DIR);
     const [oldFile] = readdirSync(ledgers).filter((name) =>
       readFileSync(join(ledgers, name), "utf8").includes(older[0] ?? "-"),
@@ -910,7 +919,7 @@ describe("off", () => {
     const text = await command(["off"], { fetch: failing });
     expect(text).toContain("Automatic capture is off.");
     expect(text).toContain("may still be saved");
-    expect(text).toContain("Metaphor couldn't confirm it ended the sign-in.");
+    expect(text).toContain("Metaphor couldn't confirm the sign-in ended.");
     expect(readControls(dataDir).on).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
     expect(await store.read(clock)).toBeUndefined();

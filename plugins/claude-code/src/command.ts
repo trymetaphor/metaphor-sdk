@@ -20,8 +20,9 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connectCapture, disconnectCapture } from "./account.ts";
-import { dataDirOf, setCapture } from "./capture.ts";
+import { dataDirOf, setCapture, turnOff } from "./capture.ts";
 import { type ForgetResult, forgetSession } from "./forget.ts";
+import type { Left } from "./grant-locks.ts";
 import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { countKeys } from "./ledger.ts";
@@ -30,10 +31,12 @@ import { claimNotice, type Notice } from "./notice.ts";
 import { originOf, PRODUCTION_ORIGIN } from "./oauth.ts";
 import { type SessionId, sessionIdOf } from "./payload.ts";
 import { CONFIG_FILE, OFF_FILE, readControls, signedIn } from "./policy.ts";
+import { afterRefused, type Ended, endRefused, refusedText } from "./refused.ts";
 import { heldKeys } from "./send.ts";
-import { readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
+import { LOCK_FILE, readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
+import { signInMark } from "./signed-in-since.ts";
 import { deleteSpool, MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
-import type { GrantStore } from "./token-store.ts";
+import { type GrantStore, GrantUnreadableError } from "./token-store.ts";
 import { markTold, readTold, toldLine } from "./told.ts";
 import { MAX_TYPED_CHARS } from "./typed.ts";
 
@@ -42,6 +45,16 @@ import { MAX_TYPED_CHARS } from "./typed.ts";
  * that runs out aborts the skill with nothing said.
  */
 export const ALLOW_TIMEOUT_MS = 100_000;
+
+/** One sign-in for the memory tools, recall and capture (set-up.ts). */
+export interface OneSignIn {
+  /** Signs in, and says what is on. */
+  readonly signIn: () => Promise<string>;
+  /** Whether it is the only way to sign in, even before setup has run here. */
+  readonly always: boolean;
+  /** Whether the session the command runs in was open before the sign-in kept now, and so is left out. */
+  readonly leftOut: boolean;
+}
 
 export interface CommandContext {
   readonly dataDir: string;
@@ -61,6 +74,10 @@ export interface CommandContext {
    * one may read the answer, as in `claude -p`: the person isn't told by it.
    */
   readonly onNotice?: (notice: Notice) => void;
+  /** The one sign-in `allow` goes through (signsInOnce). Unset on a host with no setup. */
+  readonly oneSignIn?: OneSignIn;
+  /** The command that runs this off again, where it isn't capture's own. */
+  readonly offAgain?: string;
   /** Called as forget-session goes, each time the server has forgotten a batch. */
   readonly onForgot?: () => void;
 }
@@ -121,6 +138,48 @@ function serverOff(dataDir: string): boolean {
   return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
 
+/** Said by an off whose sign-in may still be kept here, and what to do about it. */
+export function notDeletedText(left: Exclude<Left, "replaced" | "another">, again: string): string {
+  switch (left) {
+    case "locked":
+      return `Your keychain is locked, so the sign-in couldn't be deleted. Unlock it, then run ${again} again.`;
+    case "busy":
+      return `Another session is using the sign-in, so it couldn't be deleted. Run ${again} again in a minute.`;
+    case "unknown":
+      return `Your keychain couldn't be opened, so Metaphor can't tell whether a sign-in is still kept in it. If it is locked, unlock it, then run ${again} again.`;
+  }
+}
+
+/** Said by an off that can't tell whether the server ended the sign-in. */
+export const UNCONFIRMED =
+  "Metaphor couldn't confirm the sign-in ended. End it in the console, under Agents & MCP.";
+
+/**
+ * Said by an off once setup has signed in since it began, which it leaves alone. `on` is whether that
+ * setup left the use on, and `stands` says so.
+ */
+export const setUpSinceText = (on: boolean, stands: string, again: string): string =>
+  `Metaphor was set up in another session meanwhile. ${stands}${on ? ` To turn it off, run ${again} again.` : ""}`;
+
+/** Said by an off once `allow` has signed in since it began, which it leaves alone. */
+export const signedInSinceText = (
+  use: "capture" | "recall",
+  on: boolean,
+  stands: string,
+  again: string,
+): string =>
+  on
+    ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.`
+    : `Someone signed in here while this ran. ${stands}`;
+
+/** Said when a use is on, but not in the window the command runs in. */
+export const leftOutText = (once: OneSignIn | undefined): string[] =>
+  once?.leftOut === true
+    ? [
+        "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to.",
+      ]
+    : [];
+
 /** The line someone with capture on hasn't been told yet. */
 function untold(context: CommandContext): string[] {
   if (context.onNotice === undefined || !signedIn(context.dataDir)) return [];
@@ -135,6 +194,7 @@ function status(context: CommandContext, origin: URL): string {
   const { dataDir } = context;
   const { on } = readControls(dataDir);
   const lines = [standing(dataDir)];
+  if (on && signedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
   const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
   if (held !== undefined) lines.push(held);
   lines.push(
@@ -171,16 +231,56 @@ function status(context: CommandContext, origin: URL): string {
   return lines.join("\n");
 }
 
+/** What `on` says of the page a machine that was set up signs in through. */
+export const SAME_PAGE =
+  "This computer was set up with one sign-in, so its page asks about everything again: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. The sign-in kept here now ends when you allow it.";
+/** The same where setup hasn't run yet. */
+export const FIRST_PAGE =
+  "One page signs you in for everything: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. Any sign-in kept here now ends when you allow it.";
+
+export const pageText = (dataDir: string): string =>
+  signInMark(dataDir) === undefined ? FIRST_PAGE : SAME_PAGE;
+
+const CHANGE_ACCOUNT = "To change the account, run /metaphor:setup.";
+
+/** What `allow` says of `use`, already signed in, where each use signs in on its own. */
+export const alreadyOnAloneText = (use: string, command: string): string =>
+  `${use} is on, for the account already signed in here. To change it, run ${command} off, then ${command} allow.`;
+
+/**
+ * What `allow` says of `use`, already signed in, where any account may be the one kept: whoever
+ * runs it may not be the person who signed in. `goes` says what happens from their next message.
+ */
+export function alreadyOnText(
+  use: string,
+  goes: string,
+  once: OneSignIn,
+  held: string | undefined,
+): string {
+  const on = `${use} is on for the account this computer is signed in to`;
+  if (once.leftOut) {
+    return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.`;
+  }
+  return held === undefined
+    ? `${use} is on. ${goes} ${CHANGE_ACCOUNT}`
+    : `${on}. ${held} ${CHANGE_ACCOUNT}`;
+}
+
 function notice(context: CommandContext, origin: URL): string {
   const { on, exclusions } = readControls(context.dataDir);
   if (exclusions === undefined) return unreadableText(context.dataDir);
   if (on && signedIn(context.dataDir)) {
     const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
     const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
-    return [already, ...(held === undefined ? [] : [held]), ...untold(context)].join("\n");
+    return [
+      already,
+      ...leftOutText(context.oneSignIn),
+      ...(held === undefined ? [] : [held]),
+      ...untold(context),
+    ].join("\n");
   }
   return [
-    `Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
+    `Automatic capture saves what you and ${host().assistant} say, so your other agents can find it.`,
     "",
     `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
     `With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === undefined ? "" : ", and where in a message text was pasted, when it can be told"}.`,
@@ -191,14 +291,20 @@ function notice(context: CommandContext, origin: URL): string {
     `${host().command} forget-session forgets what a session captured.`,
     "",
     `To allow it, run ${host().command} allow. Your browser opens to sign in.`,
+    ...(signsInOnce(context) ? [pageText(context.dataDir)] : []),
   ].join("\n");
 }
+
+/** Whether a sign-in here is the one for everything: always, or once setup has run. */
+export const signsInOnce = (context: Pick<CommandContext, "dataDir" | "oneSignIn">): boolean =>
+  context.oneSignIn !== undefined &&
+  (context.oneSignIn.always || signInMark(context.dataDir) !== undefined);
 
 /**
  * Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
  * file can't be read as controls, so it was left as it is.
  */
-function turnOn(dataDir: string): boolean {
+export function turnCaptureOn(dataDir: string): boolean {
   if (!readControls(dataDir).on && !setCapture(dataDir, true)) return false;
   rmSync(join(dataDir, OFF_FILE), { force: true });
   rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
@@ -209,12 +315,21 @@ const signInFailed = (): Record<string, string> => ({
   "sign-in-timed-out": `The sign-in didn't finish in time. Run ${host().command} allow again.`,
   "sign-in-closed": `The sign-in didn't finish. Run ${host().command} allow again.`,
   "consent-refused": "You said no in the browser, so capture stays off.",
+  "sign-in-replaced":
+    "Metaphor was set up in another session meanwhile, so nothing has changed here.",
   "capture-not-granted": "The sign-in didn't allow capture, so it stays off.",
+  "sign-in-busy": `Another session is using the sign-in. Run ${host().command} allow again in a minute.`,
   "keychain-locked": `Your keychain is locked. Unlock it, then run ${host().command} allow again.`,
   "keychain-refused": "Your keychain didn't keep the sign-in, so capture stays off.",
   network: "Metaphor couldn't be reached. Try again later.",
   "metadata-unavailable": "Metaphor couldn't be reached. Try again later.",
 });
+
+function allowFailed(error: unknown): string {
+  if (error instanceof GrantUnreadableError) return signInFailed()["keychain-locked"] ?? "";
+  if (!(error instanceof CaptureError)) return "The sign-in failed, so capture stays off.";
+  return signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`;
+}
 
 async function allow(context: CommandContext, origin: URL): Promise<string> {
   const { dataDir, store } = context;
@@ -222,7 +337,19 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   // Before signing in: a sign-in would be left with capture that can't be turned on.
   if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
   const wasOff = serverOff(dataDir);
-  const kept = await readGrant(store, now());
+  let kept = await readGrant(store, now());
+  // A sign-in still kept after an off, not noted, or made by a version that says not whose it is,
+  // may be another person's: the page is opened.
+  if (kept !== "unreadable" && (store.ended() || !store.notedFor())) kept = undefined;
+  if (context.oneSignIn !== undefined && signsInOnce(context)) {
+    // Also when the mark can't be read: only a new sign-in replaces it.
+    // Before setup has run, too: each use then has a sign-in of its own, and they may be two people's.
+    const mark = signInMark(dataDir);
+    const usable = kept !== undefined && kept !== "unreadable" && kept.origin === origin.origin;
+    if (mark === "unreadable" || (kept !== "unreadable" && (!usable || mark === undefined))) {
+      return context.oneSignIn.signIn();
+    }
+  }
   if (kept === "unreadable") {
     return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
   }
@@ -242,26 +369,29 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
         timeoutMs: ALLOW_TIMEOUT_MS,
         ...(context.fetch ? { fetch: context.fetch } : {}),
         ...(context.now ? { now: context.now } : {}),
+        ...(context.sleep ? { sleep: context.sleep } : {}),
         ...(context.open ? { open: context.open } : {}),
         ...(context.listen ? { listen: context.listen } : {}),
       });
     } catch (error) {
-      if (error instanceof CaptureError) {
-        return (
-          signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`
-        );
-      }
-      return "The sign-in failed, so capture stays off.";
+      return allowFailed(error);
     }
     lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
   }
-  if (!turnOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+  if (!turnCaptureOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
   const held = heldText(dataDir, context.session, now());
-  lines.push(
-    held === undefined
-      ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.`
-      : `Automatic capture is on. ${held}`,
-  );
+  const once = signsInOnce(context) ? context.oneSignIn : undefined;
+  if (once !== undefined) {
+    const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
+    lines.push(alreadyOnText("Automatic capture", goes, once, held));
+  } else
+    lines.push(
+      held === undefined && sameSignIn
+        ? alreadyOnAloneText("Automatic capture", host().command)
+        : held === undefined
+          ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.`
+          : `Automatic capture is on. ${held}`,
+    );
   if (wasOff) {
     lines.push(
       "Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.",
@@ -281,6 +411,20 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   return lines.join("\n");
 }
 
+/** `allow`, once endRefused has run: what it did is said too. */
+async function allowAfter(
+  ended: Ended | undefined,
+  allowing: string,
+  context: CommandContext,
+  origin: URL,
+): Promise<string> {
+  const text = await allow(context, origin);
+  if (ended === undefined) return text;
+  const { dataDir } = context;
+  const on = readControls(dataDir).on && signedIn(dataDir);
+  return afterRefused(text, ended, { signedIn: on, stands: standing(dataDir), allow: allowing });
+}
+
 /**
  * Turns capture off and says what that did, with nothing about recall or how to turn it back on:
  * a host with recall calls it from its own runOff, which says those.
@@ -290,15 +434,25 @@ export async function turnCaptureOff(context: CommandContext): Promise<string> {
 }
 
 async function off(context: CommandContext): Promise<string> {
-  const hadGrant = signedIn(context.dataDir);
-  const { confirmed, waiting } = await disconnectCapture(context.dataDir, {
+  const { confirmed, left, waiting } = await disconnectCapture(context.dataDir, {
     store: context.store,
     ...(context.fetch ? { fetch: context.fetch } : {}),
     ...(context.now ? { now: context.now } : {}),
     ...(context.sleep ? { sleep: context.sleep } : {}),
   });
+  const again = context.offAgain ?? `${host().command} off`;
+  if (left === "replaced") {
+    const { dataDir } = context;
+    return setUpSinceText(readControls(dataDir).on, standing(dataDir), again);
+  }
+  if (left === "another") {
+    const { dataDir } = context;
+    return signedInSinceText("capture", readControls(dataDir).on, standing(dataDir), again);
+  }
   const lines = [
-    "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out.",
+    left === undefined
+      ? "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out."
+      : `Automatic capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`,
   ];
   if (readControls(context.dataDir).exclusions === undefined) {
     lines.push(
@@ -315,22 +469,22 @@ async function off(context: CommandContext): Promise<string> {
       "Some turns sent before the off may still be saved. Once they are, you can forget them in the console.",
     );
   }
-  if (hadGrant && !confirmed) {
-    lines.push(
-      "Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.",
-    );
+  if (left === undefined && !confirmed) {
+    lines.push(UNCONFIRMED);
   }
-  lines.push("What was kept before stays in your memory. You can forget it in the console.");
+  lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
   return lines.join("\n");
 }
 
-function forgetText(result: ForgetResult): string {
+function forgetText(result: ForgetResult, setUp: boolean): string {
   const { forgotten, taken, dropped, left } = result;
   const lines: string[] = [];
   if (forgotten === 0 && taken === 0 && left === 0 && result.stop === undefined) {
     return dropped > 0
       ? `Deleted ${turns(dropped)} of this session that had not been sent.`
-      : "This session has no captured turns to forget.";
+      : setUp
+        ? `This session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`
+        : "This session has no captured turns to forget.";
   }
   if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} this session captured.`);
   if (taken > 0) {
@@ -348,8 +502,14 @@ function forgetText(result: ForgetResult): string {
       break;
     case "signed-out":
       lines.push(
-        `${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`,
+        // A new sign-in can't forget them from here: setup deletes their keys.
+        setUp
+          ? `${rest}, but this machine isn't signed in. Whoever captured them can do that with Forget captured, in the console's Agents & MCP page.`
+          : `${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`,
       );
+      break;
+    case "replaced":
+      lines.push(`Metaphor was set up again while this ran. ${FORGET_ELSEWHERE}`);
       break;
     case "unreadable":
       lines.push(`${rest}. Your keychain is locked: unlock it, then try again.`);
@@ -388,8 +548,15 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
     ...(context.sleep ? { sleep: context.sleep } : {}),
     ...(context.onForgot ? { onForgot: context.onForgot } : {}),
   });
-  return forgetText(result);
+  return forgetText(result, signInMark(context.dataDir) !== undefined);
 }
+
+/**
+ * Said once setup has run: nothing here can forget what went out under a sign-in it ended, or from a
+ * window open since before it.
+ */
+const FORGET_ELSEWHERE =
+  "What went out under another sign-in, or from a window open since before the last setup, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.";
 
 /** Whether `words` are too long for the controls to read, counted in characters (code points). */
 export function tooLong(words: readonly string[]): boolean {
@@ -661,7 +828,7 @@ export async function runOff(targets: OffTargets, offs: Offs, dataDir: string): 
   return lines.join("\n");
 }
 
-const NOT_KNOWN = "Metaphor doesn't know that command, so nothing changed.";
+const NOT_KNOWN = "Metaphor doesn't know that command";
 const FAILED = "Metaphor failed before it finished.";
 const NO_DATA = "Metaphor couldn't find its data folder, so nothing changed.";
 const TOO_LONG = `Metaphor reads at most ${MAX_TYPED_CHARS} characters, so nothing changed.`;
@@ -678,9 +845,14 @@ export const unreadText = (stands: string): string =>
 /** The answer when there is no data folder to work in. */
 export const noDataText = (): string => NO_DATA;
 
-/** The answer to words no command has: that nothing changed, where it `stands`, and the usage. */
-export const notKnownText = (stands: string, usage: string): string =>
-  `${NOT_KNOWN} ${stands}\n\n${usage}`;
+/**
+ * The answer to words no command has: that nothing changed, where it `stands`, and the usage. Or
+ * `turnedOff`, why the use was turned off as the command ran, whatever its words (refused.ts).
+ */
+export const notKnownText = (stands: string, usage: string, turnedOff?: string): string =>
+  turnedOff === undefined
+    ? `${NOT_KNOWN}, so nothing changed. ${stands}\n\n${usage}`
+    : `${NOT_KNOWN}. ${stands} ${turnedOff}\n\n${usage}`;
 
 /** Whether capture is on, in one line. */
 export const standing = (dataDir: string): string =>
@@ -715,21 +887,33 @@ export async function runCommand(
   if (targets !== undefined) {
     return runOff(targets, { capture: () => off(context) }, context.dataDir);
   }
+  const ended = await endRefused(
+    context.dataDir,
+    context.store,
+    LOCK_FILE,
+    () => turnOff(context.dataDir),
+    context,
+  );
+  const allowing = `${host().command} allow`;
+  const refused = ended === undefined ? undefined : refusedText(ended, allowing);
+  const why = refused === undefined ? "" : `\n${refused}`;
   switch (verb.toLowerCase()) {
     case "status":
       if (rest.length > 0) break;
-      return status(context, origin);
+      return `${status(context, origin)}${why}`;
     case "on":
       if (rest.length > 0) break;
-      return notice(context, origin);
+      return `${notice(context, origin)}${why}`;
     case "allow":
       if (rest.length > 0) break;
-      return allow(context, origin);
-    case "forget-session":
+      return allowAfter(ended, allowing, context, origin);
+    case "forget-session": {
       if (rest.length > 1) break;
-      return forget(context, origin, rest[0]);
+      const said = await forget(context, origin, rest[0]);
+      return refused === undefined ? said : `${said}\n${standing(context.dataDir)} ${refused}`;
+    }
   }
-  return notKnownText(standing(context.dataDir), usageOf(host().command));
+  return notKnownText(standing(context.dataDir), usageOf(host().command), refused);
 }
 
 /**

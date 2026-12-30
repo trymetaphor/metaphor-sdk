@@ -5,10 +5,10 @@
 //   ../claude-code/src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
-//   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   ../claude-code/src/recall.ts d6bfa761540d5f704a22eca2d9d86d1d2bf170e4
+//   ../claude-code/src/recall-late.ts 74aac2f38795fc2a448c939ab3c6da101124be32
+//   ../claude-code/src/recall.ts 54f0e08f4ceba8dbf8c94de4adeb1f51e22c3e6b
 
-import { F as request, K as clean, L as excluded, R as readControls, S as GrantStore, T as PRODUCTION_ORIGIN, W as host, q as stripImagePlaceholders, w as recallSignedIn } from "./host.mjs";
+import { B as recallSignedIn, Q as RECALL_CONFIG_FILE, R as GrantStore, V as PRODUCTION_ORIGIN, Z as request, et as excluded, ft as clean, it as mayUseSignIn, pt as stripImagePlaceholders, rt as mayUseClient, tt as readControls, ut as host } from "./host.mjs";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -126,9 +126,6 @@ function readChecked(path, maxBytes, platform = process.platform) {
 }
 
 // ../claude-code/src/recall.ts
-const RECALL_CONFIG_FILE = "recall.json";
-/** The lock the refresher holds, apart from the sender's (the core's takeLock). */
-const RECALL_LOCK = "recall.lock";
 /** Holds a hash of the access token the server last refused, so the refresher renews it early. */
 const RECALL_REFUSED_FILE = "recall-refused";
 /** The most time recall may add to a prompt, from the hook's start to its answer. */
@@ -150,13 +147,23 @@ const MCP_PROTOCOL_VERSION = "2025-06-18";
 const NOTHING = "Nothing remembered bears on that.";
 /** Whether recall is on. Anything but a file that says on is off. */
 function recallOn(dataDir) {
-	let raw;
+	return recallSetting(dataDir) === true;
+}
+/**
+* Whether recall was turned off. A file that can't be read, or is gone, stops recall too, but nobody
+* asked for that.
+*/
+function recallTurnedOff(dataDir) {
+	return recallSetting(dataDir) === false;
+}
+/** What the file says of recall, or undefined when it can't be read. */
+function recallSetting(dataDir) {
 	try {
-		raw = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+		const raw = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+		return typeof raw === "object" && raw !== null ? Reflect.get(raw, "on") : void 0;
 	} catch {
-		return false;
+		return;
 	}
-	return typeof raw === "object" && raw !== null && Reflect.get(raw, "on") === true;
 }
 /**
 * Writes `text` to `path` whole or not at all, readable by the person alone. `durable` flushes it
@@ -308,10 +315,11 @@ function recallAllowed(context, session, cwd) {
 	const { dataDir, env, home, now } = context;
 	if (!recallOn(dataDir) || !recallSignedIn(dataDir) || !host().attended(env)) return false;
 	const { exclusions } = readControls(dataDir);
-	return excluded(exclusions, {
+	if (excluded(exclusions, {
 		session,
 		cwd
-	}, home, now) === void 0;
+	}, home, now) !== void 0) return false;
+	return mayUseSignIn(dataDir, session, env);
 }
 /** The question to ask for `text`, or undefined when it must not be sent. */
 function questionOf(text) {
@@ -465,8 +473,13 @@ function within(promise, deadline) {
 /** The kept grant, when it can be used now. Starts the refresher when it nears its end. */
 async function usableGrant(context, store, origin, deadline) {
 	const grant = await within(store.read(context.now), deadline);
-	if (grant === void 0 || grant.origin !== origin) return void 0;
-	if (grant.accessExpiresAt - context.now < 6e5) (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+	const renew = () => (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+	if (grant === void 0) {
+		if (await within(store.spent(context.now), deadline) === true) renew();
+		return;
+	}
+	if (grant.origin !== origin) return void 0;
+	if (grant.accessExpiresAt - context.now < 6e5) renew();
 	return grant.accessExpiresAt > context.now + 3e4 ? grant : void 0;
 }
 /**
@@ -534,6 +547,8 @@ async function ask(question, context, deadline, late) {
 		const grant = await usableGrant(context, context.store ?? new GrantStore(context.dataDir, { slot: "recall" }), origin, deadline);
 		marked(context.trace, "granted");
 		if (grant === void 0) return failed();
+		if (context.mayAsk?.() === false) return { kind: "failed" };
+		if (mayUseClient(context.dataDir, grant.clientId) !== true) return { kind: "failed" };
 		const stats = statsToSend(context);
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
 			method: "POST",
@@ -595,7 +610,8 @@ async function recallWith(prompt, context) {
 		lines: 0
 	});
 	try {
-		if (!recallAllowed(context, prompt.session, prompt.cwd)) return nothing("off");
+		const mayAsk = () => recallAllowed(context, prompt.session, prompt.cwd);
+		if (!mayAsk()) return nothing("off");
 		marked(context.trace, "allowed");
 		const cache = readCache(context.dataDir, prompt.session);
 		marked(context.trace, "cached");
@@ -610,7 +626,10 @@ async function recallWith(prompt, context) {
 			const left = Math.floor((context.deadlineMs ?? 1500) - (clock() - startedAt));
 			const late = AbortSignal.timeout(Math.max(0, left));
 			const deadline = context.deadline === void 0 ? late : AbortSignal.any([context.deadline, late]);
-			const got = left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
+			const got = left <= 0 ? { kind: "late" } : await ask(question, {
+				...context,
+				mayAsk
+			}, deadline, late);
 			marked(context.trace, "asked");
 			if (got.kind === "failed" && got.erasedUnder !== void 0) {
 				context.onErased?.(got.erasedUnder);
@@ -1065,5 +1084,5 @@ function eraseChecks(dataDir) {
 	};
 }
 
-export { usableGrant as A, erasedOf as C, setRecall as D, recallOn as E, within as M, RECALL_CACHE_DIR as N, signInNow as O, BRIEF_OUTCOMES_FIELD as P, dropCache as S, recallFor as T, RECALL_DEADLINE_MS as _, clearRecallContent as a, bounded as b, forgotSince as c, noteFirstGrantId as d, noteSaysWhy as f, RECALLED_TAG as g, useGrantId as h, erased as i, wasRefused as j, startRefresh as k, grantIdOf as l, readBrief as m, dropLate as n, currentGrantId as o, putBrief as p, eraseChecks as r, forgetMark as s, clearedAround as t, noteBriefFailed as u, RECALL_LOCK as v, markRefused as w, clearRefused as x, REFRESH_MARGIN_MS as y };
+export { usableGrant as A, markRefused as C, setRecall as D, recallTurnedOff as E, within as M, RECALL_CACHE_DIR as N, signInNow as O, BRIEF_OUTCOMES_FIELD as P, erasedOf as S, recallOn as T, RECALL_DEADLINE_MS as _, clearRecallContent as a, clearRefused as b, forgotSince as c, noteFirstGrantId as d, noteSaysWhy as f, RECALLED_TAG as g, useGrantId as h, erased as i, wasRefused as j, startRefresh as k, grantIdOf as l, readBrief as m, dropLate as n, currentGrantId as o, putBrief as p, eraseChecks as r, forgetMark as s, clearedAround as t, noteBriefFailed as u, REFRESH_MARGIN_MS as v, recallFor as w, dropCache as x, bounded as y };
 //# sourceMappingURL=recall-late.mjs.map

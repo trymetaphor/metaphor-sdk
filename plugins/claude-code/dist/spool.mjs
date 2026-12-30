@@ -4,7 +4,7 @@
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   src/keys.ts 67412b58cb99c4d105856aa3a60ee736a7432ba4
 //   src/payload.ts e84d51eb3bd186314f7dfa86903bf697033d996d
-//   src/spool.ts f841495737c16181e3043b17161fb1a0813ae71f
+//   src/spool.ts a1f636ea2e58e5e14587a605797bd6c204346604
 
 import { dirname, join } from "node:path";
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -400,6 +400,7 @@ function turnOf(text) {
 		cwd
 	} : {};
 	const turn = promptIdOf(Reflect.get(raw, "turn"));
+	const under = Reflect.get(raw, "under");
 	const parts = Reflect.get(raw, "pasted");
 	const pasted = role === "user" && parts !== void 0 && isPastedParts(parts, Array.from(body).length) ? { pasted: parts } : {};
 	return {
@@ -409,6 +410,7 @@ function turnOf(text) {
 		...Reflect.get(raw, "context") === true ? { context: true } : {},
 		...pasted,
 		at,
+		...typeof under === "string" ? { under } : {},
 		...from,
 		...turn === void 0 ? {} : { turn }
 	};
@@ -459,6 +461,17 @@ function spool(dataDir, turn) {
 	const dir = spoolDir(dataDir);
 	writeAtomic(join(dir, `${turn.key}.json`), JSON.stringify(turn));
 	enforceCaps(dataDir, turn.at);
+}
+/**
+* Deletes each turn typed under another sign-in than the one kept now, which `markNow` reads after
+* the turns are listed: a caller that stalled while someone signed in deletes none of theirs.
+*/
+function dropOthers(dataDir, markNow) {
+	const dir = spoolDir(dataDir);
+	const turns = spooled(dataDir);
+	const mark = markNow();
+	if (mark === "unreadable") return;
+	for (const turn of turns) if (turn.under !== mark) rmSync(join(dir, `${turn.key}.json`), { force: true });
 }
 /** Every turn in the spool, oldest first and a prompt before its reply. Bad files are removed. */
 function spooled(dataDir) {
@@ -699,5 +712,5 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
-export { captureClientOf as C, MAX_CAPTURE_COUNT as S, sessionIdOf as _, count as a, turnKey as b, enforceCaps as c, takeCounts as d, unspoolSent as f, recallHookInputOf as g, otherAgentRan as h, answeredCounts as i, spool as l, hookInputOf as m, SENT_COUNTS as n, deleteSpool as o, writeAtomic as p, SPOOL_DIR as r, dropKeys as s, MAX_SPOOL_AGE_MS as t, spooled as u, conversationId as v, captureVersionOf as w, CAPTURE_ANCHOR as x, isTurnKey as y };
+export { MAX_CAPTURE_COUNT as C, CAPTURE_ANCHOR as S, captureVersionOf as T, recallHookInputOf as _, count as a, isTurnKey as b, dropOthers as c, spooled as d, takeCounts as f, otherAgentRan as g, hookInputOf as h, answeredCounts as i, enforceCaps as l, writeAtomic as m, SENT_COUNTS as n, deleteSpool as o, unspoolSent as p, SPOOL_DIR as r, dropKeys as s, MAX_SPOOL_AGE_MS as t, spool as u, sessionIdOf as v, captureClientOf as w, turnKey as x, conversationId as y };
 //# sourceMappingURL=spool.mjs.map

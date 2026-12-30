@@ -15,12 +15,15 @@ import {
   turnCaptureOff,
   unreadText,
 } from "./command.ts";
-import { type Fetch, GrantStore, type SessionId, type Slot } from "./core.ts";
+import { type Fetch, GrantStore, host, type SessionId, type Slot } from "./core.ts";
 import type { Notice } from "./notice.ts";
 import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import { recallOn } from "./recall.ts";
 import { recallStanding, runRecallCommand } from "./recall-command.ts";
 import { clearedAround, forgotten } from "./recall-late.ts";
+import { type SetUpContext, setUp } from "./set-up.ts";
+import { setupOffered } from "./setup-line.ts";
+import { mayUseSignIn } from "./signed-in-since.ts";
 import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
@@ -35,6 +38,14 @@ export interface ControlsContext {
   /** The clock; Date.now unless given. */
   readonly now?: () => number;
   readonly fetch?: Fetch;
+  /** Where each of the three sign-ins is kept, for the one sign-in (command.ts, signsInOnce). */
+  readonly storeOf?: (slot: Slot) => GrantStore;
+  /** The command's environment, which names the Claude Code it ran in. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly origin?: string;
+  readonly open?: SetUpContext["open"];
+  /** Overrides whether setup is offered here. Where it is, `allow` always signs in once for all. */
+  readonly setupOffered?: boolean;
 }
 
 /** Runs the controls `words` name and says what they did. May throw; the caller answers it. */
@@ -47,10 +58,46 @@ export async function runControls(
   if (tooLong(typed)) return tooLongText(`${standing(dataDir)} ${recallStanding(dataDir)}`);
   const [verb = "", ...rest] = typed;
   const named = verb.toLowerCase();
+  const { storeOf, origin, open } = context;
+  const once = (command: string) =>
+    storeOf === undefined
+      ? {}
+      : {
+          oneSignIn: {
+            always: context.setupOffered ?? setupOffered(),
+            // Asked as it is said: another setup may end while the command runs.
+            get leftOut() {
+              return (
+                context.session !== undefined &&
+                !mayUseSignIn(dataDir, context.session, context.env ?? process.env)
+              );
+            },
+            signIn: () =>
+              setUp({
+                dataDir,
+                session: context.session,
+                storeOf,
+                again: {
+                  setUp: command,
+                  recall: `${host().command} recall allow`,
+                  capture: `${host().command} allow`,
+                },
+                ...(context.env === undefined ? {} : { env: context.env }),
+                ...(origin === undefined ? {} : { origin }),
+                ...(open === undefined ? {} : { open }),
+                ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
+                ...(context.now === undefined ? {} : { now: context.now }),
+                ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
+              }),
+          },
+        };
   const recall = (recallWords: readonly string[]) =>
     runRecallCommand(recallWords, {
       dataDir,
       store: context.recallStore,
+      ...once(`${host().command} recall allow`),
+      ...(origin === undefined ? {} : { origin }),
+      ...(open === undefined ? {} : { open }),
       carriedAfterMs: PROMPT_DEADLINE_MS,
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
@@ -63,6 +110,9 @@ export async function runControls(
       dataDir,
       session: context.session,
       store: context.store,
+      ...once(`${host().command} allow`),
+      ...(origin === undefined ? {} : { origin }),
+      ...(open === undefined ? {} : { open }),
       ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
@@ -90,7 +140,7 @@ export async function runControls(
 }
 
 const keychainStore = (dataDir: string, slot: Slot): GrantStore =>
-  slot === "recall" ? new GrantStore(dataDir, { slot: "recall" }) : new GrantStore(dataDir);
+  new GrantStore(dataDir, { slot });
 
 /**
  * What `/metaphor:capture` prints for `argv`, the arguments of SKILL.md's command line. With
@@ -124,6 +174,8 @@ export async function commandOutput(
       session,
       store: storeOf(dataDir, "capture"),
       recallStore: storeOf(dataDir, "recall"),
+      storeOf: (slot) => storeOf(dataDir, slot),
+      env,
       ...(onNotice === undefined || !mayBeRead(env) ? {} : { onNotice }),
       now,
     });

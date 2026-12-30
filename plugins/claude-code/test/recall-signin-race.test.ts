@@ -108,6 +108,7 @@ it("keeps no late lines when the refresher signs recall out while the recall is 
       store,
       origin: server.origin,
       startRefresh: () => {},
+      allowed: () => true,
       checkMs: 10,
     },
   );
@@ -300,6 +301,7 @@ it("keeps no late lines when `recall allow` signs in as someone else while the r
       store,
       origin: server.origin,
       startRefresh: () => {},
+      allowed: () => true,
       checkMs: 10,
     },
   );

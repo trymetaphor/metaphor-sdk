@@ -6,6 +6,8 @@ import { RULE_LIST } from "@metaphorlabs/mcp/rules";
 import { describe, expect, it } from "vitest";
 import { BRIEF_NOTE } from "../src/brief.ts";
 import { CARRIED_NOTE, PROMPT_NOTE } from "../src/recall.ts";
+import { SETUP_COMMAND } from "../src/setup-command.ts";
+import { COMMAND_NAMES } from "../src/typed.ts";
 
 const skill = (name: string): string =>
   readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
@@ -27,6 +29,20 @@ describe("skills/metaphor-memory", () => {
     expect(text).toContain(OPENING);
     for (const note of [BRIEF_NOTE, CARRIED_NOTE, PROMPT_NOTE])
       expect(note.startsWith(OPENING)).toBe(true);
+  });
+});
+
+describe("skills/setup", () => {
+  const text = skill("setup");
+
+  it("is for the person alone: the agent can't run it", () => {
+    expect(text).toMatch(/^---\n[\s\S]*\ndisable-model-invocation: true\n[\s\S]*?---\n/);
+    expect(text).toContain("never run setup for them");
+  });
+
+  it("is the command every line names", () => {
+    expect(SETUP_COMMAND).toBe("/metaphor:setup");
+    expect(COMMAND_NAMES).toContain("metaphor:setup");
   });
 });
 

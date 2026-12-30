@@ -17,12 +17,19 @@
 // argument. Neither is ever run through a shell.
 //
 // `security -i` exits 0 even when a command fails, so every write is read back and compared.
+//
+// A keychain is the computer user's, and one user may have several data folders, one for each
+// CLAUDE_CONFIG_DIR. Each folder has its own sign-in, in entries only it names (keychain-entry.ts).
+// One that an earlier version kept in the keychain names no folder, so it is never used here. An off
+// ends it, only where that version was signed in to in this folder. One it kept in this folder's file is this folder's, and goes on.
 
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { CLAUDE_CODE, host } from "./host.ts";
-import { SIGNED_IN_FILE } from "./policy.ts";
+import { claimEntry, entryOf, entryUnclear } from "./keychain-entry.ts";
+import { GRANT_FILE, noted, OFF_FILE, OLDER_SIGNED_IN_FILE, SIGNED_IN_FILE } from "./policy.ts";
+import { mayUseClient, signInMark } from "./signed-in-since.ts";
 import { writeAtomic } from "./spool.ts";
 
 /** The capture grant, as the sign-in got it and each refresh updates it. */
@@ -44,7 +51,8 @@ export interface Grant {
 export const MAX_GRANT_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** The file the grant falls back to, in the plugin's data directory. */
-export const GRANT_FILE = "grant.json";
+export { GRANT_FILE };
+
 /** Present once the person has been warned that the grant is kept in a file. */
 const WARNED_FILE = "grant-file-warned";
 
@@ -52,18 +60,31 @@ const WARNED_FILE = "grant-file-warned";
  * Which grant a store keeps. Capture's grant holds the `capture` scope and sends turns. Recall's
  * holds `memory`, for a plugin that recalls before a prompt, and is kept apart: its own keychain
  * account, file and marker, so turning capture off never revokes it and signing in for recall
- * never marks capture signed in.
+ * never marks capture signed in. The memory tools' holds `memory` too, and is kept apart from
+ * recall's for the same reason (one-allow.ts).
  */
-export type Slot = "capture" | "recall";
+export type Slot = "capture" | "recall" | "tools";
 
 export const RECALL_GRANT_FILE = "recall-grant.json";
-export const RECALL_SIGNED_IN_FILE = "recall-signed-in";
+export const RECALL_SIGNED_IN_FILE = "recall-sign-in";
+/** The name earlier versions use. */
+export const OLDER_RECALL_SIGNED_IN_FILE = "recall-signed-in";
 const RECALL_WARNED_FILE = "recall-grant-file-warned";
+
+export const TOOLS_GRANT_FILE = "tools-grant.json";
+export const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
+const TOOLS_WARNED_FILE = "tools-grant-file-warned";
 
 interface SlotPlaces {
   readonly grantFile: string;
   readonly signedInFile: string;
+  /** The name of an earlier version's note, which is always empty, where it has the use. */
+  readonly olderSignedInFile?: string;
   readonly warnedFile: string;
+  /** Written by the person's off, and removed only once a new sign-in is kept. */
+  readonly endedFile: string;
+  /** Written to turn the use off, where a file alone does. */
+  readonly offFile?: string;
   /** Read when the store is made, after the entry point named its host. */
   readonly account: () => string;
   readonly label: string;
@@ -74,6 +95,9 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
   capture: {
     grantFile: GRANT_FILE,
     signedInFile: SIGNED_IN_FILE,
+    olderSignedInFile: OLDER_SIGNED_IN_FILE,
+    offFile: OFF_FILE,
+    endedFile: "capture-ended",
     warnedFile: WARNED_FILE,
     account: () => host().keychainAccount,
     label: "Metaphor capture",
@@ -82,21 +106,29 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
   recall: {
     grantFile: RECALL_GRANT_FILE,
     signedInFile: RECALL_SIGNED_IN_FILE,
+    olderSignedInFile: OLDER_RECALL_SIGNED_IN_FILE,
+    endedFile: "recall-ended",
     warnedFile: RECALL_WARNED_FILE,
     account: () => `${host().keychainAccount}-recall`,
     label: "Metaphor recall",
     warning: () => fileWarningOf(host().command, "recall"),
   },
+  tools: {
+    grantFile: TOOLS_GRANT_FILE,
+    signedInFile: TOOLS_SIGNED_IN_FILE,
+    endedFile: "tools-ended",
+    warnedFile: TOOLS_WARNED_FILE,
+    account: () => `${host().keychainAccount}-tools`,
+    label: "Metaphor memory tools",
+    warning: () =>
+      "This machine has no system keychain, so the Metaphor sign-in is kept in files only your " +
+      "user can read, in the plugin's data directory.",
+  },
 };
 
 /** Whether a recall grant is kept, without opening the keychain. */
-export function recallSignedIn(dataDir: string): boolean {
-  try {
-    return lstatSync(join(dataDir, RECALL_SIGNED_IN_FILE)).isFile();
-  } catch {
-    return false;
-  }
-}
+export const recallSignedIn = (dataDir: string): boolean =>
+  noted(dataDir, RECALL_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE, RECALL_GRANT_FILE);
 
 /**
  * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
@@ -262,8 +294,7 @@ export function grantFile(dataDir: string, name: string = GRANT_FILE): Backend {
         if (!lstatSync(path).isFile()) return MISSING;
         return { status: "kept", record: readFileSync(path, "utf8") };
       } catch (error) {
-        const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
-        return code === "ENOENT" ? MISSING : UNREADABLE;
+        return codeOf(error) === "ENOENT" ? MISSING : UNREADABLE;
       }
     },
     async write(record) {
@@ -305,8 +336,16 @@ export function systemBackend(
   return undefined;
 }
 
+/** Stands for the entry of a folder that has none yet: nothing is kept there. */
+const noEntry = (kind: Backend["kind"]): Backend => ({
+  kind,
+  read: async () => MISSING,
+  write: async () => false,
+  remove: async () => {},
+});
+
 /** What the person is told, once, when the grant is kept in a file. */
-export function fileWarningOf(command: string, what: Slot = "capture"): string {
+export function fileWarningOf(command: string, what: Exclude<Slot, "tools"> = "capture"): string {
   const kept =
     `This machine has no system keychain, so the Metaphor ${what} sign-in is kept in a file only ` +
     "your user can read, in the plugin's data directory.";
@@ -378,11 +417,30 @@ export class GrantNotKeptError extends Error {
   }
 }
 
+/** Someone has signed in since, so a grant of another sign-in isn't kept. */
+export class GrantReplacedError extends GrantNotKeptError {
+  /** Whether the write went over the other sign-in, so nobody is signed in here now. */
+  readonly overwrote: boolean;
+  constructor(overwrote = false) {
+    super();
+    this.overwrote = overwrote;
+    this.message = "Another sign-in has replaced this one.";
+    this.name = "GrantReplacedError";
+  }
+}
+
 /** Every grant found in every place, for revoking them all, and whether a place was unreadable. */
 export interface AllKept {
   readonly grants: readonly Grant[];
+  /** The clients of those past their 90 days, which are over at the server too. */
+  readonly past: readonly string[];
   readonly unreadable: boolean;
 }
+
+const codeOf = (error: unknown): unknown =>
+  error instanceof Error ? Reflect.get(error, "code") : undefined;
+
+const isSpent = (grant: Grant, now: number): boolean => now - grant.grantedAt > MAX_GRANT_AGE_MS;
 
 /**
  * Keeps the grant in the OS keychain when the machine has one, and in the file only when it
@@ -391,7 +449,10 @@ export interface AllKept {
  */
 export class GrantStore {
   readonly #dataDir: string;
-  readonly #system: Backend | undefined;
+  /** The keychain entry an earlier version keeps a grant in, for any folder. */
+  readonly #older: Backend | undefined;
+  /** The entry this folder names, made at `claim`. Undefined where there is no keychain. */
+  readonly #own: (claim: boolean) => Backend | undefined;
   readonly #file: Backend;
   readonly #warn: (message: string) => void;
   readonly #slot: SlotPlaces;
@@ -399,6 +460,7 @@ export class GrantStore {
   constructor(
     dataDir: string,
     options: {
+      /** Stands in for this folder's keychain entry, for tests. */
       system?: Backend | undefined;
       warn?: (message: string) => void;
       /** Capture's grant unless named. */
@@ -407,23 +469,80 @@ export class GrantStore {
   ) {
     this.#dataDir = dataDir;
     this.#slot = SLOTS[options.slot ?? "capture"];
-    this.#system =
-      "system" in options
-        ? options.system
-        : systemBackend(
-            process.platform,
-            process.env,
-            runFile,
-            this.#slot.account(),
-            this.#slot.label,
-          );
+    const entry = (account: string): Backend | undefined =>
+      systemBackend(process.platform, process.env, runFile, account, this.#slot.label);
+    if ("system" in options) {
+      this.#own = () => options.system;
+    } else {
+      const account = this.#slot.account();
+      const older = entry(account);
+      if (this.#slot.olderSignedInFile !== undefined) this.#older = older;
+      // Named when it is used: the folder may be made, or moved, after the store is.
+      this.#own = (claim) => {
+        if (older === undefined) return undefined;
+        const id = claim ? claimEntry(dataDir) : entryOf(dataDir);
+        return id === undefined ? noEntry(older.kind) : entry(`${account}-${id}`);
+      };
+    }
     this.#file = grantFile(dataDir, this.#slot.grantFile);
     this.#warn = options.warn ?? (() => {});
   }
 
-  /** The one place grants are kept on this machine. */
+  /** Whether the keychain may hold a grant of this folder's that can't be named, so none is found. */
+  unclear(): boolean {
+    return this.#own(false) !== undefined && entryUnclear(this.#dataDir);
+  }
+
+  /** The one place this folder's grant is kept. */
   get #place(): Backend {
-    return this.#system ?? this.#file;
+    return this.#own(false) ?? this.#file;
+  }
+
+  /** Whether an earlier version's note stands here. */
+  #olderNote(): boolean {
+    const name = this.#slot.olderSignedInFile;
+    if (name === undefined) return false;
+    try {
+      lstatSync(join(this.#dataDir, name));
+      return true;
+    } catch (error) {
+      return codeOf(error) !== "ENOENT";
+    }
+  }
+
+  /** Whether an earlier version was signed in to here, and no off has ended that yet. */
+  #olderHere(): boolean {
+    return this.#olderNote() || existsSync(this.#olderLeft);
+  }
+
+  /** What stands for an earlier version's note once that is taken away, until an off is done. */
+  get #olderLeft(): string {
+    return join(this.#dataDir, `${this.#slot.olderSignedInFile}-left`);
+  }
+
+  /** Whether this version has signed in here. */
+  #signedInSince(): boolean {
+    return (
+      signInMark(this.#dataDir) !== undefined ||
+      existsSync(join(this.#dataDir, this.#slot.signedInFile))
+    );
+  }
+
+  /** Every place a grant of this folder's could be, an earlier version's too if asked. */
+  #places(older?: "older too"): readonly Backend[] {
+    const all = [
+      this.#own(false),
+      older !== undefined && this.#olderHere() ? this.#older : undefined,
+      this.#file,
+    ];
+    return [...new Set(all.filter((place) => place !== undefined))];
+  }
+
+  /**
+   * Whether both versions' notes stand here. A folder has one sign-in for each use, so the use ends.
+   */
+  #olderSignedIn(): boolean {
+    return this.#olderNote() && this.#signedInSince();
   }
 
   /** Where a grant is kept on this machine. */
@@ -435,6 +554,9 @@ export class GrantStore {
    * The grant kept, or undefined when there surely is none or it is past its 90 days. Throws
    * GrantUnreadableError when it can't be read just now, such as from a locked keychain: the
    * person may well be signed in, so nothing is deleted.
+   *
+   * A grant of another client than setup's is none, or where setup never ran, than the note's. Once
+   * setup has run, so is one with no note.
    */
   async read(now: number): Promise<Grant | undefined> {
     const kept = await this.#place.read();
@@ -446,51 +568,267 @@ export class GrantStore {
       case "kept":
         break;
     }
+    // One past its days is left there: deleted here, with no lock, it could be one setup has kept
+    // since. removeSpent deletes it.
     const grant = grantOf(kept.record);
-    if (grant === undefined || now - grant.grantedAt > MAX_GRANT_AGE_MS) {
-      await this.remove();
-      return undefined;
-    }
-    return grant;
+    if (grant === undefined || isSpent(grant, now)) return undefined;
+    // After the grant is read: setup writes its mark first, so a new grant is never held to an old
+    // mark.
+    const may = this.#mayUse(grant.clientId);
+    if (may === "unreadable") throw new GrantUnreadableError();
+    if (!may) return undefined;
+    if (this.#olderSignedIn()) return undefined;
+    if (signInMark(this.#dataDir) === undefined) return grant;
+    // A setup that failed drops its note, whatever it could delete: nobody was told they are signed in.
+    return this.noted() ? grant : undefined;
+  }
+
+  /** Whether a grant of `client` is this folder's sign-in. An empty note names no client. */
+  #mayUse(client: string): boolean | "unreadable" {
+    const may = mayUseClient(this.#dataDir, client);
+    if (may !== true || signInMark(this.#dataDir) !== undefined) return may;
+    const noted = this.notedFor();
+    return noted === undefined || noted === "" || noted === client;
+  }
+
+  /** Whether what is kept can never be used again: past its 90 days, or no grant at all. */
+  async spent(now: number): Promise<boolean> {
+    const kept = await this.#place.read();
+    if (kept.status !== "kept") return false;
+    const grant = grantOf(kept.record);
+    return grant === undefined || isSpent(grant, now);
+  }
+
+  /** Deletes what `spent` says can never be used again. `held` is as `remove` takes it. */
+  async removeSpent(now: number, held?: () => boolean): Promise<void> {
+    if (await this.spent(now)) await this.remove(held);
+  }
+
+  /**
+   * Whether what is kept is a grant of another sign-in than this folder's, which `read` gives as
+   * none. A new one is kept just before it is noted, so only a holder of the slot's lock may act on it.
+   */
+  async refused(now: number): Promise<boolean> {
+    if (this.#olderSignedIn()) return (await this.readAll(now)).grants.length > 0;
+    const { grants } = await this.#grantsIn([this.#place, this.#file], now);
+    return grants.length > 0 && grants.every(({ clientId }) => this.#mayUse(clientId) === false);
   }
 
   /**
    * Every grant in the keychain and the file, even one the keychain makes the file ignore, so
    * turning off can revoke them all. Expired or malformed ones are skipped.
    */
-  async readAll(now: number): Promise<AllKept> {
+  async readAll(now: number, older?: "older too"): Promise<AllKept> {
+    return this.#grantsIn(this.#places(older), now);
+  }
+
+  async #grantsIn(places: readonly Backend[], now: number): Promise<AllKept> {
     const grants: Grant[] = [];
+    const past: string[] = [];
     let unreadable = false;
-    for (const place of [this.#system, this.#file]) {
-      const kept = place === undefined ? MISSING : await place.read();
+    for (const place of new Set(places)) {
+      const kept = await place.read();
       if (kept.status === "unreadable") unreadable = true;
       if (kept.status !== "kept") continue;
       const grant = grantOf(kept.record);
-      if (grant !== undefined && now - grant.grantedAt <= MAX_GRANT_AGE_MS) grants.push(grant);
+      if (grant === undefined) continue;
+      if (isSpent(grant, now)) past.push(grant.clientId);
+      else grants.push(grant);
     }
-    return { grants, unreadable };
+    return { grants, past, unreadable };
   }
 
   /**
    * Keeps `grant`, replacing any earlier one, and returns where it went. Throws
    * GrantNotKeptError when the keychain didn't keep it: it is never put in the file instead.
+   * Throws GrantReplacedError, and leaves what is kept alone, when setup has signed in since. The
+   * caller holds the slot's lock, and `held` says whether it still does.
+   *
+   * A keychain command can stall past the lock, and then this may land over a sign-in someone made
+   * meanwhile. So each sign-in is noted by its client, and with the lock lost the note is read again.
+   * If it names another client than it did before, `grant` is taken out, the use is off until the
+   * next sign-in, and this throws GrantReplacedError. The caller ends `grant`. A lost lock says
+   * nothing by itself: a computer that slept through the write loses it to the same person's next
+   * send.
+   *
+   * A renewal passes `before`: the note as it read it before it looked at what is kept, which can
+   * stall too. Its `noted` is undefined when there was none, and then none is written: only a new
+   * sign-in notes one that nothing noted.
    */
-  async write(grant: Grant): Promise<Backend["kind"]> {
+  async write(
+    grant: Grant,
+    held: () => boolean = () => true,
+    before?: { readonly noted: string | undefined; readonly ended: boolean },
+  ): Promise<Backend["kind"]> {
+    const noted = before === undefined ? this.notedFor() : before.noted;
     const record = JSON.stringify(grant);
     mkdirSync(this.#dataDir, { recursive: true, mode: 0o700 });
-    if (!(await this.#place.write(record))) throw new GrantNotKeptError();
+    if (mayUseClient(this.#dataDir, grant.clientId) !== true) throw new GrantReplacedError();
+    // An empty note names no client, so it says nothing of whose sign-in it is.
+    const replaced = (since: string | undefined): boolean =>
+      since !== noted && since !== "" && since !== grant.clientId && !held();
+    if (replaced(this.notedFor())) throw new GrantReplacedError();
+    const place = this.#own(before === undefined) ?? this.#file;
+    const kept = await place.write(record);
+    const since = this.notedFor();
+    if (replaced(since)) throw new GrantReplacedError(await this.#takeOut(grant, since, place));
+    if (!kept) throw new GrantNotKeptError();
     // With a keychain, a grant file is only ever a leftover or a plant.
-    if (this.#system !== undefined) await this.#file.remove();
+    if (place !== this.#file) await this.#file.remove();
     else this.#warnOnce();
-    writeAtomic(join(this.#dataDir, this.#slot.signedInFile), "");
-    return this.#place.kind;
+    // A renewal that was on its way when the use was turned off: an off that couldn't wait for it
+    // has ended and deleted what it found, so what this one kept goes too.
+    if (before !== undefined && !before.ended && this.ended()) {
+      throw new GrantReplacedError(await this.#takeOut(grant, since, place));
+    }
+    // Only a new sign-in names itself. The off that asked for a renewal goes by the note it found.
+    if (before === undefined) this.note(grant);
+    return place.kind;
   }
 
-  /** Deletes the grant from every place it could be. */
-  async remove(): Promise<void> {
-    await this.#system?.remove();
-    await this.#file.remove();
+  /**
+   * Takes `grant` out again, and says whether it was there. Another sign-in found in its place is
+   * left. Where that can't be read, nothing is deleted, but the use goes off too: `grant` may be there.
+   */
+  async #takeOut(grant: Grant, since: string | undefined, place: Backend): Promise<boolean> {
+    const found = await place.read();
+    if (found.status === "missing") return false;
+    const mine =
+      found.status === "kept" && grantOf(found.record)?.refreshToken === grant.refreshToken;
+    if (found.status === "kept" && !mine) return false;
+    if (mine) await place.remove();
+    // Signed in once more by now: that one stands.
+    if (this.notedFor() !== since) return false;
+    if (this.#slot.offFile !== undefined) writeAtomic(join(this.#dataDir, this.#slot.offFile), "");
+    this.#unnote();
+    return true;
+  }
+
+  /**
+   * Deletes `grant`, which the caller has ended, if it is still what is kept, and says whether it was.
+   * For a caller that has lost the lock: left there, the next `allow` would take it for a sign-in. A
+   * locked keychain may still keep it, and the server may not have been reached to end it. So the
+   * note that names it goes then too, and nothing uses it.
+   */
+  async removeEnded(grant: Grant): Promise<boolean> {
+    let found = false;
+    let unreadable = false;
+    for (const place of this.#places()) {
+      const kept = await place.read();
+      if (kept.status === "unreadable") unreadable = true;
+      if (kept.status !== "kept") continue;
+      if (grantOf(kept.record)?.refreshToken !== grant.refreshToken) continue;
+      await place.remove();
+      found = true;
+    }
+    if ((found || unreadable) && this.notedFor() === grant.clientId) this.#unnote();
+    return found;
+  }
+
+  /**
+   * Deletes the grant from every place it could be. `held` says whether the caller still holds the
+   * slot's lock. It is asked in the same turn as each change: once it says no, what is kept may be a
+   * newer sign-in, so the rest is left alone and this answers false.
+   */
+  async remove(held: () => boolean = () => true): Promise<boolean> {
+    if (!(await this.#removeKept(held)) || !held()) return false;
+    this.#unnote();
+    return true;
+  }
+
+  /**
+   * Deletes the grant, and says whether it is known to be gone. A locked keychain keeps it and says
+   * nothing, so it would work again once unlocked, and is still noted as signed in. `held` is as
+   * `remove` takes it.
+   */
+  async removeSurely(
+    now: number,
+    held: () => boolean = () => true,
+    older?: "older too",
+  ): Promise<boolean> {
+    if (!(await this.#removeKept(held, older))) return false;
+    const { grants, unreadable } = await this.readAll(now, older);
+    if (unreadable || grants.length > 0 || !held()) return false;
+    this.#unnote();
+    if (older !== undefined) rmSync(this.#olderLeft, { force: true });
+    return true;
+  }
+
+  async #removeKept(held: () => boolean, older?: "older too"): Promise<boolean> {
+    if (!held()) return false;
+    for (const place of this.#places(older)) {
+      if (!held()) return false;
+      await place.remove();
+    }
+    return true;
+  }
+
+  /** Whether this machine is noted as signed in, which the hooks go by: they open no keychain. */
+  noted(): boolean {
+    return this.notedFor() !== undefined;
+  }
+
+  /**
+   * Records that the person turned this use off. Written before the grant is deleted: a delete can
+   * fail, and `allow` must not take what stays for the person typing it then.
+   */
+  markEnded(): void {
+    mkdirSync(this.#dataDir, { recursive: true, mode: 0o700 });
+    writeAtomic(join(this.#dataDir, this.#slot.endedFile), "");
+  }
+
+  /** Whether an off came after the last new sign-in. */
+  ended(): boolean {
+    return existsSync(join(this.#dataDir, this.#slot.endedFile));
+  }
+
+  /** Forgets the off: only for a new sign-in that is kept, never for a renewal. */
+  unmarkEnded(): void {
+    rmSync(join(this.#dataDir, this.#slot.endedFile), { force: true });
+  }
+
+  /** Notes that `grant` is kept, by its client. The caller holds the slot's lock. */
+  note(grant: Grant): void {
+    // First: the two never stand together after a sign-in here.
+    this.#unnoteOlder();
+    writeAtomic(join(this.#dataDir, this.#slot.signedInFile), grant.clientId);
+  }
+
+  /**
+   * The client the note names, undefined with no note. Empty for one that names none, as an earlier
+   * version's, or that can't be read.
+   */
+  notedFor(): string | undefined {
+    // Only what it kept in this folder's file is this folder's (see the top).
+    if (this.#own(false) === undefined && this.#olderNote()) return "";
+    try {
+      return readFileSync(join(this.#dataDir, this.#slot.signedInFile), "utf8");
+    } catch (error) {
+      return codeOf(error) === "ENOENT" ? undefined : "";
+    }
+  }
+
+  /**
+   * Removes the note an off began with, so no hook uses what may stay kept. A note that names another
+   * client by now is a newer sign-in's, and stays. An empty one names none, and goes.
+   */
+  unnote(began: string | undefined): void {
+    if (began === undefined) return;
+    const now = this.notedFor();
+    if (now === began || now === "") this.#unnote();
+  }
+
+  #unnote(): void {
     rmSync(join(this.#dataDir, this.#slot.signedInFile), { force: true });
+    this.#unnoteOlder();
+  }
+
+  #unnoteOlder(): void {
+    const older = this.#slot.olderSignedInFile;
+    if (older === undefined || !this.#olderNote()) return;
+    const note = join(this.#dataDir, older);
+    if (this.#older === undefined) rmSync(note, { force: true });
+    else renameSync(note, this.#olderLeft);
   }
 
   #warnOnce(): void {

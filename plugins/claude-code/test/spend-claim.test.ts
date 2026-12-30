@@ -150,6 +150,19 @@ describe("claimSpend", () => {
 });
 
 describe("renew and the spend claim", () => {
+  const HELD = { held: () => true };
+
+  it("spends nothing once the lock is lost, and leaves the token to the next sender", async () => {
+    const grant = await signedIn();
+    const before = refreshes();
+    const lost = { held: () => false };
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, lost)).toBe("retry");
+    expect([refreshes() - before, claims()]).toEqual([0, []]);
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toMatchObject({
+      fresh: true,
+    });
+  });
+
   it("spends a token once while another sender is spending it", async () => {
     const grant = await signedIn();
     const before = refreshes();
@@ -161,10 +174,10 @@ describe("renew and the spend claim", () => {
       await gate;
       return fetch(input, init);
     };
-    const first = renew(held, store, grant, clock, server.origin, dataDir);
+    const first = renew(held, store, grant, clock, server.origin, dataDir, HELD);
     // The first has claimed the spend and is waiting on the server.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await renew(fetch, store, grant, clock, server.origin, dataDir)).toBe("retry");
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toBe("retry");
     letGo();
     expect(await first).toMatchObject({ fresh: true });
     expect(refreshes() - before).toBe(1);
@@ -175,7 +188,7 @@ describe("renew and the spend claim", () => {
     await claimSpend(dataDir, grant.refreshToken, clock, async () => true);
     leftByDead();
     const before = refreshes();
-    expect(await renew(fetch, store, grant, clock, server.origin, dataDir)).toMatchObject({
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toMatchObject({
       fresh: true,
     });
     expect(refreshes() - before).toBe(1);
@@ -196,7 +209,9 @@ describe("renew and the spend claim", () => {
     });
     leftByDead();
     const before = refreshes();
-    expect(await renew(fetch, store, grant, clock, server.origin, dataDir)).toBe("signed-out");
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toBe(
+      "signed-out",
+    );
     expect(refreshes() - before).toBe(1);
   });
 
@@ -204,9 +219,9 @@ describe("renew and the spend claim", () => {
     const grant = await signedIn();
     await claimSpend(dataDir, grant.refreshToken, clock, async () => true);
     const before = refreshes();
-    expect(await renew(fetch, store, grant, clock, server.origin, dataDir)).toBe("retry");
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toBe("retry");
     touchedAt(clock - SPEND_STALE_MS - 1);
-    expect(await renew(fetch, store, grant, clock, server.origin, dataDir)).toMatchObject({
+    expect(await renew(fetch, store, grant, clock, server.origin, dataDir, HELD)).toMatchObject({
       fresh: true,
     });
     expect(refreshes() - before).toBe(1);
@@ -222,8 +237,8 @@ describe("renew and the spend claim", () => {
       }
       return fetch(input, init);
     };
-    expect(await renew(failOnce, store, grant, clock, server.origin, dataDir)).toBe("retry");
-    expect(await renew(failOnce, store, grant, clock, server.origin, dataDir)).toMatchObject({
+    expect(await renew(failOnce, store, grant, clock, server.origin, dataDir, HELD)).toBe("retry");
+    expect(await renew(failOnce, store, grant, clock, server.origin, dataDir, HELD)).toMatchObject({
       fresh: true,
     });
   });
@@ -239,7 +254,7 @@ describe("renew and the spend claim", () => {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     };
-    const once = await renew(keeps, store, grant, clock, server.origin, dataDir);
+    const once = await renew(keeps, store, grant, clock, server.origin, dataDir, HELD);
     expect(once).toMatchObject({ fresh: true, grant: { refreshToken: grant.refreshToken } });
     expect(claims()).toEqual([]);
   });

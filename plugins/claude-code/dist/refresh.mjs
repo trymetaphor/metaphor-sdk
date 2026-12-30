@@ -1,10 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/refresh.ts 39a79042d39b8a0c6ddfc5042faa8e31c0c86807
+//   src/refresh.ts 4eae8916ebe6d5ffda16d29892e540df882e8aca
 
-import { c as takeLock, h as RECALL_SCOPE, r as claimSpend, v as refresh, y as revoke } from "./sender.mjs";
-import { J as recallOn, N as RECALL_LOCK, P as REFRESH_MARGIN_MS, R as clearRefused, et as wasRefused, i as dropLate, m as clearRecallContent } from "./recall-late.mjs";
+import { D as wasRefused, b as recallTurnedOff, i as REFRESH_MARGIN_MS, l as clearRefused, lt as RECALL_LOCK, y as recallOn } from "./recall.mjs";
+import { i as dropLate, m as clearRecallContent } from "./recall-late.mjs";
+import { P as revoke, f as GrantReplacedError, i as claimSpend, j as refresh, u as takeLock, x as RECALL_SCOPE } from "./sender.mjs";
 
 // src/refresh.ts
 /** Renews the kept recall grant once. A server's answer never makes it throw. */
@@ -16,8 +17,13 @@ async function refreshRecall(options) {
 	if (lock === void 0) return "busy";
 	try {
 		if (!recallOn(dataDir)) return "off";
+		const noted = store.notedFor();
+		const ended = store.ended();
 		const kept = await store.read(now());
-		if (kept === void 0) return "none";
+		if (kept === void 0) {
+			await store.removeSpent(now(), lock.held);
+			return "none";
+		}
 		if (!wasRefused(dataDir, kept.accessToken) && kept.accessExpiresAt - now() >= 6e5) return "fresh";
 		const spend = await claimSpend(dataDir, kept.refreshToken, now(), async () => {
 			try {
@@ -32,10 +38,13 @@ async function refreshRecall(options) {
 		switch (result.kind) {
 			case "refreshed":
 				clearRefused(dataDir);
-				return await keep(options, kept, result.grant, fetchFn, now);
+				return await keep(options, lock, {
+					noted,
+					ended
+				}, kept, result.grant, fetchFn, now);
 			case "signed-out":
 				clearRefused(dataDir);
-				await store.remove();
+				if (!await store.remove(lock.held)) return "replaced";
 				clearRecallContent(dataDir);
 				dropLate(dataDir);
 				return "signed-out";
@@ -46,33 +55,37 @@ async function refreshRecall(options) {
 	}
 }
 /** Keeps `next`, the grant `kept` was renewed to, unless it is no longer wanted. */
-async function keep(options, kept, next, fetchFn, now) {
+async function keep(options, lock, before, kept, next, fetchFn, now) {
 	const { dataDir, store } = options;
 	let current = kept;
 	try {
 		current = await store.read(now());
 	} catch {}
-	if (current?.refreshToken !== kept.refreshToken) {
+	if (current?.refreshToken !== kept.refreshToken && current?.refreshToken !== next.refreshToken) {
 		await revoke(fetchFn, next);
 		return "replaced";
 	}
-	if (!recallOn(dataDir)) {
+	if (recallTurnedOff(dataDir)) {
 		await revoke(fetchFn, next);
-		await store.remove();
+		await store.remove(lock.held);
 		return "off";
 	}
 	try {
-		await store.write(next);
-	} catch {
+		await store.write(next, lock.held, before);
+	} catch (error) {
+		if (error instanceof GrantReplacedError) {
+			await revoke(fetchFn, next);
+			return "replaced";
+		}
 		await revoke(fetchFn, next);
-		await store.remove();
+		if (!await store.remove(lock.held)) return "replaced";
 		clearRecallContent(dataDir);
 		dropLate(dataDir);
 		return "signed-out";
 	}
-	if (!recallOn(dataDir)) {
+	if (recallTurnedOff(dataDir)) {
 		await revoke(fetchFn, next);
-		await store.remove();
+		if (!await store.remove(lock.held)) await store.removeEnded(next);
 		return "off";
 	}
 	return "refreshed";

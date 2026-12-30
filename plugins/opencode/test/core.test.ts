@@ -19,6 +19,7 @@ import {
   type Grant,
   GrantStore,
   SIGNED_IN_FILE,
+  type Slot,
   SPOOL_DIR,
   spooled,
   takeCounts,
@@ -83,10 +84,7 @@ afterEach(() => {
   useHost(CLAUDE_CODE);
 });
 
-const fileStore = (dir: string, slot: "capture" | "recall") =>
-  slot === "recall"
-    ? new GrantStore(dir, { system: undefined, slot: "recall" })
-    : new GrantStore(dir, { system: undefined });
+const fileStore = (dir: string, slot: Slot) => new GrantStore(dir, { system: undefined, slot });
 
 /** A server that answers every recall with `text`, and counts what it was sent. */
 function server(text: string): typeof fetch {

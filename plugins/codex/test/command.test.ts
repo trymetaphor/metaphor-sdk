@@ -11,6 +11,8 @@ import {
 } from "@metaphorlabs/claude-code-plugin/core";
 import { wordsLast } from "@metaphorlabs/plugin-core/args";
 import { afterEach, describe, expect, it } from "vitest";
+import { fakeServer } from "../../claude-code/test/fake-server.ts";
+import { STUCK, stuckStore } from "../../claude-code/test/stuck-keychain.ts";
 import { CODEX } from "../src/host.ts";
 
 let dataDir: string | undefined;
@@ -161,5 +163,22 @@ describe("the words a person types in a terminal", () => {
 
   it("keep a trailing flag with no value as a word, so it never names the data folder", () => {
     expect(wordsLast(["on", "--data"])).toEqual(["--", "on", "--data"]);
+  });
+});
+
+describe("an off whose sign-in the keychain keeps", () => {
+  it.each(STUCK)("never says capture is signed out: %s", async (fault) => {
+    useHost(CODEX);
+    dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
+    const server = await fakeServer();
+    try {
+      const store = await stuckStore(dataDir, "capture", fault, server.origin);
+      const said = await runCommand(["off"], { dataDir, session: undefined, store });
+      expect(said).toContain("so the sign-in couldn't be deleted.");
+      expect(said).not.toMatch(/signed out|deleted here/);
+      expect(store.ended()).toBe(true);
+    } finally {
+      await server.close();
+    }
   });
 });

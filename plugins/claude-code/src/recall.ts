@@ -61,11 +61,11 @@ import {
   type SessionId,
   stripImagePlaceholders,
 } from "./core.ts";
+import { RECALL_LOCK } from "./grant-locks.ts";
+import { RECALL_CONFIG_FILE } from "./policy.ts";
+import { mayUseClient, mayUseSignIn } from "./signed-in-since.ts";
 
-export const RECALL_CONFIG_FILE = "recall.json";
-export { RECALL_CACHE_DIR };
-/** The lock the refresher holds, apart from the sender's (the core's takeLock). */
-export const RECALL_LOCK = "recall.lock";
+export { RECALL_CACHE_DIR, RECALL_CONFIG_FILE, RECALL_LOCK };
 /** Holds a hash of the access token the server last refused, so the refresher renews it early. */
 export const RECALL_REFUSED_FILE = "recall-refused";
 
@@ -96,13 +96,25 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** Whether recall is on. Anything but a file that says on is off. */
 export function recallOn(dataDir: string): boolean {
-  let raw: unknown;
+  return recallSetting(dataDir) === true;
+}
+
+/**
+ * Whether recall was turned off. A file that can't be read, or is gone, stops recall too, but nobody
+ * asked for that.
+ */
+export function recallTurnedOff(dataDir: string): boolean {
+  return recallSetting(dataDir) === false;
+}
+
+/** What the file says of recall, or undefined when it can't be read. */
+function recallSetting(dataDir: string): unknown {
   try {
-    raw = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+    const raw: unknown = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+    return typeof raw === "object" && raw !== null ? Reflect.get(raw, "on") : undefined;
   } catch {
-    return false;
+    return undefined;
   }
-  return typeof raw === "object" && raw !== null && Reflect.get(raw, "on") === true;
 }
 
 /**
@@ -370,6 +382,8 @@ export interface RecallContext {
    */
   readonly overtaken?: (asked: Grant | undefined) => boolean;
   readonly trace?: Trace;
+  /** Whether the session may still ask, checked once the grant to ask with is read. */
+  readonly mayAsk?: () => boolean;
 }
 
 export interface Prompt {
@@ -413,7 +427,9 @@ export function recallAllowed(
   const { dataDir, env, home, now } = context;
   if (!recallOn(dataDir) || !recallSignedIn(dataDir) || !host().attended(env)) return false;
   const { exclusions } = readControls(dataDir);
-  return excluded(exclusions, { session, cwd }, home, now) === undefined;
+  if (excluded(exclusions, { session, cwd }, home, now) !== undefined) return false;
+  // Another person may have signed in since this session began.
+  return mayUseSignIn(dataDir, session, env);
 }
 
 /** The question to ask for `text`, or undefined when it must not be sent. */
@@ -632,6 +648,7 @@ export type AskContext = Pick<
   | "startRefresh"
   | "trace"
   | "requestKey"
+  | "mayAsk"
   | "hookStats"
 >;
 
@@ -643,10 +660,14 @@ export async function usableGrant(
   deadline: AbortSignal,
 ): Promise<Grant | undefined> {
   const grant = await within(store.read(context.now), deadline);
-  if (grant === undefined || grant.origin !== origin) return undefined;
-  if (grant.accessExpiresAt - context.now < REFRESH_MARGIN_MS) {
-    (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+  const renew = (): void => (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+  if (grant === undefined) {
+    // The refresher deletes one past its days, under the lock.
+    if ((await within(store.spent(context.now), deadline)) === true) renew();
+    return undefined;
   }
+  if (grant.origin !== origin) return undefined;
+  if (grant.accessExpiresAt - context.now < REFRESH_MARGIN_MS) renew();
   return grant.accessExpiresAt > context.now + EXPIRY_MARGIN_MS ? grant : undefined;
 }
 
@@ -765,6 +786,11 @@ export async function ask(
     const grant = await usableGrant(context, store, origin, deadline);
     marked(context.trace, "granted");
     if (grant === undefined) return failed();
+    // Again, now that the grant is read: setup marks a sign-in before it keeps the grant, so one
+    // that isn't this session's is caught here.
+    if (context.mayAsk?.() === false) return { kind: "failed" };
+    // And last, that the grant is still that sign-in's: this may have stalled since it was read.
+    if (mayUseClient(context.dataDir, grant.clientId) !== true) return { kind: "failed" };
     const stats = statsToSend(context);
 
     const answer = await within(
@@ -824,7 +850,8 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
   try {
     // The folder checks run git and read files, and capture's work comes before them, so the
     // deadline counts from the hook's start, and whatever is left bounds the rest.
-    if (!recallAllowed(context, prompt.session, prompt.cwd)) return nothing("off");
+    const mayAsk = (): boolean => recallAllowed(context, prompt.session, prompt.cwd);
+    if (!mayAsk()) return nothing("off");
     marked(context.trace, "allowed");
     const cache = readCache(context.dataDir, prompt.session);
     marked(context.trace, "cached");
@@ -843,7 +870,7 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
       const deadline =
         context.deadline === undefined ? late : AbortSignal.any([context.deadline, late]);
       const got: Asked =
-        left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
+        left <= 0 ? { kind: "late" } : await ask(question, { ...context, mayAsk }, deadline, late);
       marked(context.trace, "asked");
       if (got.kind === "failed" && got.erasedUnder !== undefined) {
         // What was kept for the erased person goes, and the lines carried in may be theirs.

@@ -9,7 +9,7 @@ This plugin connects OpenCode to Metaphor, so what you settle in one session can
 
 ## Which OpenCode
 
-The plugin is for OpenCode V2 only. V2's plugin API, `@opencode/plugin` 2.0.0, was published on 2026-09-12. The plugin is built for 2.4 and later 2.x releases, and tested on 2.4.6, published on 2026-12-08. Earlier 2.4 releases are untested.
+The plugin is for OpenCode V2 only. Check with `opencode --version` before you add it: OpenCode 1 refuses a config file that holds the `plugins` key, and won't run until you take the key out (seen on 1.18.11). V2's plugin API, `@opencode/plugin` 2.0.0, was published on 2026-09-12. The plugin is built for 2.4 and later 2.x releases, and tested on 2.4.6, published on 2026-12-08. Earlier 2.4 releases are untested.
 
 - **Capture rests on `experimental.idle`**, the hook that says a session has stopped. OpenCode marks it experimental. If a release drops it, the plugin refuses to load and says why, rather than losing turns without a word.
 - **No peer dependency on `@opencode/plugin`.** The plugin imports nothing from it: OpenCode hands the plugin its context when it loads. Declaring the peer would make pnpm install OpenCode's SDK, about 180 packages, into every workspace that builds the plugin. The types are written out in `src/opencode-types.ts` and checked against the published 2.4.6 before a release (see Develop).
@@ -28,6 +28,8 @@ node <plugin>/dist/command.mjs <command>
 ```
 
 `<plugin>` is the plugin's folder: `plugins/opencode` in a checkout of metaphor-sdk.
+
+Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
 
 | Command               | What it does                                                           |
 | --------------------- | ---------------------------------------------------------------------- |
@@ -59,7 +61,7 @@ With recall on, each prompt you type is sent as a question to your own memory be
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from the session and turn IDs. Once the command's `status`, `on` or `allow` has told you, each session you create after that also carries a conversation ID, which ties its turns together. A session created before carries none, even when you open it again: OpenCode keeps its queue of messages with the session, and its desktop app sends queued ones again when you edit one before them. It is a one-way hash of the session ID and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. OpenCode doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
-To keep a run out of capture, start OpenCode with `METAPHOR_CAPTURE=off` in its environment, such as `METAPHOR_CAPTURE=off opencode`. OpenCode serves every session from one process, so no session of that run is captured, while recall keeps working. Use it for every run a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it.
+To keep a run out of capture, start it with its own server and `METAPHOR_CAPTURE=off`: `METAPHOR_CAPTURE=off opencode --standalone`. No session of that run is captured, while recall keeps working. Without `--standalone`, OpenCode may use a server that is already running, which never sees the setting, and the run is captured. Use it for every run a script feeds its own prompts: to the plugin they look like typed text. Any other value leaves capture as `on` and `off` set it.
 
 Capture skips a prompt of four words or fewer that only acknowledges, answers yes or no, or greets, such as `ok`, `no`, `thanks!` or `go ahead`. It also skips a very short answer, one of fewer than 3 letters or digits, such as `42`, `B` or `東京`. Anything else is kept, so `use pnpm`, `yes, use port 4200` and `Port 4200` are. The reply to a skipped prompt is still captured.
 
@@ -70,14 +72,14 @@ The reply is read once the session is idle and its background work, such as a sh
 - Everything runs inside OpenCode's own server process, and the plugin starts no Node process of its own. The sender and recall's refresher run after the hook has returned, and a hook never waits for them. The only programs it runs are the system keychain's command and, for a repo list, `git`.
 - Sending goes over HTTPS to Metaphor with your own grant, after each reply while capture is on.
 - OpenCode gives a plugin no data folder outside its own storage, and the controls run outside OpenCode, so the plugin keeps its controls, waiting turns and counts in your own: `~/Library/Application Support/Metaphor/opencode` on macOS, `$XDG_DATA_HOME/metaphor/opencode` (or `~/.local/share/metaphor/opencode`) on Linux, and `%LOCALAPPDATA%\Metaphor\opencode` on Windows. Files are yours alone (`0600` in a `0700` folder).
-- Sign-ins are kept in the system keychain under the `opencode` and `opencode-recall` accounts, apart from Claude Code's, Cursor's and Codex's.
+- Sign-ins are kept in the system keychain under accounts that start with `opencode`, apart from Claude Code's, Cursor's and Codex's.
 - Once per session, while recall or capture is on, the plugin adds one line to the session's instructions saying which is on. It takes the line back when both are off.
 
 ## Known limits
 
 - **A restart between a prompt and its reply** loses that reply. The prompt is kept: OpenCode is asked for the reply only while the plugin remembers the turn.
 - **Repo lists run git.** A capture deny or allow list that names a repo's remote, rather than a folder, runs `git` twice per prompt to read the repo's remotes. It runs as a child process the plugin waits on without blocking OpenCode, within recall's 1.5 seconds, and is killed if it runs longer. The reply is checked against what that prompt read, so git never runs when the session goes idle. If git fails or runs out of time, the turn is not captured. Lists of folders run nothing.
-- **`opencode run` counts as a person's session.** OpenCode marks only automation runs (IDs starting `ses_aut_`) as unattended, so a scripted `opencode run` is captured while capture is on. Start scripted runs with `METAPHOR_CAPTURE=off`, or put a `.metaphor/no-capture` file in folders you script in.
+- **`opencode run` counts as a person's session.** OpenCode marks only automation runs (IDs starting `ses_aut_`) as unattended, so a scripted `opencode run` is captured while capture is on. Start scripted runs with `METAPHOR_CAPTURE=off` and `--standalone`, or put a `.metaphor/no-capture` file in folders you script in.
 - **Tested with `opencode run`.** Not yet tested in OpenCode's desktop app or under a long-running `opencode serve`.
 
 ## OpenCode features
@@ -176,7 +178,7 @@ pnpm install
 pnpm --filter @metaphorlabs/opencode-plugin build
 ```
 
-Then add the folder to `plugins` in your `opencode.json`, as OpenCode's [plugins page](https://opencode.ai/docs/plugins/) describes:
+Run `opencode --version`. If it says 2.4 or later, add the folder to `plugins` in your `opencode.json`, as OpenCode's [plugins page](https://opencode.ai/docs/plugins/) describes:
 
 ```json
 {

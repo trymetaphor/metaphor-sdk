@@ -104,6 +104,15 @@ const captureOn = () => writeFileSync(join(dataDir, "capture.json"), '{"on":true
 const captureIs = (): unknown => JSON.parse(readFileSync(join(dataDir, "capture.json"), "utf8")).on;
 
 describe("SKILL.md's command line", () => {
+  it("is the same for setup, but for the program", () => {
+    const setup = readFileSync(new URL("../skills/setup/SKILL.md", import.meta.url), "utf8");
+    const commandsIn = (text: string) => text.match(/!`.+`/g);
+    expect(commandsIn(setup)).toEqual([
+      commandsIn(skill)?.[0]?.replace("command-main.mjs", "setup-main.mjs"),
+    ]);
+    expect(setup).not.toMatch(/\$\d|\$ARGUMENTS/);
+  });
+
   it("holds none of the person's words, so no shell ever reads them", () => {
     const command = /^!`(.+)`$/m.exec(skill)?.[1] ?? "";
     // No placeholder Claude Code fills with what was typed: $0 to $9, $ARGUMENTS, $ARGUMENTS[n].
@@ -116,11 +125,11 @@ describe("SKILL.md's command line", () => {
     expect(skill).not.toMatch(/\$\d|\$ARGUMENTS/);
   });
 
-  it("gets its words from a hook Claude Code runs for this command only", () => {
+  it("gets its words from a hook Claude Code runs for the plugin's commands only", () => {
     const expansionHooks: unknown = JSON.parse(hooks).hooks.UserPromptExpansion;
     expect(expansionHooks).toEqual([
       {
-        matcher: "metaphor:capture",
+        matcher: "metaphor:capture|metaphor:setup",
         hooks: [
           {
             type: "command",
@@ -622,7 +631,7 @@ describe("off always turns off", () => {
     const text = await commandOutput(passed(), {}, (dir, slot) => {
       const store = fileStore(dir, slot);
       if (slot === "recall") {
-        store.remove = async () => {
+        store.removeSurely = async () => {
           throw new Error("no keychain program");
         };
       }

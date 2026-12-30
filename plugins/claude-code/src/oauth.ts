@@ -47,6 +47,11 @@ function holds(granted: string | undefined, required: string): boolean {
   return granted === undefined || granted.split(" ").includes(required);
 }
 
+/** The resource every grant is for, on the MCP host at `origin`. */
+export function resourceOf(origin: URL): string {
+  return new URL(RESOURCE_PATH, origin).href;
+}
+
 /** Where the OAuth server's metadata is, under the MCP host (RFC 8414, issuer `<origin>/auth`). */
 const METADATA_PATH = "/.well-known/oauth-authorization-server/auth";
 /** The resource every token is issued for (packages/auth MCP_PATH). */
@@ -160,7 +165,11 @@ export async function register(
     }),
   });
   const clientId = fieldOf(answer.json, "client_id");
-  if (answer.status !== 201 && answer.status !== 200) throw new CaptureError("register-refused");
+  if (answer.status !== 201 && answer.status !== 200) {
+    // A server from before a scope existed refuses a registration that names it.
+    const unknown = fieldOf(answer.json, "error") === "invalid_scope";
+    throw new CaptureError(unknown ? "scope-not-served" : "register-refused");
+  }
   if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) {
     throw new CaptureError("register-invalid");
   }
@@ -177,6 +186,8 @@ export function authorizeUrl(
     challenge: string;
     resource: string;
     scope?: string;
+    /** "none" asks the server to answer at once, with no page. */
+    prompt?: "none";
   },
 ): URL {
   const url = new URL(metadata.authorizationEndpoint);
@@ -189,19 +200,27 @@ export function authorizeUrl(
     code_challenge: fields.challenge,
     code_challenge_method: "S256",
     resource: fields.resource,
+    ...(fields.prompt === undefined ? {} : { prompt: fields.prompt }),
   }).toString();
   return url;
 }
 
+/** What a callback must hold to be the server's answer to the request that was sent. */
+export interface ExpectedAnswer {
+  readonly state: string;
+  readonly issuer: string;
+  readonly issRequired: boolean;
+}
+
 /**
- * The code in a callback, once its state is the one sent and its `iss` the server's. Throws on
- * an error the server sent back. Returns undefined for a callback that is not the answer, which
- * the listener refuses and keeps waiting past.
+ * The server's answer in a callback, a code or an error's name, once its state is the one sent and
+ * its `iss` the server's. Returns undefined for a callback that is not the answer, which the
+ * listener refuses and keeps waiting past.
  */
-export function codeOf(
+export function answerIn(
   query: URLSearchParams,
-  expected: { state: string; issuer: string; issRequired: boolean },
-): string | undefined {
+  expected: ExpectedAnswer,
+): { readonly code: string } | { readonly error: string } | undefined {
   // A repeated field could mean one thing here and another to whoever reads it next.
   if (CALLBACK_SINGLES.some((name) => query.getAll(name).length > 1)) return undefined;
   const state = query.get("state");
@@ -210,12 +229,30 @@ export function codeOf(
   if (iss !== null ? iss !== expected.issuer : expected.issRequired) {
     throw new CaptureError("issuer-mismatch");
   }
-  if (query.get("error") !== null) throw new CaptureError("consent-refused");
+  const error = query.get("error");
+  if (error !== null) return { error };
   const code = query.get("code");
   if (code === null || code.length === 0 || code.length > 2048) {
     throw new CaptureError("no-code");
   }
-  return code;
+  return { code };
+}
+
+/**
+ * Whether the server's error means the person said no: on the page, or to a request that showed none.
+ * Any other, such as its limit on codes, is the server's, and the person did nothing.
+ */
+export const saidNo = (error: string): boolean =>
+  error === "access_denied" || error === "consent_required";
+
+/** The code in a callback, as answerIn reads it. Throws on an error the server sent back. */
+export function codeOf(query: URLSearchParams, expected: ExpectedAnswer): string | undefined {
+  const answer = answerIn(query, expected);
+  if (answer === undefined) return undefined;
+  if ("error" in answer) {
+    throw new CaptureError(saidNo(answer.error) ? "consent-refused" : "metadata-unavailable");
+  }
+  return answer.code;
 }
 
 interface Tokens {
@@ -285,21 +322,34 @@ export async function exchange(
   });
   if (answer.status !== 200) throw new CaptureError("exchange-refused");
   const tokens = tokensOf(answer.json);
-  if (tokens === undefined || tokens.refreshToken === undefined) {
-    throw new CaptureError("exchange-invalid");
-  }
-  // The person may have narrowed the yes on the consent page.
-  if (!holds(tokens.scope, required)) throw new CaptureError(`${required}-not-granted`);
-  return {
+  const issuedBy = {
     origin: origin.origin,
     clientId: fields.clientId,
-    tokenEndpoint: metadata.tokenEndpoint.href,
     revocationEndpoint: metadata.revocationEndpoint?.href,
+  };
+  if (tokens === undefined || tokens.refreshToken === undefined) {
+    // An answer that can't be used may still have made a grant.
+    const refreshToken = fieldOf(answer.json, "refresh_token");
+    if (typeof refreshToken === "string" && refreshToken.length > 0) {
+      await revoke(fetchFn, { ...issuedBy, refreshToken });
+    }
+    throw new CaptureError("exchange-invalid");
+  }
+  const grant: Grant = {
+    ...issuedBy,
+    tokenEndpoint: metadata.tokenEndpoint.href,
     refreshToken: tokens.refreshToken,
     accessToken: tokens.accessToken,
     accessExpiresAt: fields.now + tokens.expiresInS * 1000,
     grantedAt: fields.now,
   };
+  // The person may have narrowed the yes on the consent page. The caller never sees this grant, so
+  // it is ended here.
+  if (!holds(tokens.scope, required)) {
+    await revoke(fetchFn, grant);
+    throw new CaptureError(`${required}-not-granted`);
+  }
+  return grant;
 }
 
 export type RefreshResult =
@@ -353,7 +403,10 @@ export async function refresh(
 }
 
 /** Revokes the grant's refresh token, and so its access tokens (RFC 7009). Best effort. */
-export async function revoke(fetchFn: Fetch, grant: Grant): Promise<boolean> {
+export async function revoke(
+  fetchFn: Fetch,
+  grant: Pick<Grant, "origin" | "clientId" | "revocationEndpoint" | "refreshToken">,
+): Promise<boolean> {
   const endpoint =
     grant.revocationEndpoint === undefined ? undefined : safeUrl(grant.revocationEndpoint);
   if (endpoint === undefined || endpoint.origin !== grant.origin) return false;

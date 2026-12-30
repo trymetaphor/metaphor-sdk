@@ -9,6 +9,7 @@ import {
   CLAUDE_CODE,
   GrantStore,
   SIGNED_IN_FILE,
+  type Slot,
   SPOOL_DIR,
   spooled,
   takeCounts,
@@ -58,10 +59,7 @@ afterEach(() => {
   useHost(CLAUDE_CODE);
 });
 
-const fileStore = (dir: string, slot: "capture" | "recall") =>
-  slot === "recall"
-    ? new GrantStore(dir, { system: undefined, slot: "recall" })
-    : new GrantStore(dir, { system: undefined });
+const fileStore = (dir: string, slot: Slot) => new GrantStore(dir, { system: undefined, slot });
 
 type Hooks = { [Name in keyof SessionHooks]?: (input: SessionHooks[Name]) => Promise<void> | void };
 

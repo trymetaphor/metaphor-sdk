@@ -87,7 +87,7 @@ describe("a brief fetch, its cap and an erase", () => {
     if (token === undefined) throw new Error("No claim");
     const late = runLate(
       { session: SESSION as SessionId, question: "q", token },
-      { ...base(), clock: () => NOW, checkMs: 10 },
+      { ...base(), clock: () => NOW, allowed: () => true, checkMs: 10 },
     );
     await new Promise((r) => setTimeout(r, 100));
     reply = { status: 409, body: { error: { code: "user-erased" } } };

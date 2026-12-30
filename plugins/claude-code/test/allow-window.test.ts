@@ -89,7 +89,12 @@ it("a session starting during `recall allow`'s store write never shows A's brief
   const racing = {
     read: (at: number) => store.read(at),
     readAll: (at: number) => store.readAll(at),
+    refused: (at: number) => store.refused(at),
+    spent: (at: number) => store.spent(at),
     remove: () => store.remove(),
+    ended: () => store.ended(),
+    notedFor: () => store.notedFor(),
+    unmarkEnded: () => store.unmarkEnded(),
     get kind() {
       return store.kind;
     },
@@ -183,7 +188,12 @@ it("A's brief, kept across a sign-out the fetch's store read missed, never reach
   const racing = {
     read: (at: number) => store.read(at),
     readAll: (at: number) => store.readAll(at),
+    refused: (at: number) => store.refused(at),
+    spent: (at: number) => store.spent(at),
     remove: () => store.remove(),
+    ended: () => store.ended(),
+    notedFor: () => store.notedFor(),
+    unmarkEnded: () => store.unmarkEnded(),
     write: async (grant: Grant) => {
       const kind = await store.write(grant);
       shown =

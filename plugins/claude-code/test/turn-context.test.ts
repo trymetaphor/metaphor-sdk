@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { conversationId, type Role, turnKey } from "../src/keys.ts";
 import { signIn } from "../src/oauth.ts";
 import { promptIdOf, sessionIdOf } from "../src/payload.ts";
+import { SIGNED_IN_FILE } from "../src/policy.ts";
 import { bodyOf, type CaptureBody, MAX_BATCH_BYTES } from "../src/send.ts";
 import { runSender } from "../src/sender.ts";
 import { pendingCounts, spool, spooled } from "../src/spool.ts";
@@ -148,6 +149,7 @@ describe("a sent turn", () => {
     server.captureScript.push(
       () => {
         writeFileSync(join(dataDir, GRANT_FILE), JSON.stringify(other), { mode: 0o600 });
+        writeFileSync(join(dataDir, SIGNED_IN_FILE), other.clientId);
         return undefined;
       },
       refusal("unauthenticated", 401),

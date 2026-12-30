@@ -13,10 +13,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLAUDE_CODE, GrantStore, host, useHost } from "@metaphorlabs/claude-code-plugin/core";
+import {
+  CLAUDE_CODE,
+  GrantStore,
+  host,
+  type Slot,
+  useHost,
+} from "@metaphorlabs/claude-code-plugin/core";
 import { pluginDataDir } from "@metaphorlabs/plugin-core/data-dir";
 import { recallOn, setRecall } from "@metaphorlabs/plugin-core/recall";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fakeServer } from "../../claude-code/test/fake-server.ts";
+import { STUCK, stuckStore } from "../../claude-code/test/stuck-keychain.ts";
 import { commandOutput } from "../src/controls.ts";
 import { OPENCODE } from "../src/host.ts";
 
@@ -24,10 +32,7 @@ let root: string;
 let dataDir: string;
 let env: Record<string, string>;
 
-const fileStore = (dir: string, slot: "capture" | "recall") =>
-  slot === "recall"
-    ? new GrantStore(dir, { system: undefined, slot: "recall" })
-    : new GrantStore(dir, { system: undefined });
+const fileStore = (dir: string, slot: Slot) => new GrantStore(dir, { system: undefined, slot });
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "opencode-controls-")));
@@ -182,5 +187,29 @@ describe("the controls", () => {
     expect(broken).toBe(
       `Metaphor failed before it finished. Automatic capture is off. Recall before each prompt is off. Run ${OPENCODE.command} status to see more.`,
     );
+  });
+});
+
+describe("an off whose sign-in the keychain keeps", () => {
+  const cases = STUCK.flatMap((fault) => [
+    { fault, slot: "capture" as const, words: ["off"] },
+    { fault, slot: "recall" as const, words: ["recall", "off"] },
+  ]);
+  it.each(cases)("never says $slot is signed out: $fault", async ({ fault, slot, words }) => {
+    useHost(OPENCODE);
+    const server = await fakeServer();
+    try {
+      const store = await stuckStore(dataDir, slot, fault, server.origin);
+      const said = await commandOutput(words, env, {
+        home: root,
+        platform: "linux",
+        storeOf: (dir, use) => (use === slot ? store : fileStore(dir, use)),
+      });
+      expect(said).toContain("so the sign-in couldn't be deleted.");
+      expect(said).not.toMatch(/signed out|deleted here/);
+      expect(store.ended()).toBe(true);
+    } finally {
+      await server.close();
+    }
   });
 });

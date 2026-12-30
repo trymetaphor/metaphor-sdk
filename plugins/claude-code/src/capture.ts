@@ -22,6 +22,7 @@ import { record, recordStart, recordTold, startedAt, wasTold } from "./ledger.ts
 import type { HookInput, SessionId } from "./payload.ts";
 import { CONFIG_FILE, decide, OFF_FILE, readControls, type Skip, signedIn } from "./policy.ts";
 import { startSend } from "./send.ts";
+import { mayUseSignIn, signInMark } from "./signed-in-since.ts";
 import { isSmallTalk } from "./small-talk.ts";
 import { type Count, count, deleteSpool, spool, writeAtomic } from "./spool.ts";
 import { forgetTold, readTold, toldBefore } from "./told.ts";
@@ -94,6 +95,10 @@ export function handle(input: HookInput, at: Context): Handled {
     if (existsSync(dataDir)) deleteSpool(dataDir);
     return "done";
   }
+  // Read once, before the check: a turn checked under one sign-in never names a later one.
+  const mark = signInMark(dataDir);
+  // Another person may have signed in since this session began: nothing from it is theirs.
+  if ("session" in input && !mayUseSignIn(dataDir, input.session, env)) return "done";
   switch (input.kind) {
     case "subagent-reply":
       count(dataDir, "skipped_subagent");
@@ -152,13 +157,14 @@ export function handle(input: HookInput, at: Context): Handled {
           ? { pasted: cleaned.pasted ?? [] }
           : {}),
         at: now,
+        ...(mark === undefined ? {} : { under: mark }),
         session: input.session,
         turn: input.turn,
         // Set: decide skips a turn with no folder.
         ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       });
       // After the spool, so a key is in the ledger only once its turn could be sent.
-      record(dataDir, input.session, key);
+      record(dataDir, input.session, key, mark);
       if (input.kind === "reply") startSend(dataDir);
       return "kept";
     }

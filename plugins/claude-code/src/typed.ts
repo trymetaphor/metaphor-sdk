@@ -158,11 +158,11 @@ export function takeTyped(dataDir: string, session: SessionId, now: number): Typ
   return { kind: "words", words: text.split(/\s+/).filter((word) => word.length > 0) };
 }
 
-/** The command whose words the hook keeps: this plugin's capture skill. */
-export const COMMAND_NAME = "metaphor:capture";
+/** The commands whose words the hook keeps: this plugin's capture and setup skills. */
+export const COMMAND_NAMES: readonly string[] = ["metaphor:capture", "metaphor:setup"];
 
 /**
- * Keeps the words `raw`, a UserPromptExpansion hook's input, carries for the capture skill. First
+ * Keeps the words `raw`, a UserPromptExpansion hook's input, carries for either skill. First
  * it deletes the words kept for the session's last run, so they can't be read as this run's.
  * False, keeping nothing, for any other input.
  */
@@ -180,7 +180,8 @@ export function keepFromHook(
   if (dataDir === undefined || !isAbsolute(dataDir) || session === undefined) return false;
   dropTyped(dataDir, session);
   if (field("hook_event_name") !== "UserPromptExpansion") return false;
-  if (field("command_name") !== COMMAND_NAME) return false;
+  const command = field("command_name");
+  if (typeof command !== "string" || !COMMAND_NAMES.includes(command)) return false;
   // No arguments, as in a bare `/metaphor:capture`, may come as no field at all.
   const args = field("command_args") ?? "";
   if (typeof args !== "string") return false;

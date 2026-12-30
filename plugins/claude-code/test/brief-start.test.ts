@@ -72,7 +72,7 @@ beforeEach(async () => {
   mkdirSync(folders.b, { recursive: true });
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   asked = [];
   reply = { status: 200, body: brief([LINE]) };
   server = createServer((req, res) => {
@@ -153,7 +153,9 @@ describe("the brief a session starts with", () => {
       now: () => NOW,
       startRefresh: () => {},
     });
-    expect(said).toContain("Recall is on.");
+    expect(said).toContain(
+      "Recall is on, for the account already signed in here. To change it, run /metaphor:capture recall off, then /metaphor:capture recall allow.",
+    );
     expect(asked).toEqual([BRIEF_PATH]);
     expect((await sessionStarts(NOW + MINUTE)).added).toBe(true);
     expect(outcomes()).toEqual(["session-start cached"]);
@@ -332,7 +334,9 @@ describe("what a brief answer changes", () => {
     useGrantId(dataDir, stale);
     expect((await sessionStarts(NOW)).background).toEqual({ brief: "failed" });
     expect(currentGrantId(dataDir)).toBe(stale);
-    expect(await runRecallCommand(["allow"], allowing(store))).toContain("Recall is on.");
+    expect(await runRecallCommand(["allow"], allowing(store))).toContain(
+      "Recall is on, for the account already signed in here.",
+    );
     expect(currentGrantId(dataDir)).toBe(grantIdOf(exampleGrant({ origin })));
     expect(readBrief(dataDir, NOW)?.lines).toEqual([LINE]);
   });
@@ -368,7 +372,7 @@ describe("what a brief answer changes", () => {
     const began = Date.now();
     const said = await runRecallCommand(["allow"], allowing(store));
     const took = Date.now() - began;
-    expect(said).toContain("Recall is on.");
+    expect(said).toContain("Recall is on, for the account already signed in here.");
     expect(took).toBeGreaterThan(ALLOW_BRIEF_MS - 500);
     expect(took).toBeLessThan(ALLOW_BRIEF_MS + 1500);
     server.closeAllConnections();
@@ -377,6 +381,11 @@ describe("what a brief answer changes", () => {
   it("`recall allow`'s fetch gives up within its cap when the store reads slowly after", async () => {
     let reads = 0;
     const slow = Object.create(store) as GrantStore;
+    slow.refused = (at: number) => store.refused(at);
+    slow.spent = (at: number) => store.spent(at);
+    slow.ended = () => store.ended();
+    slow.notedFor = () => store.notedFor();
+    slow.unmarkEnded = () => store.unmarkEnded();
     slow.read = (at: number) => {
       reads += 1;
       // The reads after the answer: a keychain under 10 s, past the cap.
@@ -386,7 +395,7 @@ describe("what a brief answer changes", () => {
     };
     const began = Date.now();
     const said = await runRecallCommand(["allow"], allowing(slow));
-    expect(said).toContain("Recall is on.");
+    expect(said).toContain("Recall is on, for the account already signed in here.");
     expect(Date.now() - began).toBeLessThan(ALLOW_BRIEF_MS + 1500);
     expect(reads).toBeGreaterThanOrEqual(3);
   }, 30_000);

@@ -93,7 +93,7 @@ beforeEach(async () => {
   mkdirSync(folder, { recursive: true });
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   server = await fakeServer();
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   const grantA = exampleGrant({
@@ -117,6 +117,7 @@ beforeEach(async () => {
         origin: "http://127.0.0.1:9",
         fetch: localOnly,
         startRefresh: () => {},
+        allowed: () => true,
       },
     ),
   ).toBe("kept");

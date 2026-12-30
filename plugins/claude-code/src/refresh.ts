@@ -19,14 +19,23 @@ import {
   type Fetch,
   type Grant,
   type GrantStore,
+  type Lock,
   RECALL_SCOPE,
   refresh,
   revoke,
   takeLock,
 } from "./core.ts";
-import { clearRefused, RECALL_LOCK, REFRESH_MARGIN_MS, recallOn, wasRefused } from "./recall.ts";
+import {
+  clearRefused,
+  RECALL_LOCK,
+  REFRESH_MARGIN_MS,
+  recallOn,
+  recallTurnedOff,
+  wasRefused,
+} from "./recall.ts";
 import { clearRecallContent } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
+import { GrantReplacedError } from "./token-store.ts";
 
 export type RefreshOutcome =
   | "busy"
@@ -54,8 +63,14 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
   if (lock === undefined) return "busy";
   try {
     if (!recallOn(dataDir)) return "off";
+    // Read before what is kept, so a sign-in made at any time after shows as another client.
+    const noted = store.notedFor();
+    const ended = store.ended();
     const kept = await store.read(now());
-    if (kept === undefined) return "none";
+    if (kept === undefined) {
+      await store.removeSpent(now(), lock.held);
+      return "none";
+    }
     const refused = wasRefused(dataDir, kept.accessToken);
     if (!refused && kept.accessExpiresAt - now() >= REFRESH_MARGIN_MS) return "fresh";
     // The scope is checked here as recall's, not capture's: a grant that lost `memory` is
@@ -80,10 +95,11 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
     switch (result.kind) {
       case "refreshed":
         clearRefused(dataDir);
-        return await keep(options, kept, result.grant, fetchFn, now);
+        return await keep(options, lock, { noted, ended }, kept, result.grant, fetchFn, now);
       case "signed-out":
         clearRefused(dataDir);
-        await store.remove();
+        // Setup may have signed in since, and what is kept is then its own.
+        if (!(await store.remove(lock.held))) return "replaced";
         // The lines fetched under the ended sign-in go with it, and the recalls still asking.
         clearRecallContent(dataDir);
         dropLate(dataDir);
@@ -99,6 +115,8 @@ export async function refreshRecall(options: RefreshOptions): Promise<RefreshOut
 /** Keeps `next`, the grant `kept` was renewed to, unless it is no longer wanted. */
 async function keep(
   options: RefreshOptions,
+  lock: Lock,
+  before: { readonly noted: string | undefined; readonly ended: boolean },
   kept: Grant,
   next: Grant,
   fetchFn: Fetch,
@@ -111,31 +129,37 @@ async function keep(
   } catch {
     // Not readable now: the write below finds out whether the keychain is there.
   }
-  if (current?.refreshToken !== kept.refreshToken) {
+  // The server gives one token's two renewals the same new one for a moment, so another run's,
+  // such as one in a second data folder, may already be kept: it is this sign-in's own.
+  if (current?.refreshToken !== kept.refreshToken && current?.refreshToken !== next.refreshToken) {
     // Signed in afresh, or signed out, while the refresh was on its way: that is the grant now.
     await revoke(fetchFn, next);
     return "replaced";
   }
-  if (!recallOn(dataDir)) {
+  if (recallTurnedOff(dataDir)) {
     await revoke(fetchFn, next);
-    await store.remove();
+    await store.remove(lock.held);
     return "off";
   }
   try {
-    await store.write(next);
-  } catch {
+    await store.write(next, lock.held, before);
+  } catch (error) {
+    if (error instanceof GrantReplacedError) {
+      await revoke(fetchFn, next);
+      return "replaced";
+    }
     // Not kept, and the old refresh token is spent: end the new grant rather than leave it live,
     // and the person signs in again with `recall allow`.
     await revoke(fetchFn, next);
-    await store.remove();
+    if (!(await store.remove(lock.held))) return "replaced";
     clearRecallContent(dataDir);
     dropLate(dataDir);
     return "signed-out";
   }
-  if (!recallOn(dataDir)) {
+  if (recallTurnedOff(dataDir)) {
     // Turned off as it was kept: `recall off` may have read the store just before.
     await revoke(fetchFn, next);
-    await store.remove();
+    if (!(await store.remove(lock.held))) await store.removeEnded(next);
     return "off";
   }
   return "refreshed";

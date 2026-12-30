@@ -40,6 +40,7 @@ import {
   MAX_BACKOFF_MS,
   MAX_REQUESTS_PER_RUN,
   readState,
+  renew,
   runSender,
   SERVER_OFF_FILE,
   takeLock,
@@ -574,6 +575,64 @@ describe("the sender", () => {
     expect(await run()).toBe("sent");
     expect(server.issued).toHaveLength(2);
     expect(server.kept.size).toBe(1);
+  });
+
+  it("sends with a token it just renewed, however short it lives", async () => {
+    config({ on: true });
+    await signedIn();
+    spoolTurns(1);
+    clock += 2 * 60 * 60 * 1000;
+    let asked = 0;
+    // Every new token is due for renewal as it arrives. Past a few, stop a loop by failing it.
+    const short: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      if (!new URL(String(input)).pathname.endsWith("/token")) return answer;
+      asked += 1;
+      if (asked > 3) throw new Error("renewed in a loop");
+      const token = (await answer.json()) as Record<string, unknown>;
+      return Response.json({ ...token, expires_in: 1 });
+    };
+    expect(await run(short)).toBe("sent");
+    expect([asked, server.kept.size]).toEqual([1, 1]);
+  });
+
+  it("makes the renewal an off asked for with no lock held, the off ending it itself", async () => {
+    const grant = await signedIn();
+    const told: Grant[] = [];
+    const renewed = await renew(
+      fetch,
+      store,
+      grant,
+      clock + 2 * 60 * 60 * 1000,
+      server.origin,
+      dataDir,
+      {
+        held: () => false,
+        onRenewed: (next) => told.push(next),
+      },
+    );
+    expect([typeof renewed, told.length]).toEqual(["object", 1]);
+  });
+
+  it.each([
+    ["keeps", true],
+    ["ends", false],
+  ])("%s a renewal that finds nothing kept, by whether its lock still holds", async (_, held) => {
+    const grant = await signedIn();
+    // Deleted while the refresh was on its way.
+    const deleting: typeof fetch = async (input, init) => {
+      rmSync(join(dataDir, GRANT_FILE), { force: true });
+      return fetch(input, init);
+    };
+    const later = clock + 2 * 60 * 60 * 1000;
+    await renew(deleting, store, grant, later, server.origin, dataDir, {
+      held: () => held,
+      onRenewed: () => {},
+    });
+    expect([(await store.read(now())) !== undefined, server.revoked.length]).toEqual([
+      held,
+      held ? 0 : 1,
+    ]);
   });
 
   it("never puts a token in a log, an error or a file other than the grant", async () => {

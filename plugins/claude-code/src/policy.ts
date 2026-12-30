@@ -38,6 +38,8 @@ export { attended, INTERACTIVE_ENTRYPOINTS } from "./attended.ts";
 
 /** The controls file, in the plugin's data directory. */
 export const CONFIG_FILE = "capture.json";
+/** Recall's own setting: whether it is on. */
+export const RECALL_CONFIG_FILE = "recall.json";
 
 /** A file that turns capture off for its directory and everything below it. */
 export const REPO_OPT_OUT = join(".metaphor", "no-capture");
@@ -142,9 +144,17 @@ export function readControls(dataDir: string): Controls {
     return missing && !isLink(path) ? ABSENT : UNREADABLE;
   }
   const controls = controlsOf(text);
-  return controls.on && existsSync(join(dataDir, OFF_FILE))
+  return controls.on && turnedOff(dataDir)
     ? { on: false, exclusions: controls.exclusions }
     : controls;
+}
+
+/**
+ * Whether capture was turned off by an off, the server's included. A controls file that can't be read,
+ * or is gone, stops capture too, but nobody asked for that: people edit the file by hand.
+ */
+export function turnedOff(dataDir: string): boolean {
+  return existsSync(join(dataDir, OFF_FILE));
 }
 
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */
@@ -160,16 +170,32 @@ function isLink(path: string): boolean {
  * Present while a capture grant is kept. The grant store writes and deletes it with the grant,
  * so a hook can tell whether anyone is signed in without opening the keychain.
  */
-export const SIGNED_IN_FILE = "signed-in";
+export const SIGNED_IN_FILE = "sign-in";
+/** The name earlier versions use. A new sign-in or an off removes it, and nothing here writes it. */
+export const OLDER_SIGNED_IN_FILE = "signed-in";
+/** Capture's grant, where there is no keychain to keep it in. */
+export const GRANT_FILE = "grant.json";
+
+/** Whether any of `names` is a file in `dataDir`. */
+export const anyFile = (dataDir: string, names: readonly string[]): boolean =>
+  names.some((name) => {
+    try {
+      return lstatSync(join(dataDir, name)).isFile();
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * Whether a use is noted as signed in. An earlier version's note counts only beside the grant file it
+ * kept in this folder: what it kept in the keychain is never used (GrantStore).
+ */
+export const noted = (dataDir: string, note: string, older: string, grantFile: string): boolean =>
+  anyFile(dataDir, [note]) || (anyFile(dataDir, [older]) && anyFile(dataDir, [grantFile]));
 
 /** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
-export function signedIn(dataDir: string): boolean {
-  try {
-    return lstatSync(join(dataDir, SIGNED_IN_FILE)).isFile();
-  } catch {
-    return false;
-  }
-}
+export const signedIn = (dataDir: string): boolean =>
+  noted(dataDir, SIGNED_IN_FILE, OLDER_SIGNED_IN_FILE, GRANT_FILE);
 
 // --- Where a turn happens ------------------------------------------------------------------
 

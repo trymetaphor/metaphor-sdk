@@ -2,13 +2,14 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/background-main.ts f9e3fcd69ba9b7bacf11f8682cf1b4353a874449
-//   src/background.ts 096f2500e203a0de031da151aa0ae5b589e030b9
+//   src/background.ts ca5aa43d17f84315e2c8df34b91ca2d40086ab4d
 
 import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
-import { P as PLUGIN_VERSION, Y as host, f as recallSignedIn, u as GrantStore, x as dataDirOf } from "./sender.mjs";
-import { G as pruneCaches, J as recallOn, K as questionOf, T as readBrief, q as recallAllowed, t as awaitVerdict, u as runLate } from "./recall-late.mjs";
+import { Tt as host, _ as recallSignedIn, et as PLUGIN_VERSION, p as GrantStore, z as dataDirOf } from "./sender.mjs";
+import { _ as questionOf, g as pruneCaches, v as recallAllowed, y as recallOn } from "./recall.mjs";
 import { n as takeHookStats } from "./hook-stats.mjs";
-import { g as recallHookInputOf, h as otherAgentRan, m as hookInputOf } from "./spool.mjs";
+import { _ as recallHookInputOf, g as otherAgentRan, h as hookInputOf } from "./spool.mjs";
+import { T as readBrief, t as awaitVerdict, u as runLate } from "./recall-late.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
 import { o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
@@ -32,7 +33,7 @@ async function runBackground(stdin, env, options = {}) {
 		let late;
 		if (verdict.token !== void 0) {
 			const question = questionOf(hook.text);
-			if (question !== void 0) late = await work.late(hook.session, question, verdict.token);
+			if (question !== void 0) late = await work.late(hook.session, hook.cwd, question, verdict.token);
 		}
 		const refreshed = verdict.refresh || work.refreshWanted ? await work.refresh() : void 0;
 		return {
@@ -99,8 +100,10 @@ var Work = class {
 			...refreshed === void 0 ? {} : { refreshed }
 		};
 	}
-	late(session, question, token) {
+	late(session, cwd, question, token) {
 		const { lateMaxMs, lateCheckMs } = this.options;
+		const { dataDir, env } = this;
+		const home = this.options.home ?? homedir();
 		return runLate({
 			session,
 			question,
@@ -108,6 +111,12 @@ var Work = class {
 		}, {
 			...this.#ask(),
 			clock: this.#clock,
+			allowed: () => recallAllowed({
+				dataDir,
+				env,
+				home,
+				now: this.#clock()
+			}, session, cwd),
 			hookStats: () => takeHookStats(this.dataDir, host().client, PLUGIN_VERSION),
 			...lateMaxMs === void 0 ? {} : { maxMs: lateMaxMs },
 			...lateCheckMs === void 0 ? {} : { checkMs: lateCheckMs }

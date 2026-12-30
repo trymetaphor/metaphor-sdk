@@ -1,6 +1,6 @@
 # Metaphor for Codex
 
-Automatic capture for Codex: the turns a person has with Codex go into their Metaphor memory, on the same core as the Claude Code plugin (`open/plugins/claude-code`). That core decides what is captured, cleans it, keeps it on disk until it is sent, and sends it. This package reads Codex's hook events, names Codex as the agent and gives the person capture's controls in a terminal.
+Automatic capture for Codex: the turns a person has with Codex are saved in Metaphor, on the same core as the Claude Code plugin (`open/plugins/claude-code`). That core decides what is captured, cleans it, keeps it on disk until it is sent, and sends it. This package reads Codex's hook events, names Codex as the agent and gives the person capture's controls in a terminal.
 
 **It ships off.** There is no `hooks.json` and no plugin manifest yet, so nothing installs or offers it. They come once a real Codex session's hook input, logged locally, confirms the shape below.
 
@@ -22,7 +22,7 @@ Codex gives a hook no sign of whether a person is at the terminal. `codex exec` 
 - `node dist/hook.mjs` on each hook event. It prints nothing and always exits 0.
 - `node dist/command.mjs [status | on | allow | off | forget-session] --data <plugin data folder>`, run by the person in a terminal. Codex has no command only a person can run, so the model can never turn capture on.
 - `node dist/send-main.mjs`, started in the background after a reply or at the session's end. It sends the kept turns over HTTPS to the Metaphor API, with the person's own grant, and nothing else. Once `status`, `on` or `allow` has said so, each session started or resumed after that carries a conversation ID with its turns: a one-way hash of the session ID and the sign-in's client ID, so another machine or a new sign-in gets another ID. Codex keeps a prompt sent while it is busy in a queue and runs the hook when its turn starts, so a session that was already open carries none. Codex doesn't say which parts of a prompt were pasted, so nothing is sent about pastes.
-- Turns waiting to be sent, and the counts, are kept in Codex's plugin data folder (`PLUGIN_DATA`). The grant is kept in the system keychain under the `codex` account, apart from Claude Code's.
+- Turns waiting to be sent, and the counts, are kept in Codex's plugin data folder (`PLUGIN_DATA`). The grant is kept in the system keychain under an account that starts with `codex`, apart from Claude Code's.
 
 ## Codex features
 

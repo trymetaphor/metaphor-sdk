@@ -110,7 +110,7 @@ const startInput = () =>
     source: "startup",
   });
 
-const signIn = (): void => writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+const signIn = (): void => writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
 
 /** The prompt hook's word, as it leaves it when its recall ran late. */
 function lateVerdict(turn: PromptId = TURN): string {
@@ -181,7 +181,7 @@ describe("on a prompt", () => {
     expect(await runBackground(promptInput(), env(), options({ wait: { waitMs: 5000 } }))).toEqual(
       {},
     );
-    rmSync(join(dataDir, "recall-signed-in"));
+    rmSync(join(dataDir, "recall-sign-in"));
     setRecall(dataDir, true);
     expect(await runBackground(promptInput(), env(), options({ wait: { waitMs: 5000 } }))).toEqual(
       {},

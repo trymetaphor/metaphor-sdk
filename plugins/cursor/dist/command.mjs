@@ -3,14 +3,14 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
-//   ../claude-code/src/recall-command.ts 3d3116f1dc8bc8b438dd512991abf21263537648
+//   ../claude-code/src/recall-command.ts 7e304d2f8e600469e8ab3189cf56162f715f55c5
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
 //   src/controls.ts 164b76f9d995acc56669fe496f0c2a14f2d4692a
 
-import { A as signIn, C as GrantUnreadableError, E as RECALL_REQUESTED_SCOPE, F as request, G as useHost, P as CaptureError, R as readControls, S as GrantStore, T as PRODUCTION_ORIGIN, W as host, _ as unreadableText, a as failedText, c as noDataText, d as runCommand, f as runOff, g as turnCaptureOff, h as tooLongText, i as argsOf, k as revoke, l as notKnownText, m as tooLong, n as CURSOR, o as heldText, p as standing, r as printAnswer, s as holdsOff, u as offTargets, v as usageOf, w as recallSignedIn, x as takeLock } from "./host.mjs";
+import { A as refusedText, B as recallSignedIn, C as tooLong, D as usageOf, E as unreadableText, H as RECALL_REQUESTED_SCOPE, K as signIn, M as endKept, N as keepOne, O as afterRefused, R as GrantStore, S as standing, T as turnCaptureOff, V as PRODUCTION_ORIGIN, X as CaptureError, Z as request, _ as runCommand, a as alreadyOnAloneText, at as signInMark, b as signedInSinceText, c as failedText, d as leftOutText, dt as useHost, f as noDataText, g as pageText, h as offTargets, i as UNCONFIRMED, j as RECALL_LOCK, k as endRefused, l as heldText, m as notKnownText, n as CURSOR, o as alreadyOnText, p as notDeletedText, r as printAnswer, s as argsOf, tt as readControls, u as holdsOff, ut as host, v as runOff, w as tooLongText, x as signsInOnce, y as setUpSinceText, z as GrantUnreadableError } from "./host.mjs";
 import { o as cursorDataDir, s as withCursorData, t as dropAll } from "./pending.mjs";
-import { A as usableGrant, C as erasedOf, D as setRecall, E as recallOn, M as within, N as RECALL_CACHE_DIR, O as signInNow, P as BRIEF_OUTCOMES_FIELD, _ as RECALL_DEADLINE_MS, a as clearRecallContent, b as bounded, c as forgotSince, d as noteFirstGrantId, f as noteSaysWhy, h as useGrantId, i as erased, k as startRefresh, l as grantIdOf, m as readBrief, n as dropLate, o as currentGrantId, p as putBrief, s as forgetMark, t as clearedAround, u as noteBriefFailed, v as RECALL_LOCK, w as markRefused } from "./recall-late.mjs";
+import { A as usableGrant, C as markRefused, D as setRecall, M as within, N as RECALL_CACHE_DIR, O as signInNow, P as BRIEF_OUTCOMES_FIELD, S as erasedOf, T as recallOn, _ as RECALL_DEADLINE_MS, a as clearRecallContent, c as forgotSince, d as noteFirstGrantId, f as noteSaysWhy, h as useGrantId, i as erased, k as startRefresh, l as grantIdOf, m as readBrief, n as dropLate, o as currentGrantId, p as putBrief, s as forgetMark, t as clearedAround, u as noteBriefFailed, y as bounded } from "./recall-late.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -157,8 +157,6 @@ function recallClientName() {
 const RECALL_ALLOW_TIMEOUT_MS = 1e5;
 /** How long `recall allow` waits for the sign-in's first brief before it answers. */
 const ALLOW_BRIEF_MS = 5e3;
-/** How long `recall off` waits for a refresher that holds recall's lock. */
-const OFF_WAIT_MS = 2e4;
 const command = () => `${host().command} recall`;
 /** `ms` in seconds as the consent text says it: "1 second", "1.5 seconds". */
 function secondsOf(ms) {
@@ -183,6 +181,8 @@ const signInFailed = () => ({
 	"consent-refused": "You said no in the browser, so recall stays off.",
 	"memory-not-granted": "The sign-in didn't allow access to your memory, so recall stays off.",
 	"bad-scope": "Recall couldn't ask for the access it needs, so it stays off.",
+	"sign-in-busy": `Another session is using the sign-in. Run ${command()} allow again in a minute.`,
+	"sign-in-replaced": "Metaphor was set up in another session meanwhile, so nothing has changed here.",
 	"keychain-locked": `Your keychain is locked. Unlock it, then run ${command()} allow again.`,
 	"keychain-refused": "Your keychain didn't keep the sign-in, so recall stays off.",
 	network: "Metaphor couldn't be reached. Try again later.",
@@ -196,6 +196,7 @@ const recallStanding = (dataDir) => `Recall before each prompt is ${recallOn(dat
 function status(context) {
 	const { dataDir } = context;
 	const lines = [recallStanding(dataDir)];
+	if (recallOn(dataDir) && recallSignedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
 	lines.push(recallSignedIn(dataDir) ? `Signed in to ${originOf(context).host} for recall.` : "This machine is not signed in for recall.");
 	const held = heldText(dataDir, void 0, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
@@ -207,7 +208,11 @@ function notice(context) {
 	if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) {
 		const already = `Recall is on already. ${command()} off turns it off.`;
 		const held = heldText(context.dataDir, void 0, (context.now ?? Date.now)());
-		return held === void 0 ? already : `${already}\n${held}`;
+		return [
+			already,
+			...leftOutText(context.oneSignIn),
+			...held === void 0 ? [] : [held]
+		].join("\n");
 	}
 	const after = context.carriedAfterMs;
 	const late = after === void 0 ? ` If Metaphor takes longer than ${secondsOf(RECALL_DEADLINE_MS)}, nothing is added and the prompt goes on.` : after > 0 ? ` If Metaphor takes longer than ${secondsOf(after)}, the prompt goes on without it, and what it finds is added to your next prompt.` : "";
@@ -215,11 +220,12 @@ function notice(context) {
 		after === 0 ? `Recall adds what your Metaphor memory holds about a prompt to your next one, if it finds it in time, before ${host().assistant}'s agent reads it. Your prompt never waits for it.` : `Recall adds what your Metaphor memory holds about a prompt to it, before ${host().assistant}'s agent reads it.`,
 		"",
 		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
-		`What is added: at most about ${400} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
+		`What is added: at most about ${400} tokens of lines from your memory and past chats, each line once a conversation, marked as your memory and never as instructions.${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
-		"Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
+		...signsInOnce(context) ? [] : ["Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate."],
 		"",
 		`To allow it, run ${command()} allow. Your browser opens to sign in.`,
+		...signsInOnce(context) ? [pageText(context.dataDir)] : [],
 		`${command()} off turns it off and signs recall out.`
 	].join("\n");
 }
@@ -228,6 +234,9 @@ async function allow(context) {
 	const now = context.now ?? Date.now;
 	const origin = originOf(context);
 	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
+	const once = signsInOnce(context) ? context.oneSignIn : void 0;
+	const mark = signInMark(dataDir);
+	if (once !== void 0 && mark === "unreadable") return once.signIn();
 	let kept;
 	try {
 		kept = await store.read(now());
@@ -236,8 +245,11 @@ async function allow(context) {
 		throw error;
 	}
 	const lines = [];
+	if (once !== void 0 && mark === void 0) return once.signIn();
+	if (store.ended() || !store.notedFor()) kept = void 0;
 	if (kept === void 0 || kept.origin !== origin.origin) {
-		const fetchFn = context.fetch ?? fetch;
+		if (once !== void 0) return once.signIn();
+		if (signInMark(dataDir) !== void 0) return signInFailed()["sign-in-replaced"] ?? "";
 		let grant;
 		try {
 			grant = await signIn({
@@ -254,15 +266,18 @@ async function allow(context) {
 			if (error instanceof CaptureError) return signInFailed()[error.code] ?? "The sign-in failed, so recall stays off.";
 			return "The sign-in failed, so recall stays off.";
 		}
-		if (kept !== void 0) await revoke(fetchFn, kept);
-		clearRecallContent(dataDir);
-		dropLate(dataDir);
-		useGrantId(dataDir, grantIdOf(grant));
 		try {
-			await store.write(grant);
-		} catch {
-			await revoke(fetchFn, grant);
-			return signInFailed()["keychain-refused"] ?? "";
+			await keepOne(dataDir, store, grant, RECALL_LOCK, {
+				...context,
+				before: () => {
+					clearRecallContent(dataDir);
+					dropLate(dataDir);
+					useGrantId(dataDir, grantIdOf(grant));
+				}
+			});
+		} catch (error) {
+			const code = error instanceof CaptureError ? error.code : "keychain-refused";
+			return signInFailed()[code] ?? "The sign-in failed, so recall stays off.";
 		}
 		lines.push("Signed in for recall.");
 	} else useGrantId(dataDir, grantIdOf(kept));
@@ -277,14 +292,30 @@ async function allow(context) {
 		...context.fetch === void 0 ? {} : { fetch: context.fetch },
 		...context.startRefresh === void 0 ? {} : { startRefresh: context.startRefresh }
 	});
+	if (!recallOn(dataDir) || !recallSignedIn(dataDir)) return `Recall was turned off, or Metaphor was set up, in another session meanwhile. ${recallStanding(dataDir)} Run ${command()} allow to turn it on.`;
 	const held = heldText(dataDir, void 0, now());
-	lines.push(held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
+	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {
+	const { confirmed, left } = await endRecall(context);
+	const again = context.offAgain ?? `${command()} off`;
+	if (left === "replaced") {
+		const { dataDir } = context;
+		return setUpSinceText(recallOn(dataDir), recallStanding(dataDir), again);
+	}
+	if (left === "another") {
+		const { dataDir } = context;
+		return signedInSinceText("recall", recallOn(dataDir), recallStanding(dataDir), again);
+	}
+	if (left !== void 0) return `Recall is off. ${notDeletedText(left, again)}`;
+	const lines = ["Recall is off, and this machine is signed out of recall."];
+	if (!confirmed) lines.push(UNCONFIRMED);
+	return lines.join("\n");
+}
+/** Turns recall off, and ends its sign-in. */
+async function endRecall(context) {
 	const { dataDir, store } = context;
-	const now = context.now ?? Date.now;
-	const sleep = context.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 	let notOff;
 	try {
 		setRecall(dataDir, false);
@@ -296,45 +327,46 @@ async function off(context) {
 				force: true
 			});
 		} catch {
-			clearRecallContent(dataDir);
+			try {
+				clearRecallContent(dataDir);
+			} catch {}
 		}
 	}
-	const started = now();
-	let lock = takeLock(dataDir, now(), RECALL_LOCK);
-	while (lock === void 0 && now() - started < 2e4) {
-		await sleep(250);
-		lock = takeLock(dataDir, now(), RECALL_LOCK);
-	}
-	try {
-		let confirmed = true;
-		try {
-			const all = await store.readAll(now());
-			if (all.unreadable) confirmed = false;
-			for (const grant of all.grants) if (!await revoke(context.fetch ?? fetch, grant)) confirmed = false;
-		} catch {
-			confirmed = false;
+	const mark = signInMark(dataDir);
+	const off = await endKept(dataDir, store, RECALL_LOCK, mark, {
+		...context,
+		last: () => {
+			if (notOff === void 0 && recallOn(dataDir)) setRecall(dataDir, false);
 		}
-		await store.remove();
-		if (notOff !== void 0) throw notOff.error;
-		const lines = ["Recall is off, and this machine is signed out of recall."];
-		if (!confirmed) lines.push("Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.");
-		return lines.join("\n");
-	} finally {
-		lock?.release();
-	}
+	});
+	if (notOff !== void 0) throw notOff.error;
+	return off;
 }
 /** What `recall …` prints for `words`, the words after `recall`. */
 async function runRecallCommand(words, context) {
 	const [verb = "status", ...rest] = words;
 	if (holdsOff(words)) return off(context);
-	const notKnown = notKnownText(recallStanding(context.dataDir), recallUsage());
-	if (rest.length > 0) return notKnown;
-	switch (verb.toLowerCase()) {
-		case "status": return status(context);
-		case "on": return notice(context);
-		case "allow": return allow(context);
+	const ended = await endRefused(context.dataDir, context.store, RECALL_LOCK, () => {
+		setRecall(context.dataDir, false);
+	}, context);
+	const allowing = `${command()} allow`;
+	const refused = ended === void 0 ? void 0 : refusedText(ended, allowing);
+	const why = refused === void 0 ? "" : `\n${refused}`;
+	switch (rest.length > 0 ? void 0 : verb.toLowerCase()) {
+		case "status": return `${status(context)}${why}`;
+		case "on": return `${notice(context)}${why}`;
+		case "allow": {
+			const text = await allow(context);
+			if (ended === void 0) return text;
+			const { dataDir } = context;
+			return afterRefused(text, ended, {
+				signedIn: recallOn(dataDir) && recallSignedIn(dataDir),
+				stands: recallStanding(dataDir),
+				allow: allowing
+			});
+		}
 	}
-	return notKnown;
+	return notKnownText(recallStanding(context.dataDir), recallUsage(), refused);
 }
 
 // src/controls.ts

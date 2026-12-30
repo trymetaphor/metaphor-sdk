@@ -6,7 +6,22 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { refreshBrief } from "./brief.ts";
-import { heldText, holdsOff, notKnownText, unreadableText } from "./command.ts";
+import {
+  alreadyOnAloneText,
+  alreadyOnText,
+  heldText,
+  holdsOff,
+  leftOutText,
+  notDeletedText,
+  notKnownText,
+  type OneSignIn,
+  pageText,
+  setUpSinceText,
+  signedInSinceText,
+  signsInOnce,
+  UNCONFIRMED,
+  unreadableText,
+} from "./command.ts";
 import {
   CaptureError,
   type Fetch,
@@ -16,11 +31,10 @@ import {
   PRODUCTION_ORIGIN,
   RECALL_REQUESTED_SCOPE,
   recallSignedIn,
-  revoke,
   type SignInOptions,
   signIn,
-  takeLock,
 } from "./core.ts";
+import { endKept, keepOne, type Off } from "./grant-locks.ts";
 import { readControls } from "./policy.ts";
 import {
   RECALL_BUDGET,
@@ -33,6 +47,8 @@ import {
 } from "./recall.ts";
 import { clearRecallContent, grantIdOf, readBrief, useGrantId } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
+import { afterRefused, endRefused, refusedText } from "./refused.ts";
+import { signInMark } from "./signed-in-since.ts";
 
 /** The name recall's sign-in registers for the host in use. */
 export function recallClientName(): string {
@@ -44,9 +60,6 @@ export const RECALL_ALLOW_TIMEOUT_MS = 100_000;
 
 /** How long `recall allow` waits for the sign-in's first brief before it answers. */
 export const ALLOW_BRIEF_MS = 5_000;
-
-/** How long `recall off` waits for a refresher that holds recall's lock. */
-export const OFF_WAIT_MS = 20_000;
 
 export interface RecallCommandContext {
   readonly dataDir: string;
@@ -66,6 +79,10 @@ export interface RecallCommandContext {
    * prompt waits for none, and every recall goes to the next prompt.
    */
   readonly carriedAfterMs?: number;
+  /** The one sign-in for everything (command.ts, signsInOnce). */
+  readonly oneSignIn?: OneSignIn;
+  /** The command that runs this off again, where it isn't recall's own. */
+  readonly offAgain?: string;
 }
 
 const command = (): string => `${host().command} recall`;
@@ -95,6 +112,9 @@ const signInFailed = (): Record<string, string> => ({
   "consent-refused": "You said no in the browser, so recall stays off.",
   "memory-not-granted": "The sign-in didn't allow access to your memory, so recall stays off.",
   "bad-scope": "Recall couldn't ask for the access it needs, so it stays off.",
+  "sign-in-busy": `Another session is using the sign-in. Run ${command()} allow again in a minute.`,
+  "sign-in-replaced":
+    "Metaphor was set up in another session meanwhile, so nothing has changed here.",
   "keychain-locked": `Your keychain is locked. Unlock it, then run ${command()} allow again.`,
   "keychain-refused": "Your keychain didn't keep the sign-in, so recall stays off.",
   network: "Metaphor couldn't be reached. Try again later.",
@@ -112,6 +132,7 @@ export const recallStanding = (dataDir: string): string =>
 function status(context: RecallCommandContext): string {
   const { dataDir } = context;
   const lines = [recallStanding(dataDir)];
+  if (recallOn(dataDir) && recallSignedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
   lines.push(
     recallSignedIn(dataDir)
       ? `Signed in to ${originOf(context).host} for recall.`
@@ -131,7 +152,9 @@ function notice(context: RecallCommandContext): string {
   if (recallOn(context.dataDir) && recallSignedIn(context.dataDir)) {
     const already = `Recall is on already. ${command()} off turns it off.`;
     const held = heldText(context.dataDir, undefined, (context.now ?? Date.now)());
-    return held === undefined ? already : `${already}\n${held}`;
+    return [already, ...leftOutText(context.oneSignIn), ...(held === undefined ? [] : [held])].join(
+      "\n",
+    );
   }
   const after = context.carriedAfterMs;
   const late =
@@ -149,11 +172,16 @@ function notice(context: RecallCommandContext): string {
     "",
     "What is sent: each prompt you type, as a question to your own memory at " +
       `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
-    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory, each line once a conversation, marked as your memory and never as instructions.${late}`,
+    `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory and past chats, each line once a conversation, marked as your memory and never as instructions.${late}`,
     "Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
-    "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
+    ...(signsInOnce(context)
+      ? []
+      : [
+          "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
+        ]),
     "",
     `To allow it, run ${command()} allow. Your browser opens to sign in.`,
+    ...(signsInOnce(context) ? [pageText(context.dataDir)] : []),
     `${command()} off turns it off and signs recall out.`,
   ].join("\n");
 }
@@ -164,6 +192,9 @@ async function allow(context: RecallCommandContext): Promise<string> {
   const origin = originOf(context);
   // Before signing in: recall would send nothing with it.
   if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
+  const once = signsInOnce(context) ? context.oneSignIn : undefined;
+  const mark = signInMark(dataDir);
+  if (once !== undefined && mark === "unreadable") return once.signIn();
   let kept: Awaited<ReturnType<GrantStore["read"]>>;
   try {
     kept = await store.read(now());
@@ -172,8 +203,14 @@ async function allow(context: RecallCommandContext): Promise<string> {
     throw error;
   }
   const lines: string[] = [];
+  // Before setup has run, a sign-in of recall's own may be another person's than capture's.
+  if (once !== undefined && mark === undefined) return once.signIn();
+  // A sign-in still kept after an off, not noted, or made by a version that says not whose it is,
+  // may be another person's: the page is opened.
+  if (store.ended() || !store.notedFor()) kept = undefined;
   if (kept === undefined || kept.origin !== origin.origin) {
-    const fetchFn = context.fetch ?? fetch;
+    if (once !== undefined) return once.signIn();
+    if (signInMark(dataDir) !== undefined) return signInFailed()["sign-in-replaced"] ?? "";
     let grant: Awaited<ReturnType<typeof signIn>>;
     try {
       grant = await signIn({
@@ -192,19 +229,23 @@ async function allow(context: RecallCommandContext): Promise<string> {
       }
       return "The sign-in failed, so recall stays off.";
     }
-    if (kept !== undefined) await revoke(fetchFn, kept);
-    // Before the store names the new sign-in: lines cached for the last one, or still being asked
-    // for under it, never reach this one, not even in a session that starts during the write.
-    clearRecallContent(dataDir);
-    dropLate(dataDir);
-    // The cache serves this sign-in from now: a brief fetch still running under the last one
-    // keeps nothing (brief.ts). A write that fails leaves it noted with nothing kept.
-    useGrantId(dataDir, grantIdOf(grant));
     try {
-      await store.write(grant);
-    } catch {
-      await revoke(fetchFn, grant);
-      return signInFailed()["keychain-refused"] ?? "";
+      await keepOne(dataDir, store, grant, RECALL_LOCK, {
+        ...context,
+        // Before the store names the new sign-in: lines cached for the last one, or still being
+        // asked for under it, never reach this one, not even in a session that starts during the
+        // write.
+        before: () => {
+          clearRecallContent(dataDir);
+          dropLate(dataDir);
+          // The cache serves this sign-in from now: a brief fetch still running under the last one
+          // keeps nothing (brief.ts). A write that fails leaves it noted with nothing kept.
+          useGrantId(dataDir, grantIdOf(grant));
+        },
+      });
+    } catch (error) {
+      const code = error instanceof CaptureError ? error.code : "keychain-refused";
+      return signInFailed()[code] ?? "The sign-in failed, so recall stays off.";
     }
     lines.push("Signed in for recall.");
   } else {
@@ -226,21 +267,53 @@ async function allow(context: RecallCommandContext): Promise<string> {
       ...(context.startRefresh === undefined ? {} : { startRefresh: context.startRefresh }),
     });
   }
+  // An off or another setup may have ended it while the brief was on its way.
+  if (!recallOn(dataDir) || !recallSignedIn(dataDir)) {
+    return `Recall was turned off, or Metaphor was set up, in another session meanwhile. ${recallStanding(dataDir)} Run ${command()} allow to turn it on.`;
+  }
   const held = heldText(dataDir, undefined, now());
   lines.push(
-    held === undefined
-      ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`
-      : `Recall is on. ${held}`,
+    once !== undefined
+      ? alreadyOnText(
+          "Recall",
+          `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`,
+          once,
+          held,
+        )
+      : held === undefined && lines.length === 0
+        ? alreadyOnAloneText("Recall", command())
+        : held === undefined
+          ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`
+          : `Recall is on. ${held}`,
     `${command()} off turns it off.`,
   );
   return lines.join("\n");
 }
 
 async function off(context: RecallCommandContext): Promise<string> {
+  const { confirmed, left } = await endRecall(context);
+  const again = context.offAgain ?? `${command()} off`;
+  if (left === "replaced") {
+    const { dataDir } = context;
+    return setUpSinceText(recallOn(dataDir), recallStanding(dataDir), again);
+  }
+  if (left === "another") {
+    const { dataDir } = context;
+    return signedInSinceText("recall", recallOn(dataDir), recallStanding(dataDir), again);
+  }
+  if (left !== undefined) return `Recall is off. ${notDeletedText(left, again)}`;
+  const lines = ["Recall is off, and this machine is signed out of recall."];
+  if (!confirmed) {
+    lines.push(UNCONFIRMED);
+  }
+  return lines.join("\n");
+}
+
+/** Turns recall off, and ends its sign-in. */
+export async function endRecall(
+  context: Pick<RecallCommandContext, "dataDir" | "store" | "fetch" | "now" | "sleep">,
+): Promise<Off> {
   const { dataDir, store } = context;
-  const now = context.now ?? Date.now;
-  const sleep =
-    context.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   // Off first, so no prompt recalls while the sign-in is ended. A file that can't be written still
   // leaves the sign-in revoked and deleted, and the cache gone; the error is thrown after, so the
   // person is told recall may still read as on.
@@ -254,42 +327,26 @@ async function off(context: RecallCommandContext): Promise<string> {
     try {
       rmSync(join(dataDir, RECALL_CACHE_DIR), { recursive: true, force: true });
     } catch {
-      clearRecallContent(dataDir);
-    }
-  }
-  // A refresher that holds the lock may be about to keep a new grant: wait for it, so the grant
-  // revoked here is the last one.
-  const started = now();
-  let lock = takeLock(dataDir, now(), RECALL_LOCK);
-  while (lock === undefined && now() - started < OFF_WAIT_MS) {
-    await sleep(250);
-    lock = takeLock(dataDir, now(), RECALL_LOCK);
-  }
-  try {
-    // Every grant kept, the file's too: a keychain that appeared since the sign-in makes the
-    // store read only the keychain, and a grant left in the file would stay live on the server.
-    let confirmed = true;
-    try {
-      const all = await store.readAll(now());
-      if (all.unreadable) confirmed = false;
-      for (const grant of all.grants) {
-        if (!(await revoke(context.fetch ?? fetch, grant))) confirmed = false;
+      try {
+        clearRecallContent(dataDir);
+      } catch {
+        // Nothing here can be changed: the sign-in is still ended, and the failure said after.
       }
-    } catch {
-      confirmed = false;
     }
-    await store.remove();
-    if (notOff !== undefined) throw notOff.error;
-    const lines = ["Recall is off, and this machine is signed out of recall."];
-    if (!confirmed) {
-      lines.push(
-        "Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.",
-      );
-    }
-    return lines.join("\n");
-  } finally {
-    lock?.release();
   }
+  // After the off, as disconnectCapture reads it.
+  const mark = signInMark(dataDir);
+  // Every grant kept, the file's too: a keychain that appeared since the sign-in makes the store
+  // read only the keychain, and a grant left in the file would stay live on the server.
+  const off = await endKept(dataDir, store, RECALL_LOCK, mark, {
+    ...context,
+    last: () => {
+      // A setup that was ending as this began may have turned it on again, for a sign-in now gone.
+      if (notOff === undefined && recallOn(dataDir)) setRecall(dataDir, false);
+    },
+  });
+  if (notOff !== undefined) throw notOff.error;
+  return off;
 }
 
 /** What `recall …` prints for `words`, the words after `recall`. */
@@ -299,15 +356,33 @@ export async function runRecallCommand(
 ): Promise<string> {
   const [verb = "status", ...rest] = words;
   if (holdsOff(words)) return off(context);
-  const notKnown = notKnownText(recallStanding(context.dataDir), recallUsage());
-  if (rest.length > 0) return notKnown;
-  switch (verb.toLowerCase()) {
+  const ended = await endRefused(
+    context.dataDir,
+    context.store,
+    RECALL_LOCK,
+    () => {
+      setRecall(context.dataDir, false);
+    },
+    context,
+  );
+  const allowing = `${command()} allow`;
+  const refused = ended === undefined ? undefined : refusedText(ended, allowing);
+  const why = refused === undefined ? "" : `\n${refused}`;
+  switch (rest.length > 0 ? undefined : verb.toLowerCase()) {
     case "status":
-      return status(context);
+      return `${status(context)}${why}`;
     case "on":
-      return notice(context);
-    case "allow":
-      return allow(context);
+      return `${notice(context)}${why}`;
+    case "allow": {
+      const text = await allow(context);
+      if (ended === undefined) return text;
+      const { dataDir } = context;
+      return afterRefused(text, ended, {
+        signedIn: recallOn(dataDir) && recallSignedIn(dataDir),
+        stands: recallStanding(dataDir),
+        allow: allowing,
+      });
+    }
   }
-  return notKnown;
+  return notKnownText(recallStanding(context.dataDir), recallUsage(), refused);
 }

@@ -76,6 +76,13 @@ describe("PKCE and state", () => {
         expected,
       ),
     ).toThrow("consent-refused");
+    // The server's limit on codes: the person said nothing.
+    expect(() =>
+      codeOf(
+        query({ error: "temporarily_unavailable", state: "right-state", iss: expected.issuer }),
+        expected,
+      ),
+    ).toThrow("metadata-unavailable");
     expect(codeOf(query({ code: "c", state: "right-state", iss: expected.issuer }), expected)).toBe(
       "c",
     );
@@ -134,6 +141,8 @@ describe("the token answer", () => {
           fetch: tokenAnswer({ expires_in: expires }),
         }),
       ).rejects.toThrow("exchange-invalid");
+      // The server made a grant all the same: it is ended, as nothing here keeps it.
+      expect(server.revoked).toContain(server.issued.at(-1)?.refreshToken);
     }
   });
 

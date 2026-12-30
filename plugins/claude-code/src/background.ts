@@ -81,7 +81,7 @@ export async function runBackground(
       // The prompt hook asked this same question, from this same input.
       const question = questionOf(hook.text);
       if (question !== undefined) {
-        late = await work.late(hook.session, question, verdict.token);
+        late = await work.late(hook.session, hook.cwd, question, verdict.token);
       }
     }
     const refreshed = verdict.refresh || work.refreshWanted ? await work.refresh() : undefined;
@@ -148,13 +148,21 @@ class Work {
     return { brief, ...(refreshed === undefined ? {} : { refreshed }) };
   }
 
-  late(session: SessionId, question: string, token: string): Promise<LateOutcome> {
+  late(
+    session: SessionId,
+    cwd: string | undefined,
+    question: string,
+    token: string,
+  ): Promise<LateOutcome> {
     const { lateMaxMs, lateCheckMs } = this.options;
+    const { dataDir, env } = this;
+    const home = this.options.home ?? homedir();
     return runLate(
       { session, question, token },
       {
         ...this.#ask(),
         clock: this.#clock,
+        allowed: () => recallAllowed({ dataDir, env, home, now: this.#clock() }, session, cwd),
         // The prompt hook asks nothing itself (D713), so a prompt's counts go out with this.
         hookStats: () => takeHookStats(this.dataDir, host().client, PLUGIN_VERSION),
         ...(lateMaxMs === undefined ? {} : { maxMs: lateMaxMs }),

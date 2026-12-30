@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/stdin.ts d500cb9796fe0a91cf83d1279715e2146d8b5c73
-//   src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
+//   src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
 
-import { _ as sessionIdOf, p as writeAtomic } from "./spool.mjs";
+import { m as writeAtomic, v as sessionIdOf } from "./spool.mjs";
 import { isAbsolute, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -147,10 +147,10 @@ function takeTyped(dataDir, session, now) {
 		words: text.split(/\s+/).filter((word) => word.length > 0)
 	};
 }
-/** The command whose words the hook keeps: this plugin's capture skill. */
-const COMMAND_NAME = "metaphor:capture";
+/** The commands whose words the hook keeps: this plugin's capture and setup skills. */
+const COMMAND_NAMES = ["metaphor:capture", "metaphor:setup"];
 /**
-* Keeps the words `raw`, a UserPromptExpansion hook's input, carries for the capture skill. First
+* Keeps the words `raw`, a UserPromptExpansion hook's input, carries for either skill. First
 * it deletes the words kept for the session's last run, so they can't be read as this run's.
 * False, keeping nothing, for any other input.
 */
@@ -162,7 +162,8 @@ function keepFromHook(raw, env, now) {
 	if (dataDir === void 0 || !isAbsolute(dataDir) || session === void 0) return false;
 	dropTyped(dataDir, session);
 	if (field("hook_event_name") !== "UserPromptExpansion") return false;
-	if (field("command_name") !== "metaphor:capture") return false;
+	const command = field("command_name");
+	if (typeof command !== "string" || !COMMAND_NAMES.includes(command)) return false;
 	const args = field("command_args") ?? "";
 	if (typeof args !== "string") return false;
 	keepTyped(dataDir, session, args, now);

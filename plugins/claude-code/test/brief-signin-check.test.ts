@@ -49,7 +49,7 @@ beforeEach(() => {
   dataDir = join(root, "data");
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   hosts.length = 0;
 });
@@ -141,6 +141,7 @@ it("never lets an earlier sign-in's late recall take the cache, or the brief, fr
       origin: ORIGIN,
       startRefresh: () => {},
       clock: () => NOW,
+      allowed: () => true,
       checkMs: 10_000,
     },
   );
@@ -181,6 +182,7 @@ it("keeps the sign-in, and its briefs, when a late recall's last store read fail
       origin: ORIGIN,
       startRefresh: () => {},
       clock: () => NOW,
+      allowed: () => true,
       checkMs: 10_000,
     },
   );
@@ -223,6 +225,7 @@ it("never clears the brief a newer sign-in kept when an earlier one's late recal
       origin: ORIGIN,
       startRefresh: () => {},
       clock: () => NOW,
+      allowed: () => true,
       checkMs: 10_000,
     },
   );

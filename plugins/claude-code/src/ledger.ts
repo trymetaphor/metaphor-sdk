@@ -6,6 +6,11 @@
 // nothing of the text (keys.ts). A key is written when its turn is spooled, whether or not it
 // reaches the server: forgetting a key the server never kept forgets nothing.
 //
+// Once setup has run (signed-in-since.ts), a ledger's name also says which sign-in its turns were
+// typed under, and only that one's are read: another person's keys would be sent under this
+// person's sign-in, and said to be forgotten. Setup deletes the ledgers from before it, since the
+// sign-in that could forget their turns is ended. The name covers one a hook writes just after.
+//
 // For an agent whose session's start decides what a turn may carry (told.ts), it also holds the
 // starts since the person was told, `start <time>`, and the prompts sent after that, `told <key>`,
 // so a reply follows its own prompt. Readers of keys pass over both.
@@ -34,6 +39,7 @@ import {
 import { join } from "node:path";
 import { isTurnKey, type TurnKey } from "./keys.ts";
 import type { SessionId } from "./payload.ts";
+import { signInMark } from "./signed-in-since.ts";
 import { writeAtomic } from "./spool.ts";
 
 export const LEDGER_DIR = "sessions";
@@ -58,13 +64,26 @@ function ledgerDir(dataDir: string): string {
   return dir;
 }
 
-function fileOf(session: SessionId): string {
-  return `${createHash("sha256").update(session, "utf8").digest("hex")}.log`;
-}
+const digest = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
-/** Notes that `session` spooled the turn `key`. */
-export function record(dataDir: string, session: SessionId, key: TurnKey): void {
-  append(dataDir, session, key);
+/** The end of the name of each ledger kept under the sign-in `under`, setup's mark. */
+const endOf = (under: string | undefined): string =>
+  under === undefined ? ".log" : `.${digest(under).slice(0, 16)}.log`;
+
+const fileOf = (session: SessionId, under: string | undefined): string =>
+  `${digest(session)}${endOf(under)}`;
+
+/** A ledger's name: its session's hash, then what endOf gives. */
+const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
+
+/** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
+export function record(
+  dataDir: string,
+  session: SessionId,
+  key: TurnKey,
+  under: string | undefined,
+): void {
+  append(dataDir, session, key, under);
 }
 
 const TOLD = "told ";
@@ -75,7 +94,7 @@ const TOLD = "told ";
  */
 export function recordTold(dataDir: string, session: SessionId, key: TurnKey): boolean {
   try {
-    append(dataDir, session, `${TOLD}${key}`);
+    append(dataDir, session, `${TOLD}${key}`, signInMark(dataDir));
     return true;
   } catch {
     return false;
@@ -91,7 +110,7 @@ const START = /^start (\d{1,16})$/;
 
 /** Notes that `session` was started or resumed at `at`. */
 export function recordStart(dataDir: string, session: SessionId, at: number): void {
-  append(dataDir, session, `start ${at}`);
+  append(dataDir, session, `start ${at}`, signInMark(dataDir));
 }
 
 /** When `session` was last started, or undefined with no start that can be read. */
@@ -104,15 +123,20 @@ export function startedAt(dataDir: string, session: SessionId): number | undefin
 
 function linesOf(dataDir: string, session: SessionId): string[] {
   try {
-    const path = join(dataDir, LEDGER_DIR, fileOf(session));
+    const path = join(dataDir, LEDGER_DIR, fileOf(session, signInMark(dataDir)));
     return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
   } catch {
     return [];
   }
 }
 
-function append(dataDir: string, session: SessionId, line: string): void {
-  const path = join(ledgerDir(dataDir), fileOf(session));
+function append(
+  dataDir: string,
+  session: SessionId,
+  line: string,
+  under: string | undefined,
+): void {
+  const path = join(ledgerDir(dataDir), fileOf(session, under));
   // O_NOFOLLOW refuses a ledger that is a symlink, which could append somewhere else.
   const fd = openSync(
     path,
@@ -147,9 +171,13 @@ function keysIn(path: string): TurnKey[] {
  * aside first, so a hook that spools meanwhile starts a new one and no key is lost. Keys taken by
  * a forget that never finished are taken again. Only the holder of the sender lock calls this.
  */
-export function takeKeys(dataDir: string, session: SessionId): TurnKey[] {
+export function takeKeys(
+  dataDir: string,
+  session: SessionId,
+  under: string | undefined,
+): TurnKey[] {
   const dir = ledgerDir(dataDir);
-  const name = fileOf(session);
+  const name = fileOf(session, under);
   const taking = join(dir, `${name}${TAKING_SUFFIX}`);
   const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
   try {
@@ -169,27 +197,32 @@ export function takeKeys(dataDir: string, session: SessionId): TurnKey[] {
 }
 
 /** Takes `forgotten` out of the keys taken for `session`'s forget; the file goes once empty. */
-export function forgotten(dataDir: string, session: SessionId, keys: Iterable<TurnKey>): void {
-  const taking = join(ledgerDir(dataDir), `${fileOf(session)}${TAKING_SUFFIX}`);
+export function forgotten(
+  dataDir: string,
+  session: SessionId,
+  keys: Iterable<TurnKey>,
+  under: string | undefined,
+): void {
+  const taking = join(ledgerDir(dataDir), `${fileOf(session, under)}${TAKING_SUFFIX}`);
   const gone = new Set(keys);
   const left = keysIn(taking).filter((key) => !gone.has(key));
   if (left.length === 0) rmSync(taking, { force: true });
   else writeAtomic(taking, left.map((key) => `${key}\n`).join(""));
 }
 
-/** How many keys `session` has to forget, taken or not. */
+/** How many keys `session` has to forget under the sign-in kept now, taken or not. */
 export function countKeys(dataDir: string, session: SessionId): number {
   const dir = join(dataDir, LEDGER_DIR);
-  const name = fileOf(session);
+  const name = fileOf(session, signInMark(dataDir));
   return new Set([...keysIn(join(dir, name)), ...keysIn(join(dir, `${name}${TAKING_SUFFIX}`))])
     .size;
 }
 
 /**
- * The keys of every ledger written in the last `maxAgeMs`, taken or not, newest first: the
- * ledgers by when they were last written, and each one's keys from its last line back. At most
- * `limit`, each once; `more` says keys were left out past it, or that the ledgers' place is not a
- * directory. Reads only, and follows no link.
+ * The keys of every ledger under the sign-in `under` written in the last `maxAgeMs`, taken or not,
+ * newest first: the ledgers by when they were last written, and each one's keys from its last line
+ * back. At most `limit`, each once; `more` says keys were left out past it, or that the ledgers'
+ * place is not a directory. Reads only, and follows no link.
  * Run when capture is turned off, under the sender lock, to take back the turns still waiting.
  */
 export function recentKeys(
@@ -197,6 +230,7 @@ export function recentKeys(
   now: number,
   maxAgeMs: number,
   limit: number,
+  under: string | undefined,
 ): { keys: TurnKey[]; more: boolean } {
   const dir = join(dataDir, LEDGER_DIR);
   let names: string[];
@@ -210,7 +244,7 @@ export function recentKeys(
   }
   const ledgers: { path: string; at: number }[] = [];
   for (const name of names) {
-    if (!name.endsWith(".log") && !name.endsWith(`.log${TAKING_SUFFIX}`)) continue;
+    if (NAME.exec(name)?.[1] !== endOf(under)) continue;
     const path = join(dir, name);
     try {
       const stat = lstatSync(path);

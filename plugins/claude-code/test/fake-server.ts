@@ -43,9 +43,23 @@ export interface FakeServer {
   refuseDrops: boolean;
   /** The scope the consent page grants: what was asked unless set. */
   grantScope: string | undefined;
+  /** Scopes the person left off on the page: a `prompt=none` request for one gets no code. */
+  leftOff: string[];
+  /** Whether the person says no on the page. */
+  sayNo: boolean;
+  /** Which authorize request, counted from 1, the server's own limit on codes turns away. */
+  tooManyAt: number | undefined;
+  /** Whether the server is one from before the recall scope, which refuses a request naming it. */
+  beforeRecall: boolean;
+  /** Which swap of a code fails, counted from 1. */
+  refuseSwap: number | undefined;
+  /** The scope of each grant issued for a code, and of its renewals, by its refresh token. */
+  readonly scopes: Map<string, string>;
   /** Whether the refresh endpoint refuses every refresh token. */
   refuseRefresh: boolean;
   revoked: string[];
+  /** Every refresh token swapped for a new one. It works no more, though nobody revoked it. */
+  readonly spent: string[];
   readonly authorizeUrls: URL[];
   close(): Promise<void>;
 }
@@ -73,6 +87,12 @@ export async function fakeServer(): Promise<FakeServer> {
   const access = new Set<string>();
   const refreshTokens = new Map<string, string>();
   let origin = "";
+  let swaps = 0;
+  let asks = 0;
+  // The scopes the page was answered yes for, by client: what `prompt=none` is answered from.
+  const allowed = new Map<string, string[]>();
+  const namesRecall = (scope: unknown): boolean =>
+    typeof scope === "string" && scope.split(" ").includes("recall");
 
   const state: FakeServer = {
     origin: "",
@@ -86,8 +106,15 @@ export async function fakeServer(): Promise<FakeServer> {
     drops: [],
     refuseDrops: false,
     grantScope: undefined,
+    leftOff: [],
+    sayNo: false,
+    tooManyAt: undefined,
+    beforeRecall: false,
+    refuseSwap: undefined,
+    scopes: new Map(),
     refuseRefresh: false,
     revoked: [],
+    spent: [],
     authorizeUrls: [],
     close: async () => {},
   };
@@ -122,6 +149,9 @@ export async function fakeServer(): Promise<FakeServer> {
       if (fields.token_endpoint_auth_method !== "none") {
         return send(response, 400, { error: "invalid_client_metadata" });
       }
+      if (state.beforeRecall && namesRecall(fields.scope)) {
+        return send(response, 400, { error: "invalid_scope" });
+      }
       const clientId = randomBytes(12).toString("hex");
       clients.set(clientId, fields.redirect_uris);
       return send(response, 201, { client_id: clientId });
@@ -136,6 +166,28 @@ export async function fakeServer(): Promise<FakeServer> {
       }
       if (query.get("code_challenge_method") !== "S256" || !query.get("code_challenge")) {
         return send(response, 400, { error: "invalid_request" });
+      }
+      const refused = (error: string): void => {
+        const back = new URL(redirectUri);
+        back.searchParams.set("error", error);
+        back.searchParams.set("state", query.get("state") ?? "");
+        back.searchParams.set("iss", `${origin}/auth`);
+        response.writeHead(302, { location: back.href });
+        response.end();
+      };
+      asks += 1;
+      if (asks === state.tooManyAt) return refused("temporarily_unavailable");
+      const asked = (query.get("scope") ?? "").split(" ");
+      if (state.beforeRecall && asked.includes("recall")) return refused("invalid_scope");
+      if (query.get("prompt") === "none") {
+        const yes = allowed.get(clientId) ?? [];
+        if (!asked.every((scope) => yes.includes(scope))) return refused("consent_required");
+      } else {
+        if (state.sayNo) return refused("access_denied");
+        allowed.set(
+          clientId,
+          asked.filter((scope) => !state.leftOff.includes(scope)),
+        );
       }
       const code = randomBytes(16).toString("hex");
       codes.set(code, {
@@ -166,7 +218,10 @@ export async function fakeServer(): Promise<FakeServer> {
         ) {
           return send(response, 400, { error: "invalid_grant" });
         }
+        swaps += 1;
+        if (swaps === state.refuseSwap) return send(response, 400, { error: "invalid_grant" });
         const made = issue(pending.clientId);
+        state.scopes.set(made.refreshToken, pending.scope);
         return send(response, 200, {
           access_token: made.accessToken,
           refresh_token: made.refreshToken,
@@ -183,13 +238,16 @@ export async function fakeServer(): Promise<FakeServer> {
         }
         // Rotation: the old refresh token stops working.
         refreshTokens.delete(old);
+        state.spent.push(old);
         const made = issue(clientId);
+        const scope = state.scopes.get(old) ?? made.scope;
+        state.scopes.set(made.refreshToken, scope);
         return send(response, 200, {
           access_token: made.accessToken,
           refresh_token: made.refreshToken,
           token_type: "Bearer",
           expires_in: 3600,
-          scope: made.scope,
+          scope,
         });
       }
       return send(response, 400, { error: "unsupported_grant_type" });
@@ -278,6 +336,7 @@ export function browser(before?: (callback: URL) => Promise<void>) {
     if (location === null) throw new Error(`authorize answered ${answer.status}`);
     const callback = new URL(location);
     await before?.(callback);
+    // The listener may send the browser on, to ask for the next grant.
     await fetch(callback);
   };
 }

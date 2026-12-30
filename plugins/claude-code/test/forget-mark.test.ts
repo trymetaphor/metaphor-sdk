@@ -202,6 +202,7 @@ async function carry(): Promise<void> {
         origin: ORIGIN,
         fetch: localOnly,
         startRefresh: () => {},
+        allowed: () => true,
       },
     ),
   ).toBe("kept");
@@ -217,7 +218,7 @@ beforeEach(async () => {
   mkdirSync(folder, { recursive: true });
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   grant = exampleGrant({
     origin: ORIGIN,
@@ -384,7 +385,7 @@ it("a line a forget kept from one prompt is added to the next", async () => {
 it("a brief kept before forget-session's first batch is not shown while the next one waits", async () => {
   for (let i = 0; i < 60; i += 1) {
     const turn = `10000000-0000-4000-8000-${String(i).padStart(12, "0")}` as PromptId;
-    record(dataDir, SESSION, turnKey(SESSION, turn, "user"));
+    record(dataDir, SESSION, turnKey(SESSION, turn, "user"), undefined);
   }
   const capture = new GrantStore(dataDir, { system: undefined });
   await capture.write(grant);
@@ -555,11 +556,13 @@ it("a brief fetched while forget-session waits on the server is cleared once it 
       return undefined;
     },
     readAll: async () => ({ grants: [], unreadable: false }),
+    refused: async () => false,
+    spent: async () => false,
     remove: async () => {},
   } as unknown as GrantStore;
   answered = () => Response.json({ lines: [BRIEF] });
   expect(await fetchBrief(Date.now())).toBe("kept");
-  record(dataDir, SESSION, turnKey(SESSION, TURN, "user"));
+  record(dataDir, SESSION, turnKey(SESSION, TURN, "user"), undefined);
   await runControls(["forget-session", SESSION], {
     dataDir,
     session: SESSION,

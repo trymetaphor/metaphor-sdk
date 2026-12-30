@@ -191,8 +191,37 @@ describe("the grant", () => {
     await store.write(GRANT);
     expect(await store.read(GRANT.grantedAt + MAX_GRANT_AGE_MS)).toEqual(GRANT);
     expect(await store.read(GRANT.grantedAt + MAX_GRANT_AGE_MS + 1)).toBeUndefined();
-    // And it is gone, not just hidden.
+    // A read holds no lock, so it leaves it: only a holder of the lock deletes it.
+    const past = GRANT.grantedAt + MAX_GRANT_AGE_MS + 1;
+    expect(await store.read(GRANT.grantedAt)).toEqual(GRANT);
+    expect([await store.spent(GRANT.grantedAt), await store.spent(past)]).toEqual([false, true]);
+    await store.removeSpent(GRANT.grantedAt);
+    expect(await store.read(GRANT.grantedAt)).toEqual(GRANT);
+    await store.removeSpent(past);
     expect(await store.read(GRANT.grantedAt)).toBeUndefined();
+    expect(await store.spent(past)).toBe(false);
+  });
+
+  it("deletes nothing kept while a read of one past its days was on its way", async () => {
+    let entry = JSON.stringify(GRANT);
+    const newer = { ...GRANT, refreshToken: `${GRANT.refreshToken}b`, grantedAt: Date.now() };
+    const store = new GrantStore(dataDir, {
+      system: {
+        kind: "keychain",
+        async read() {
+          const found = entry;
+          // Setup keeps a new one as the old one is being read.
+          entry = JSON.stringify(newer);
+          return { status: "kept", record: found };
+        },
+        write: async () => true,
+        async remove() {
+          entry = "";
+        },
+      },
+    });
+    expect(await store.read(GRANT.grantedAt + MAX_GRANT_AGE_MS + 1)).toBeUndefined();
+    expect(entry).toBe(JSON.stringify(newer));
   });
 
   it("treats a grant file it can't read as unreadable, not as missing", async () => {
@@ -265,10 +294,15 @@ describe("the grant", () => {
     const store = new GrantStore(dataDir, { system });
     expect(await store.readAll(GRANT.grantedAt)).toEqual({
       grants: [GRANT, left],
+      past: [],
       unreadable: false,
     });
     kept = { status: "unreadable" };
-    expect(await store.readAll(GRANT.grantedAt)).toEqual({ grants: [left], unreadable: true });
+    expect(await store.readAll(GRANT.grantedAt)).toEqual({
+      grants: [left],
+      past: [],
+      unreadable: true,
+    });
   });
 
   it("refuses a record that isn't a whole grant", () => {

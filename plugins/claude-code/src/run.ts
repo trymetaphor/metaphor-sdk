@@ -3,8 +3,9 @@
 // A hook must never block, slow or change the person's session beyond what it adds. It prints
 // Claude Code's JSON, with at most two things in it. For SessionStart and UserPromptSubmit, when
 // recall has lines or notes to add, they go as additionalContext, which the interface doesn't
-// show. Once, a prompt's hook also tells the person what capture now sends (notice.ts), as
-// systemMessage, which the interface shows and the agent isn't given. Otherwise it prints nothing, to stdout or stderr: Claude Code reads a hook's stdout as instructions, and
+// show. A line for the person goes as systemMessage, which the interface shows and the agent isn't
+// given: once, what capture now sends (notice.ts), and at a session's start, what is left to set up
+// (setup-line.ts). Otherwise it prints nothing, to stdout or stderr: Claude Code reads a hook's stdout as instructions, and
 // its stderr can reach the person or the model. It always exits 0, as soon as its answer is out.
 // An error is counted as `hook_errors` and the turn is skipped, so a failure stops capture rather
 // than the session. No turn text is ever printed but recalled lines, in the JSON.
@@ -26,6 +27,8 @@ import {
   sessionStart,
 } from "./recall-hook.ts";
 import { forgotten } from "./recall-late.ts";
+import { type SetupLine, setupLine, setupOffered } from "./setup-line.ts";
+import { noteNewSession } from "./signed-in-since.ts";
 import { count } from "./spool.ts";
 import { parsed, readStdin } from "./stdin.ts";
 import { dropTyped, pruneStale } from "./typed.ts";
@@ -102,6 +105,8 @@ export interface RunOptions {
   readonly origin?: string;
   readonly startRefresh?: StartRefresh;
   readonly trace?: Trace;
+  /** Overrides whether setup is offered on this machine. */
+  readonly setupOffered?: boolean;
 }
 
 /** How long SessionStart may spend reading a repo's remotes: well inside its 2-second timeout. */
@@ -153,6 +158,18 @@ function noticeWith(dataDir: string, env: Env): Notice | undefined {
   if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return undefined;
   try {
     return claimNotice(dataDir);
+  } catch {
+    countError(env);
+    return undefined;
+  }
+}
+
+/** The line about setup for a person starting a session in the terminal. Never throws. */
+function setupLineFor(dataDir: string, env: Env, offered: boolean): SetupLine | undefined {
+  const root = env.CLAUDE_PLUGIN_ROOT;
+  if (!offered || env.CLAUDE_CODE_ENTRYPOINT !== "cli" || root === undefined) return undefined;
+  try {
+    return setupLine(dataDir, root);
   } catch {
     countError(env);
     return undefined;
@@ -221,9 +238,16 @@ export async function answerHook(
         forgotten(dataDir);
         return NOTHING;
       }
+      if (recallInput.source === "startup") noteNewSession(dataDir, recallInput.session, env);
       const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);
       try {
-        return { out: added("SessionStart", sessionStart(recallInput, context(dataDir))) };
+        const said = sessionStart(recallInput, context(dataDir));
+        const line =
+          recallInput.source === "startup"
+            ? setupLineFor(dataDir, env, options.setupOffered ?? setupOffered())
+            : undefined;
+        const out = added("SessionStart", said, line?.line);
+        return line === undefined ? { out } : { out, done: line.done };
       } finally {
         restore();
       }

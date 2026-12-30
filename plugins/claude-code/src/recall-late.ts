@@ -247,6 +247,11 @@ export async function awaitVerdict(
 export interface LateContext extends AskContext {
   /** Milliseconds since the epoch, as time passes. */
   readonly clock?: () => number;
+  /**
+   * Whether recall may still ask about this prompt: the person's pause and lists, read again. They
+   * may have paused the session or listed its folder since the prompt hook looked.
+   */
+  readonly allowed: () => boolean;
   /** Overrides LATE_MAX_MS and LATE_CHECK_MS, for tests. */
   readonly maxMs?: number;
   readonly checkMs?: number;
@@ -256,7 +261,7 @@ export type LateOutcome = "kept" | "nothing" | "replaced" | "off" | "failed";
 
 /**
  * Asks `request.question` and keeps what comes back for the session's next prompt, while it is
- * the session's newest late recall and recall is still on. Never throws.
+ * the session's newest late recall and recall is still on and allowed there. Never throws.
  */
 export async function runLate(request: LateRequest, context: LateContext): Promise<LateOutcome> {
   const { dataDir } = context;
@@ -267,6 +272,7 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
   const mine = (): boolean =>
     readCached(dataDir, [LATE_DIR], request.session)?.trim() === request.token;
   if (!mine()) return "replaced";
+  const on = (): boolean => recallOn(dataDir) && context.allowed();
 
   const replaced = new AbortController();
   const late = AbortSignal.timeout(context.maxMs ?? LATE_MAX_MS);
@@ -274,10 +280,12 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
     if (!mine()) replaced.abort();
   }, context.checkMs ?? LATE_CHECK_MS);
   try {
+    // Before the question leaves the machine.
+    if (!on()) return "off";
     const signal = AbortSignal.any([replaced.signal, late]);
     const got = await ask(
       request.question,
-      { ...context, now: clock(), requestKey: request.token },
+      { ...context, now: clock(), requestKey: request.token, mayAsk: on },
       signal,
       late,
     );
@@ -287,7 +295,7 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
       return "failed";
     }
     if (!mine()) return "replaced";
-    if (!recallOn(dataDir)) return "off";
+    if (!on()) return "off";
     if (got.kind !== "answered") return "failed";
     if (got.lines.length === 0) return "nothing";
     // Signed out, or signed in as someone else, while the recall was on its way.
@@ -301,6 +309,11 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
     // Recall turned off while the lines were kept: what was just written goes with the rest.
     if (!recallOn(dataDir)) {
       clearRecallContent(dataDir);
+      return "off";
+    }
+    // Paused or listed as they were kept: this session's go, and the others keep theirs.
+    if (!on()) {
+      dropCarry(dataDir, request.session);
       return "off";
     }
     // The person forgot something, or a newer prompt took over, since this recall asked: the

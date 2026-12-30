@@ -335,7 +335,7 @@ describe("the wait", () => {
   });
 
   it("adds what it handed on to the next prompt, through both hooks run side by side", async () => {
-    writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+    writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
     const stdin = JSON.stringify({
       session_id: SESSION,
       cwd: folder,

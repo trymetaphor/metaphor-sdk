@@ -4,46 +4,50 @@
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
-//   ../claude-code/src/account.ts 15a5122f0729ee9c666b2ee7ea07feffc4541840
-//   ../claude-code/src/agent-process.ts 76f4109a680b0fc956ed0a918b5c90a0acdcd8c3
+//   ../claude-code/src/account.ts 5e1179a30017eedb8f316d584de57f99846c5741
+//   ../claude-code/src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
 //   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
 //   ../claude-code/src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   ../claude-code/src/capture.ts daef470f42853aa392b8e9a4ed13263d02217259
+//   ../claude-code/src/capture.ts 7ab64a7c1f2ce24c94e6e5104c401ac3f7837a51
 //   ../claude-code/src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   ../claude-code/src/command.ts cedf224f3d38bf8ce80b827610c393930cddff2d
-//   ../claude-code/src/core.ts 139c1e3367c86e6312eaf2f9092e515f45ea5dd5
+//   ../claude-code/src/command.ts ae5129826e2b6b8ac0d94f7cd619571a6f7b08dd
+//   ../claude-code/src/core.ts bf91cef4b440f04859015aaab689b535aaf8490a
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
-//   ../claude-code/src/forget.ts 4fd68a266d0df128200deeb68dd4b273a0626329
+//   ../claude-code/src/forget.ts e524854218a9ad723a769a458c68315ad1b8fdc9
+//   ../claude-code/src/grant-locks.ts 076742513cf6bef8f899a1920ba3ac6e648f9f87
 //   ../claude-code/src/host.ts 1d4722a30a06a17fd64b1571e5051acc24c6e857
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
+//   ../claude-code/src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
 //   ../claude-code/src/keys.ts 67412b58cb99c4d105856aa3a60ee736a7432ba4
-//   ../claude-code/src/ledger.ts 3aee0e17a880e86fa90d070b633982de8556de18
-//   ../claude-code/src/loopback.ts 0d56050313db8bb21038c0cef09e953b3b4efae5
+//   ../claude-code/src/ledger.ts 51c15b453953d0c30195fd3864099f3156adae15
+//   ../claude-code/src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
 //   ../claude-code/src/notice.ts d397cd08b3996427fe27cf18215eaee7172fc0a8
-//   ../claude-code/src/oauth.ts 8fa56558b5e0967cdc30807e502963a007ecf933
+//   ../claude-code/src/oauth.ts 3c675a2783196730cfe62b13e7bfa51dd6ba9824
 //   ../claude-code/src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
 //   ../claude-code/src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
 //   ../claude-code/src/payload.ts e84d51eb3bd186314f7dfa86903bf697033d996d
-//   ../claude-code/src/policy.ts 10431e1fc7af7babeed5994f76747f79d5095da2
+//   ../claude-code/src/policy.ts c588be26548593858f8e585312e710552dbb0bca
 //   ../claude-code/src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
 //   ../claude-code/src/recall-cache.ts 66a4219b4fd31ba95b7fcb6baea13c9b5711692d
-//   ../claude-code/src/recall-late.ts 3d203ad5f3b665b1b2299c7ba802d6f655ae4d47
-//   ../claude-code/src/recall.ts d6bfa761540d5f704a22eca2d9d86d1d2bf170e4
+//   ../claude-code/src/recall-late.ts 74aac2f38795fc2a448c939ab3c6da101124be32
+//   ../claude-code/src/recall.ts 54f0e08f4ceba8dbf8c94de4adeb1f51e22c3e6b
+//   ../claude-code/src/refused.ts 54204841a602c0cf68d77f8ac2f50de5a83a65f8
 //   ../claude-code/src/send.ts 81aa362f1cbebb428ac6b5e4070792ea9061ca6c
-//   ../claude-code/src/sender.ts fbeb88a83d2c3d5f0aea41e4a95c7affd4a3bde3
+//   ../claude-code/src/sender.ts 2c411e469857765e017ce86247ad3252039281fe
+//   ../claude-code/src/signed-in-since.ts c8a06ea3a0b8209e63be2ac89f38c5a5ff400ae9
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   ../claude-code/src/spool.ts f841495737c16181e3043b17161fb1a0813ae71f
-//   ../claude-code/src/token-store.ts a6ff30312fea3f9d6fe5c858ead267401d0951d7
+//   ../claude-code/src/spool.ts a1f636ea2e58e5e14587a605797bd6c204346604
+//   ../claude-code/src/token-store.ts 764e642e8dbe893108c6b0419d49f52d81902bfc
 //   ../claude-code/src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
-//   ../claude-code/src/typed.ts 8f9eb6c93b5149edf4fe28af045239e0d14c9f8d
-//   ../claude-code/src/version.ts 22ba668d6800da2e4e290c7414520c1a21aca67c
+//   ../claude-code/src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
+//   ../claude-code/src/version.ts 86cee2bafe7e628bad1bb6edc3cb43179304dbfc
 //   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/host.ts 098e628530dea6e8a19cccc08cff7140ea3e3654
 
 import { homedir } from "node:os";
-import { chmodSync, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, posix, resolve, sep, win32 } from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -972,13 +976,9 @@ function clean(text, role = "user") {
 const PS_TIMEOUT_MS = 500;
 const PID = /^[1-9]\d{0,9}$/;
 const LSTART = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}$/;
-/**
-* When `pid` started, in milliseconds, or undefined unless it is known to run this hook. `ps` is
-* set only by tests.
-*/
-function agentStartedAt(pid, ps = "/bin/ps") {
-	if (pid === void 0 || !PID.test(pid)) return void 0;
-	const said = (field, of) => execFileSync(ps, [
+/** One field of one process. macOS answers for one in 2 ms, and reads every process for two (58 ms). */
+function said(ps, field, of) {
+	return execFileSync(ps, [
 		"-o",
 		`${field}=`,
 		"-p",
@@ -997,10 +997,52 @@ function agentStartedAt(pid, ps = "/bin/ps") {
 		timeout: PS_TIMEOUT_MS,
 		killSignal: "SIGKILL"
 	}).trim();
+}
+/** A shell by its name or path. A login shell's name starts with a hyphen. */
+const SHELL = /^(?:.*\/|-)?(?:sh|ash|bash|dash|fish|ksh|zsh)$/;
+/** More shells than anything runs a program through. Past them nobody can say. */
+const MAX_SHELLS = 16;
+/**
+* The process that ran this program, for one Claude Code runs without naming itself, as it does the
+* tools' headers helper: the nearest process above it that isn't a shell. Some shells stay for a
+* single command and some don't, and a shell's start would pass for a new Claude Code's. Claude Code
+* runs the helper through one `/bin/sh` (seen on macOS, 2.1.358), and a person's setup may add more.
+* "unclear" is one that can't be found, where undefined means `ps` couldn't be asked, as on Windows.
+*/
+function callerPid(ps = "/bin/ps", parent = String(process.ppid)) {
+	let name;
 	try {
-		const parent = String(process.ppid);
-		if (parent !== pid && said("ppid", parent) !== pid) return void 0;
-		const started = said("lstart", pid);
+		name = said(ps, "comm", parent);
+	} catch {
+		return;
+	}
+	if (name === "") return void 0;
+	try {
+		let at = parent;
+		for (let shells = 0; SHELL.test(name); shells += 1) {
+			at = said(ps, "ppid", at);
+			if (shells === MAX_SHELLS || !PID.test(at)) return "unclear";
+			name = said(ps, "comm", at);
+		}
+		return name === "" ? "unclear" : at;
+	} catch {
+		return "unclear";
+	}
+}
+/** Whether `pid` runs this program: its parent, its parent's own, or one with only shells between. */
+function runsThis(ps, pid) {
+	const parent = String(process.ppid);
+	return parent === pid || said(ps, "ppid", parent) === pid || callerPid(ps, parent) === pid;
+}
+/**
+* When `pid` started, in milliseconds, or undefined unless it is known to run this hook. `ps` is
+* set only by tests.
+*/
+function agentStartedAt(pid, ps = "/bin/ps") {
+	if (pid === void 0 || !PID.test(pid)) return void 0;
+	try {
+		if (!runsThis(ps, pid)) return void 0;
+		const started = said(ps, "lstart", pid);
 		const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
 		return Number.isNaN(at) ? void 0 : at;
 	} catch {
@@ -1114,16 +1156,16 @@ function turnKey(session, turn, role) {
 * An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
 * shape is refused, so an ID can't reach a path or carry text.
 */
-const ID$2 = /^[A-Za-z0-9_-]{1,128}$/;
+const ID$3 = /^[A-Za-z0-9_-]{1,128}$/;
 function isSessionId(value) {
-	return typeof value === "string" && ID$2.test(value);
+	return typeof value === "string" && ID$3.test(value);
 }
 /** `value` as a session ID, or undefined when it is not one. */
 function sessionIdOf(value) {
 	return isSessionId(value) ? value : void 0;
 }
 function isPromptId(value) {
-	return typeof value === "string" && ID$2.test(value);
+	return typeof value === "string" && ID$3.test(value);
 }
 /** `value` as a turn's ID, or undefined when it is not one. */
 function promptIdOf(value) {
@@ -1236,6 +1278,7 @@ function turnOf(text) {
 		cwd
 	} : {};
 	const turn = promptIdOf(Reflect.get(raw, "turn"));
+	const under = Reflect.get(raw, "under");
 	const parts = Reflect.get(raw, "pasted");
 	const pasted = role === "user" && parts !== void 0 && isPastedParts(parts, Array.from(body).length) ? { pasted: parts } : {};
 	return {
@@ -1245,6 +1288,7 @@ function turnOf(text) {
 		...Reflect.get(raw, "context") === true ? { context: true } : {},
 		...pasted,
 		at,
+		...typeof under === "string" ? { under } : {},
 		...from,
 		...turn === void 0 ? {} : { turn }
 	};
@@ -1295,6 +1339,17 @@ function spool(dataDir, turn) {
 	const dir = spoolDir(dataDir);
 	writeAtomic(join(dir, `${turn.key}.json`), JSON.stringify(turn));
 	enforceCaps(dataDir, turn.at);
+}
+/**
+* Deletes each turn typed under another sign-in than the one kept now, which `markNow` reads after
+* the turns are listed: a caller that stalled while someone signed in deletes none of theirs.
+*/
+function dropOthers(dataDir, markNow) {
+	const dir = spoolDir(dataDir);
+	const turns = spooled(dataDir);
+	const mark = markNow();
+	if (mark === "unreadable") return;
+	for (const turn of turns) if (turn.under !== mark) rmSync(join(dir, `${turn.key}.json`), { force: true });
 }
 /** Every turn in the spool, oldest first and a prompt before its reply. Bad files are removed. */
 function spooled(dataDir) {
@@ -1535,6 +1590,75 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
+// ../claude-code/src/signed-in-since.ts
+const SINCE_FILE = "signed-in-since.json";
+function markOf(raw) {
+	if (typeof raw !== "object" || raw === null) return void 0;
+	const id = Reflect.get(raw, "id");
+	const at = Reflect.get(raw, "at");
+	const client = Reflect.get(raw, "client");
+	const pid = Reflect.get(raw, "pid");
+	const started = Reflect.get(raw, "started");
+	const sessions = Reflect.get(raw, "sessions");
+	if (typeof id !== "string" || id.length === 0) return void 0;
+	if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return void 0;
+	if (typeof client !== "string" || client.length === 0) return void 0;
+	if (!Array.isArray(sessions)) return void 0;
+	if (pid !== void 0 || started !== void 0) {
+		if (typeof pid !== "string" || typeof started !== "number") return void 0;
+	}
+	return {
+		id,
+		at,
+		client,
+		...typeof pid === "string" && typeof started === "number" ? {
+			pid,
+			started
+		} : {},
+		sessions: sessions.filter((each) => typeof each === "string")
+	};
+}
+function read(dataDir) {
+	const path = join(dataDir, SINCE_FILE);
+	try {
+		if (!lstatSync(path).isFile()) return "unreadable";
+		return markOf(JSON.parse(readFileSync(path, "utf8"))) ?? "unreadable";
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
+	}
+}
+/** The mark's ID, undefined when setup never ran here, or "unreadable". */
+function signInMark(dataDir) {
+	const mark = read(dataDir);
+	if (mark === "none") return void 0;
+	return mark === "unreadable" ? mark : mark.id;
+}
+/** The sign-in setup made: its mark's ID and its client. */
+function signInOf(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark === "string" ? mark : {
+		id: mark.id,
+		client: mark.client
+	};
+}
+/** Whether a grant of `client` may be used here: any may until setup has run, then its own alone. */
+function mayUseClient(dataDir, client) {
+	const now = signInOf(dataDir);
+	if (now === "unreadable") return now;
+	return now === "none" || now.client === client;
+}
+/** Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now. */
+function mayUseSignIn(dataDir, session, env) {
+	const mark = read(dataDir);
+	if (mark === "none") return true;
+	if (mark === "unreadable") return false;
+	const started = host().agentStarted?.(env);
+	if (started === void 0) return mark.sessions.includes(session);
+	if (started >= mark.at) return true;
+	if (mark.started === void 0) return mark.sessions.includes(session);
+	return mark.pid === env.CLAUDE_PID && mark.started === started;
+}
+
 // ../claude-code/src/ledger.ts
 const LEDGER_DIR = "sessions";
 /** A ledger not written for this long is deleted. */
@@ -1560,12 +1684,15 @@ function ledgerDir(dataDir) {
 	if ((stat.mode & 511) !== DIR_MODE) chmodSync(dir, DIR_MODE);
 	return dir;
 }
-function fileOf(session) {
-	return `${createHash("sha256").update(session, "utf8").digest("hex")}.log`;
-}
-/** Notes that `session` spooled the turn `key`. */
-function record(dataDir, session, key) {
-	append(dataDir, session, key);
+const digest$1 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+/** The end of the name of each ledger kept under the sign-in `under`, setup's mark. */
+const endOf = (under) => under === void 0 ? ".log" : `.${digest$1(under).slice(0, 16)}.log`;
+const fileOf = (session, under) => `${digest$1(session)}${endOf(under)}`;
+/** A ledger's name: its session's hash, then what endOf gives. */
+const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
+/** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
+function record(dataDir, session, key, under) {
+	append(dataDir, session, key, under);
 }
 const TOLD = "told ";
 /**
@@ -1574,7 +1701,7 @@ const TOLD = "told ";
 */
 function recordTold(dataDir, session, key) {
 	try {
-		append(dataDir, session, `${TOLD}${key}`);
+		append(dataDir, session, `${TOLD}${key}`, signInMark(dataDir));
 		return true;
 	} catch {
 		return false;
@@ -1587,7 +1714,7 @@ function wasTold(dataDir, session, key) {
 const START = /^start (\d{1,16})$/;
 /** Notes that `session` was started or resumed at `at`. */
 function recordStart(dataDir, session, at) {
-	append(dataDir, session, `start ${at}`);
+	append(dataDir, session, `start ${at}`, signInMark(dataDir));
 }
 /** When `session` was last started, or undefined with no start that can be read. */
 function startedAt(dataDir, session) {
@@ -1596,14 +1723,14 @@ function startedAt(dataDir, session) {
 }
 function linesOf$1(dataDir, session) {
 	try {
-		const path = join(dataDir, LEDGER_DIR, fileOf(session));
+		const path = join(dataDir, LEDGER_DIR, fileOf(session, signInMark(dataDir)));
 		return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
 	} catch {
 		return [];
 	}
 }
-function append(dataDir, session, line) {
-	const path = join(ledgerDir(dataDir), fileOf(session));
+function append(dataDir, session, line, under) {
+	const path = join(ledgerDir(dataDir), fileOf(session, under));
 	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
 	try {
 		const stat = fstatSync(fd);
@@ -1631,9 +1758,9 @@ function keysIn(path) {
 * aside first, so a hook that spools meanwhile starts a new one and no key is lost. Keys taken by
 * a forget that never finished are taken again. Only the holder of the sender lock calls this.
 */
-function takeKeys(dataDir, session) {
+function takeKeys(dataDir, session, under) {
 	const dir = ledgerDir(dataDir);
-	const name = fileOf(session);
+	const name = fileOf(session, under);
 	const taking = join(dir, `${name}${TAKING_SUFFIX}`);
 	const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
 	try {
@@ -1650,27 +1777,27 @@ function takeKeys(dataDir, session) {
 	return [...keys];
 }
 /** Takes `forgotten` out of the keys taken for `session`'s forget; the file goes once empty. */
-function forgotten$1(dataDir, session, keys) {
-	const taking = join(ledgerDir(dataDir), `${fileOf(session)}${TAKING_SUFFIX}`);
+function forgotten$1(dataDir, session, keys, under) {
+	const taking = join(ledgerDir(dataDir), `${fileOf(session, under)}${TAKING_SUFFIX}`);
 	const gone = new Set(keys);
 	const left = keysIn(taking).filter((key) => !gone.has(key));
 	if (left.length === 0) rmSync(taking, { force: true });
 	else writeAtomic(taking, left.map((key) => `${key}\n`).join(""));
 }
-/** How many keys `session` has to forget, taken or not. */
+/** How many keys `session` has to forget under the sign-in kept now, taken or not. */
 function countKeys(dataDir, session) {
 	const dir = join(dataDir, LEDGER_DIR);
-	const name = fileOf(session);
+	const name = fileOf(session, signInMark(dataDir));
 	return (/* @__PURE__ */ new Set([...keysIn(join(dir, name)), ...keysIn(join(dir, `${name}${TAKING_SUFFIX}`))])).size;
 }
 /**
-* The keys of every ledger written in the last `maxAgeMs`, taken or not, newest first: the
-* ledgers by when they were last written, and each one's keys from its last line back. At most
-* `limit`, each once; `more` says keys were left out past it, or that the ledgers' place is not a
-* directory. Reads only, and follows no link.
+* The keys of every ledger under the sign-in `under` written in the last `maxAgeMs`, taken or not,
+* newest first: the ledgers by when they were last written, and each one's keys from its last line
+* back. At most `limit`, each once; `more` says keys were left out past it, or that the ledgers'
+* place is not a directory. Reads only, and follows no link.
 * Run when capture is turned off, under the sender lock, to take back the turns still waiting.
 */
-function recentKeys(dataDir, now, maxAgeMs, limit) {
+function recentKeys(dataDir, now, maxAgeMs, limit, under) {
 	const dir = join(dataDir, LEDGER_DIR);
 	let names;
 	try {
@@ -1687,7 +1814,7 @@ function recentKeys(dataDir, now, maxAgeMs, limit) {
 	}
 	const ledgers = [];
 	for (const name of names) {
-		if (!name.endsWith(".log") && !name.endsWith(`.log${TAKING_SUFFIX}`)) continue;
+		if (NAME.exec(name)?.[1] !== endOf(under)) continue;
 		const path = join(dir, name);
 		try {
 			const stat = lstatSync(path);
@@ -1738,6 +1865,8 @@ function deleteLedgers(dataDir) {
 // ../claude-code/src/policy.ts
 /** The controls file, in the plugin's data directory. */
 const CONFIG_FILE = "capture.json";
+/** Recall's own setting: whether it is on. */
+const RECALL_CONFIG_FILE = "recall.json";
 /** A file that turns capture off for its directory and everything below it. */
 const REPO_OPT_OUT = join(".metaphor", "no-capture");
 const NO_EXCLUSIONS = {
@@ -1827,10 +1956,17 @@ function readControls(dataDir) {
 		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
 	}
 	const controls = controlsOf(text);
-	return controls.on && existsSync(join(dataDir, "capture-off")) ? {
+	return controls.on && turnedOff(dataDir) ? {
 		on: false,
 		exclusions: controls.exclusions
 	} : controls;
+}
+/**
+* Whether capture was turned off by an off, the server's included. A controls file that can't be read,
+* or is gone, stops capture too, but nobody asked for that: people edit the file by hand.
+*/
+function turnedOff(dataDir) {
+	return existsSync(join(dataDir, OFF_FILE));
 }
 /** Whether `path` is a link. One whose target is missing is a file that can't be read. */
 function isLink(path) {
@@ -1844,15 +1980,26 @@ function isLink(path) {
 * Present while a capture grant is kept. The grant store writes and deletes it with the grant,
 * so a hook can tell whether anyone is signed in without opening the keychain.
 */
-const SIGNED_IN_FILE = "signed-in";
-/** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
-function signedIn(dataDir) {
+const SIGNED_IN_FILE = "sign-in";
+/** The name earlier versions use. A new sign-in or an off removes it, and nothing here writes it. */
+const OLDER_SIGNED_IN_FILE = "signed-in";
+/** Capture's grant, where there is no keychain to keep it in. */
+const GRANT_FILE = "grant.json";
+/** Whether any of `names` is a file in `dataDir`. */
+const anyFile = (dataDir, names) => names.some((name) => {
 	try {
-		return lstatSync(join(dataDir, SIGNED_IN_FILE)).isFile();
+		return lstatSync(join(dataDir, name)).isFile();
 	} catch {
 		return false;
 	}
-}
+});
+/**
+* Whether a use is noted as signed in. An earlier version's note counts only beside the grant file it
+* kept in this folder: what it kept in the keychain is never used (GrantStore).
+*/
+const noted = (dataDir, note, older, grantFile) => anyFile(dataDir, [note]) || anyFile(dataDir, [older]) && anyFile(dataDir, [grantFile]);
+/** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
+const signedIn = (dataDir) => noted(dataDir, SIGNED_IN_FILE, OLDER_SIGNED_IN_FILE, GRANT_FILE);
 /** `path` with symlinks resolved by the system when it exists, so /tmp and /private/tmp match. */
 function real(path) {
 	try {
@@ -2144,7 +2291,7 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.10";
+const PLUGIN_VERSION = "0.1.12";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -2657,6 +2804,8 @@ function handle(input, at) {
 		if (existsSync(dataDir)) deleteSpool(dataDir);
 		return "done";
 	}
+	const mark = signInMark(dataDir);
+	if ("session" in input && !mayUseSignIn(dataDir, input.session, env)) return "done";
 	switch (input.kind) {
 		case "subagent-reply":
 			count(dataDir, "skipped_subagent");
@@ -2704,11 +2853,12 @@ function handle(input, at) {
 				...context ? { context } : {},
 				...context && role === "user" && host().marksPastes?.(env, cleaned.text, input.text) === true ? { pasted: cleaned.pasted ?? [] } : {},
 				at: now,
+				...mark === void 0 ? {} : { under: mark },
 				session: input.session,
 				turn: input.turn,
 				...input.cwd === void 0 ? {} : { cwd: input.cwd }
 			});
-			record(dataDir, input.session, key);
+			record(dataDir, input.session, key, mark);
 			if (input.kind === "reply") startSend(dataDir);
 			return "kept";
 		}
@@ -2781,8 +2931,9 @@ function page(response, status, text) {
 	response.end(text);
 }
 /**
-* Listens for the redirect. `accept` reads a callback's query: a code ends the wait, undefined
-* refuses it and waits on, a throw ends the wait with that error.
+* Listens for the redirect. `accept` reads a callback's query: a code ends the wait, an address
+* sends the browser there and waits on, undefined refuses it and waits on, a throw ends the wait
+* with that error. `done` is what the browser's page says at the end.
 */
 function listenLoopback(options) {
 	return new Promise((resolveListener, rejectListener) => {
@@ -2820,7 +2971,16 @@ function listenLoopback(options) {
 				return;
 			}
 			if (found === void 0) return page(response, 400, "Refused.");
-			page(response, 200, "Signed in to Metaphor capture. You can close this tab.");
+			if (typeof found !== "string") {
+				response.writeHead(302, {
+					location: found.next.href,
+					"cache-control": "no-store",
+					"referrer-policy": "no-referrer"
+				});
+				response.end();
+				return;
+			}
+			page(response, 200, options.done ?? "Signed in to Metaphor capture. You can close this tab.");
 			finish(response);
 			settle?.resolve(found);
 		});
@@ -3013,7 +3173,10 @@ async function register(fetchFn, metadata, redirectUri, scope = REQUESTED_SCOPE,
 		})
 	});
 	const clientId = fieldOf(answer.json, "client_id");
-	if (answer.status !== 201 && answer.status !== 200) throw new CaptureError("register-refused");
+	if (answer.status !== 201 && answer.status !== 200) {
+		const unknown = fieldOf(answer.json, "error") === "invalid_scope";
+		throw new CaptureError(unknown ? "scope-not-served" : "register-refused");
+	}
 	if (typeof clientId !== "string" || clientId.length === 0 || clientId.length > 512) throw new CaptureError("register-invalid");
 	return clientId;
 }
@@ -3028,25 +3191,39 @@ function authorizeUrl(metadata, fields) {
 		state: fields.state,
 		code_challenge: fields.challenge,
 		code_challenge_method: "S256",
-		resource: fields.resource
+		resource: fields.resource,
+		...fields.prompt === void 0 ? {} : { prompt: fields.prompt }
 	}).toString();
 	return url;
 }
 /**
-* The code in a callback, once its state is the one sent and its `iss` the server's. Throws on
-* an error the server sent back. Returns undefined for a callback that is not the answer, which
-* the listener refuses and keeps waiting past.
+* The server's answer in a callback, a code or an error's name, once its state is the one sent and
+* its `iss` the server's. Returns undefined for a callback that is not the answer, which the
+* listener refuses and keeps waiting past.
 */
-function codeOf(query, expected) {
+function answerIn(query, expected) {
 	if (CALLBACK_SINGLES.some((name) => query.getAll(name).length > 1)) return void 0;
 	const state = query.get("state");
 	if (state === null || !sameSecret(state, expected.state)) return void 0;
 	const iss = query.get("iss");
 	if (iss !== null ? iss !== expected.issuer : expected.issRequired) throw new CaptureError("issuer-mismatch");
-	if (query.get("error") !== null) throw new CaptureError("consent-refused");
+	const error = query.get("error");
+	if (error !== null) return { error };
 	const code = query.get("code");
 	if (code === null || code.length === 0 || code.length > 2048) throw new CaptureError("no-code");
-	return code;
+	return { code };
+}
+/**
+* Whether the server's error means the person said no: on the page, or to a request that showed none.
+* Any other, such as its limit on codes, is the server's, and the person did nothing.
+*/
+const saidNo = (error) => error === "access_denied" || error === "consent_required";
+/** The code in a callback, as answerIn reads it. Throws on an error the server sent back. */
+function codeOf$1(query, expected) {
+	const answer = answerIn(query, expected);
+	if (answer === void 0) return void 0;
+	if ("error" in answer) throw new CaptureError(saidNo(answer.error) ? "consent-refused" : "metadata-unavailable");
+	return answer.code;
 }
 function tokensOf(json) {
 	const access = fieldOf(json, "access_token");
@@ -3085,18 +3262,32 @@ async function exchange(fetchFn, origin, metadata, fields) {
 	});
 	if (answer.status !== 200) throw new CaptureError("exchange-refused");
 	const tokens = tokensOf(answer.json);
-	if (tokens === void 0 || tokens.refreshToken === void 0) throw new CaptureError("exchange-invalid");
-	if (!holds(tokens.scope, required)) throw new CaptureError(`${required}-not-granted`);
-	return {
+	const issuedBy = {
 		origin: origin.origin,
 		clientId: fields.clientId,
+		revocationEndpoint: metadata.revocationEndpoint?.href
+	};
+	if (tokens === void 0 || tokens.refreshToken === void 0) {
+		const refreshToken = fieldOf(answer.json, "refresh_token");
+		if (typeof refreshToken === "string" && refreshToken.length > 0) await revoke(fetchFn, {
+			...issuedBy,
+			refreshToken
+		});
+		throw new CaptureError("exchange-invalid");
+	}
+	const grant = {
+		...issuedBy,
 		tokenEndpoint: metadata.tokenEndpoint.href,
-		revocationEndpoint: metadata.revocationEndpoint?.href,
 		refreshToken: tokens.refreshToken,
 		accessToken: tokens.accessToken,
 		accessExpiresAt: fields.now + tokens.expiresInS * 1e3,
 		grantedAt: fields.now
 	};
+	if (!holds(tokens.scope, required)) {
+		await revoke(fetchFn, grant);
+		throw new CaptureError(`${required}-not-granted`);
+	}
+	return grant;
 }
 /**
 * Swaps the refresh token for new tokens. The server rotates refresh tokens, so the new one
@@ -3168,7 +3359,7 @@ async function signIn(options = {}) {
 	const { verifier, challenge } = pkcePair();
 	const listener = await (options.listen ?? listenLoopback)({
 		timeoutMs: options.timeoutMs ?? 3e5,
-		accept: (callback) => codeOf(callback.query, {
+		accept: (callback) => codeOf$1(callback.query, {
 			state,
 			issuer: metadata.issuer,
 			issRequired: metadata.issParameter
@@ -3199,19 +3390,85 @@ async function signIn(options = {}) {
 	}
 }
 
+// ../claude-code/src/keychain-entry.ts
+const ENTRY_FILE = "keychain-entry";
+/** Letters and digits alone, safe to put in a keychain command. */
+const ID$2 = /^[0-9a-f]{32}$/;
+/** Which folder this is. Throws when the system can't say. */
+function folderMark(dataDir) {
+	const { ino, birthtimeNs } = statSync(dataDir, { bigint: true });
+	if (ino === 0n) throw new Error("the folder has no number");
+	return process.platform === "darwin" ? String(ino) : `${ino}-${birthtimeNs}`;
+}
+function entryIn(dataDir) {
+	let raw;
+	let mark;
+	try {
+		raw = JSON.parse(readFileSync(join(dataDir, ENTRY_FILE), "utf8"));
+		mark = folderMark(dataDir);
+	} catch (error) {
+		if (!(error instanceof Error && Reflect.get(error, "code") === "ENOENT")) return "unclear";
+		return lstatSync(join(dataDir, "keychain-entry"), { throwIfNoEntry: false }) === void 0 ? "none" : "unclear";
+	}
+	if (typeof raw !== "object" || raw === null) return "unclear";
+	const id = Reflect.get(raw, "id");
+	const madeIn = Reflect.get(raw, "folder");
+	if (typeof id !== "string" || !ID$2.test(id) || typeof madeIn !== "string") return "unclear";
+	return madeIn === mark ? { id } : "another folder's";
+}
+/** The ID of this folder's entries, or undefined where nobody has signed in. */
+function entryOf(dataDir) {
+	const found = entryIn(dataDir);
+	return typeof found === "object" ? found.id : void 0;
+}
+/** Whether this folder may have entries that nobody can name, as its ID can't be read. */
+const entryUnclear = (dataDir) => entryIn(dataDir) === "unclear";
+/** The ID for a new sign-in, making one where this folder has none. The folder must exist. */
+function claimEntry(dataDir) {
+	const found = entryIn(dataDir);
+	if (typeof found === "object") return found.id;
+	const path = join(dataDir, ENTRY_FILE);
+	const id = randomBytes(16).toString("hex");
+	const text = `${JSON.stringify({
+		id,
+		folder: folderMark(dataDir)
+	})}\n`;
+	if (found !== "none") {
+		writeAtomic(path, text);
+		return id;
+	}
+	try {
+		writeFileSync(path, text, {
+			flag: "wx",
+			mode: 384
+		});
+		return id;
+	} catch (error) {
+		const made = entryOf(dataDir);
+		if (made === void 0) throw error;
+		return made;
+	}
+}
+
 // ../claude-code/src/token-store.ts
 /** Every grant ends this long after the person said yes, however often it is refreshed (D6). */
 const MAX_GRANT_AGE_MS = 7776e6;
-/** The file the grant falls back to, in the plugin's data directory. */
-const GRANT_FILE = "grant.json";
 /** Present once the person has been warned that the grant is kept in a file. */
 const WARNED_FILE = "grant-file-warned";
 const RECALL_GRANT_FILE = "recall-grant.json";
-const RECALL_SIGNED_IN_FILE = "recall-signed-in";
+const RECALL_SIGNED_IN_FILE = "recall-sign-in";
+/** The name earlier versions use. */
+const OLDER_RECALL_SIGNED_IN_FILE = "recall-signed-in";
+const RECALL_WARNED_FILE = "recall-grant-file-warned";
+const TOOLS_GRANT_FILE = "tools-grant.json";
+const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
 const SLOTS = {
 	capture: {
 		grantFile: GRANT_FILE,
 		signedInFile: SIGNED_IN_FILE,
+		olderSignedInFile: OLDER_SIGNED_IN_FILE,
+		offFile: OFF_FILE,
+		endedFile: "capture-ended",
 		warnedFile: WARNED_FILE,
 		account: () => host().keychainAccount,
 		label: "Metaphor capture",
@@ -3220,20 +3477,25 @@ const SLOTS = {
 	recall: {
 		grantFile: RECALL_GRANT_FILE,
 		signedInFile: RECALL_SIGNED_IN_FILE,
-		warnedFile: "recall-grant-file-warned",
+		olderSignedInFile: OLDER_RECALL_SIGNED_IN_FILE,
+		endedFile: "recall-ended",
+		warnedFile: RECALL_WARNED_FILE,
 		account: () => `${host().keychainAccount}-recall`,
 		label: "Metaphor recall",
 		warning: () => fileWarningOf(host().command, "recall")
+	},
+	tools: {
+		grantFile: TOOLS_GRANT_FILE,
+		signedInFile: TOOLS_SIGNED_IN_FILE,
+		endedFile: "tools-ended",
+		warnedFile: "tools-grant-file-warned",
+		account: () => `${host().keychainAccount}-tools`,
+		label: "Metaphor memory tools",
+		warning: () => "This machine has no system keychain, so the Metaphor sign-in is kept in files only your user can read, in the plugin's data directory."
 	}
 };
 /** Whether a recall grant is kept, without opening the keychain. */
-function recallSignedIn(dataDir) {
-	try {
-		return lstatSync(join(dataDir, RECALL_SIGNED_IN_FILE)).isFile();
-	} catch {
-		return false;
-	}
-}
+const recallSignedIn = (dataDir) => noted(dataDir, RECALL_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE, RECALL_GRANT_FILE);
 /**
 * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
 * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
@@ -3365,7 +3627,7 @@ function grantFile(dataDir, name = GRANT_FILE) {
 					record: readFileSync(path, "utf8")
 				};
 			} catch (error) {
-				return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? MISSING : UNREADABLE;
+				return codeOf(error) === "ENOENT" ? MISSING : UNREADABLE;
 			}
 		},
 		async write(record) {
@@ -3397,6 +3659,13 @@ function systemBackend(platform = process.platform, env = process.env, run = run
 		return tool === void 0 ? void 0 : secretService(run, tool, account, label);
 	}
 }
+/** Stands for the entry of a folder that has none yet: nothing is kept there. */
+const noEntry = (kind) => ({
+	kind,
+	read: async () => MISSING,
+	write: async () => false,
+	remove: async () => {}
+});
 /** What the person is told, once, when the grant is kept in a file. */
 function fileWarningOf(command, what = "capture") {
 	const kept = `This machine has no system keychain, so the Metaphor ${what} sign-in is kept in a file only your user can read, in the plugin's data directory.`;
@@ -3449,6 +3718,19 @@ var GrantNotKeptError = class extends Error {
 		this.name = "GrantNotKeptError";
 	}
 };
+/** Someone has signed in since, so a grant of another sign-in isn't kept. */
+var GrantReplacedError = class extends GrantNotKeptError {
+	/** Whether the write went over the other sign-in, so nobody is signed in here now. */
+	overwrote;
+	constructor(overwrote = false) {
+		super();
+		this.overwrote = overwrote;
+		this.message = "Another sign-in has replaced this one.";
+		this.name = "GrantReplacedError";
+	}
+};
+const codeOf = (error) => error instanceof Error ? Reflect.get(error, "code") : void 0;
+const isSpent = (grant, now) => now - grant.grantedAt > MAX_GRANT_AGE_MS;
 /**
 * Keeps the grant in the OS keychain when the machine has one, and in the file only when it
 * has none. With a keychain the file is never read: anyone who can write the data directory
@@ -3456,20 +3738,76 @@ var GrantNotKeptError = class extends Error {
 */
 var GrantStore = class {
 	#dataDir;
-	#system;
+	/** The keychain entry an earlier version keeps a grant in, for any folder. */
+	#older;
+	/** The entry this folder names, made at `claim`. Undefined where there is no keychain. */
+	#own;
 	#file;
 	#warn;
 	#slot;
 	constructor(dataDir, options = {}) {
 		this.#dataDir = dataDir;
 		this.#slot = SLOTS[options.slot ?? "capture"];
-		this.#system = "system" in options ? options.system : systemBackend(process.platform, process.env, runFile, this.#slot.account(), this.#slot.label);
+		const entry = (account) => systemBackend(process.platform, process.env, runFile, account, this.#slot.label);
+		if ("system" in options) this.#own = () => options.system;
+		else {
+			const account = this.#slot.account();
+			const older = entry(account);
+			if (this.#slot.olderSignedInFile !== void 0) this.#older = older;
+			this.#own = (claim) => {
+				if (older === void 0) return void 0;
+				const id = claim ? claimEntry(dataDir) : entryOf(dataDir);
+				return id === void 0 ? noEntry(older.kind) : entry(`${account}-${id}`);
+			};
+		}
 		this.#file = grantFile(dataDir, this.#slot.grantFile);
 		this.#warn = options.warn ?? (() => {});
 	}
-	/** The one place grants are kept on this machine. */
+	/** Whether the keychain may hold a grant of this folder's that can't be named, so none is found. */
+	unclear() {
+		return this.#own(false) !== void 0 && entryUnclear(this.#dataDir);
+	}
+	/** The one place this folder's grant is kept. */
 	get #place() {
-		return this.#system ?? this.#file;
+		return this.#own(false) ?? this.#file;
+	}
+	/** Whether an earlier version's note stands here. */
+	#olderNote() {
+		const name = this.#slot.olderSignedInFile;
+		if (name === void 0) return false;
+		try {
+			lstatSync(join(this.#dataDir, name));
+			return true;
+		} catch (error) {
+			return codeOf(error) !== "ENOENT";
+		}
+	}
+	/** Whether an earlier version was signed in to here, and no off has ended that yet. */
+	#olderHere() {
+		return this.#olderNote() || existsSync(this.#olderLeft);
+	}
+	/** What stands for an earlier version's note once that is taken away, until an off is done. */
+	get #olderLeft() {
+		return join(this.#dataDir, `${this.#slot.olderSignedInFile}-left`);
+	}
+	/** Whether this version has signed in here. */
+	#signedInSince() {
+		return signInMark(this.#dataDir) !== void 0 || existsSync(join(this.#dataDir, this.#slot.signedInFile));
+	}
+	/** Every place a grant of this folder's could be, an earlier version's too if asked. */
+	#places(older) {
+		const all = [
+			this.#own(false),
+			older !== void 0 && this.#olderHere() ? this.#older : void 0,
+			this.#file
+		];
+		return [...new Set(all.filter((place) => place !== void 0))];
+	}
+	/**
+	* Whether both versions' notes stand here. A folder has one sign-in for each use, so the use ends.
+	*/
+	#olderSignedIn() {
+		return this.#olderNote() && this.#signedInSince();
 	}
 	/** Where a grant is kept on this machine. */
 	get kind() {
@@ -3479,6 +3817,9 @@ var GrantStore = class {
 	* The grant kept, or undefined when there surely is none or it is past its 90 days. Throws
 	* GrantUnreadableError when it can't be read just now, such as from a locked keychain: the
 	* person may well be signed in, so nothing is deleted.
+	*
+	* A grant of another client than setup's is none, or where setup never ran, than the note's. Once
+	* setup has run, so is one with no note.
 	*/
 	async read(now) {
 		const kept = await this.#place.read();
@@ -3487,52 +3828,230 @@ var GrantStore = class {
 			case "missing": return;
 		}
 		const grant = grantOf(kept.record);
-		if (grant === void 0 || now - grant.grantedAt > 7776e6) {
-			await this.remove();
-			return;
-		}
-		return grant;
+		if (grant === void 0 || isSpent(grant, now)) return void 0;
+		const may = this.#mayUse(grant.clientId);
+		if (may === "unreadable") throw new GrantUnreadableError();
+		if (!may) return void 0;
+		if (this.#olderSignedIn()) return void 0;
+		if (signInMark(this.#dataDir) === void 0) return grant;
+		return this.noted() ? grant : void 0;
+	}
+	/** Whether a grant of `client` is this folder's sign-in. An empty note names no client. */
+	#mayUse(client) {
+		const may = mayUseClient(this.#dataDir, client);
+		if (may !== true || signInMark(this.#dataDir) !== void 0) return may;
+		const noted = this.notedFor();
+		return noted === void 0 || noted === "" || noted === client;
+	}
+	/** Whether what is kept can never be used again: past its 90 days, or no grant at all. */
+	async spent(now) {
+		const kept = await this.#place.read();
+		if (kept.status !== "kept") return false;
+		const grant = grantOf(kept.record);
+		return grant === void 0 || isSpent(grant, now);
+	}
+	/** Deletes what `spent` says can never be used again. `held` is as `remove` takes it. */
+	async removeSpent(now, held) {
+		if (await this.spent(now)) await this.remove(held);
+	}
+	/**
+	* Whether what is kept is a grant of another sign-in than this folder's, which `read` gives as
+	* none. A new one is kept just before it is noted, so only a holder of the slot's lock may act on it.
+	*/
+	async refused(now) {
+		if (this.#olderSignedIn()) return (await this.readAll(now)).grants.length > 0;
+		const { grants } = await this.#grantsIn([this.#place, this.#file], now);
+		return grants.length > 0 && grants.every(({ clientId }) => this.#mayUse(clientId) === false);
 	}
 	/**
 	* Every grant in the keychain and the file, even one the keychain makes the file ignore, so
 	* turning off can revoke them all. Expired or malformed ones are skipped.
 	*/
-	async readAll(now) {
+	async readAll(now, older) {
+		return this.#grantsIn(this.#places(older), now);
+	}
+	async #grantsIn(places, now) {
 		const grants = [];
+		const past = [];
 		let unreadable = false;
-		for (const place of [this.#system, this.#file]) {
-			const kept = place === void 0 ? MISSING : await place.read();
+		for (const place of new Set(places)) {
+			const kept = await place.read();
 			if (kept.status === "unreadable") unreadable = true;
 			if (kept.status !== "kept") continue;
 			const grant = grantOf(kept.record);
-			if (grant !== void 0 && now - grant.grantedAt <= 7776e6) grants.push(grant);
+			if (grant === void 0) continue;
+			if (isSpent(grant, now)) past.push(grant.clientId);
+			else grants.push(grant);
 		}
 		return {
 			grants,
+			past,
 			unreadable
 		};
 	}
 	/**
 	* Keeps `grant`, replacing any earlier one, and returns where it went. Throws
 	* GrantNotKeptError when the keychain didn't keep it: it is never put in the file instead.
+	* Throws GrantReplacedError, and leaves what is kept alone, when setup has signed in since. The
+	* caller holds the slot's lock, and `held` says whether it still does.
+	*
+	* A keychain command can stall past the lock, and then this may land over a sign-in someone made
+	* meanwhile. So each sign-in is noted by its client, and with the lock lost the note is read again.
+	* If it names another client than it did before, `grant` is taken out, the use is off until the
+	* next sign-in, and this throws GrantReplacedError. The caller ends `grant`. A lost lock says
+	* nothing by itself: a computer that slept through the write loses it to the same person's next
+	* send.
+	*
+	* A renewal passes `before`: the note as it read it before it looked at what is kept, which can
+	* stall too. Its `noted` is undefined when there was none, and then none is written: only a new
+	* sign-in notes one that nothing noted.
 	*/
-	async write(grant) {
+	async write(grant, held = () => true, before) {
+		const noted = before === void 0 ? this.notedFor() : before.noted;
 		const record = JSON.stringify(grant);
 		mkdirSync(this.#dataDir, {
 			recursive: true,
 			mode: 448
 		});
-		if (!await this.#place.write(record)) throw new GrantNotKeptError();
-		if (this.#system !== void 0) await this.#file.remove();
+		if (mayUseClient(this.#dataDir, grant.clientId) !== true) throw new GrantReplacedError();
+		const replaced = (since) => since !== noted && since !== "" && since !== grant.clientId && !held();
+		if (replaced(this.notedFor())) throw new GrantReplacedError();
+		const place = this.#own(before === void 0) ?? this.#file;
+		const kept = await place.write(record);
+		const since = this.notedFor();
+		if (replaced(since)) throw new GrantReplacedError(await this.#takeOut(grant, since, place));
+		if (!kept) throw new GrantNotKeptError();
+		if (place !== this.#file) await this.#file.remove();
 		else this.#warnOnce();
-		writeAtomic(join(this.#dataDir, this.#slot.signedInFile), "");
-		return this.#place.kind;
+		if (before !== void 0 && !before.ended && this.ended()) throw new GrantReplacedError(await this.#takeOut(grant, since, place));
+		if (before === void 0) this.note(grant);
+		return place.kind;
 	}
-	/** Deletes the grant from every place it could be. */
-	async remove() {
-		await this.#system?.remove();
-		await this.#file.remove();
+	/**
+	* Takes `grant` out again, and says whether it was there. Another sign-in found in its place is
+	* left. Where that can't be read, nothing is deleted, but the use goes off too: `grant` may be there.
+	*/
+	async #takeOut(grant, since, place) {
+		const found = await place.read();
+		if (found.status === "missing") return false;
+		const mine = found.status === "kept" && grantOf(found.record)?.refreshToken === grant.refreshToken;
+		if (found.status === "kept" && !mine) return false;
+		if (mine) await place.remove();
+		if (this.notedFor() !== since) return false;
+		if (this.#slot.offFile !== void 0) writeAtomic(join(this.#dataDir, this.#slot.offFile), "");
+		this.#unnote();
+		return true;
+	}
+	/**
+	* Deletes `grant`, which the caller has ended, if it is still what is kept, and says whether it was.
+	* For a caller that has lost the lock: left there, the next `allow` would take it for a sign-in. A
+	* locked keychain may still keep it, and the server may not have been reached to end it. So the
+	* note that names it goes then too, and nothing uses it.
+	*/
+	async removeEnded(grant) {
+		let found = false;
+		let unreadable = false;
+		for (const place of this.#places()) {
+			const kept = await place.read();
+			if (kept.status === "unreadable") unreadable = true;
+			if (kept.status !== "kept") continue;
+			if (grantOf(kept.record)?.refreshToken !== grant.refreshToken) continue;
+			await place.remove();
+			found = true;
+		}
+		if ((found || unreadable) && this.notedFor() === grant.clientId) this.#unnote();
+		return found;
+	}
+	/**
+	* Deletes the grant from every place it could be. `held` says whether the caller still holds the
+	* slot's lock. It is asked in the same turn as each change: once it says no, what is kept may be a
+	* newer sign-in, so the rest is left alone and this answers false.
+	*/
+	async remove(held = () => true) {
+		if (!await this.#removeKept(held) || !held()) return false;
+		this.#unnote();
+		return true;
+	}
+	/**
+	* Deletes the grant, and says whether it is known to be gone. A locked keychain keeps it and says
+	* nothing, so it would work again once unlocked, and is still noted as signed in. `held` is as
+	* `remove` takes it.
+	*/
+	async removeSurely(now, held = () => true, older) {
+		if (!await this.#removeKept(held, older)) return false;
+		const { grants, unreadable } = await this.readAll(now, older);
+		if (unreadable || grants.length > 0 || !held()) return false;
+		this.#unnote();
+		if (older !== void 0) rmSync(this.#olderLeft, { force: true });
+		return true;
+	}
+	async #removeKept(held, older) {
+		if (!held()) return false;
+		for (const place of this.#places(older)) {
+			if (!held()) return false;
+			await place.remove();
+		}
+		return true;
+	}
+	/** Whether this machine is noted as signed in, which the hooks go by: they open no keychain. */
+	noted() {
+		return this.notedFor() !== void 0;
+	}
+	/**
+	* Records that the person turned this use off. Written before the grant is deleted: a delete can
+	* fail, and `allow` must not take what stays for the person typing it then.
+	*/
+	markEnded() {
+		mkdirSync(this.#dataDir, {
+			recursive: true,
+			mode: 448
+		});
+		writeAtomic(join(this.#dataDir, this.#slot.endedFile), "");
+	}
+	/** Whether an off came after the last new sign-in. */
+	ended() {
+		return existsSync(join(this.#dataDir, this.#slot.endedFile));
+	}
+	/** Forgets the off: only for a new sign-in that is kept, never for a renewal. */
+	unmarkEnded() {
+		rmSync(join(this.#dataDir, this.#slot.endedFile), { force: true });
+	}
+	/** Notes that `grant` is kept, by its client. The caller holds the slot's lock. */
+	note(grant) {
+		this.#unnoteOlder();
+		writeAtomic(join(this.#dataDir, this.#slot.signedInFile), grant.clientId);
+	}
+	/**
+	* The client the note names, undefined with no note. Empty for one that names none, as an earlier
+	* version's, or that can't be read.
+	*/
+	notedFor() {
+		if (this.#own(false) === void 0 && this.#olderNote()) return "";
+		try {
+			return readFileSync(join(this.#dataDir, this.#slot.signedInFile), "utf8");
+		} catch (error) {
+			return codeOf(error) === "ENOENT" ? void 0 : "";
+		}
+	}
+	/**
+	* Removes the note an off began with, so no hook uses what may stay kept. A note that names another
+	* client by now is a newer sign-in's, and stays. An empty one names none, and goes.
+	*/
+	unnote(began) {
+		if (began === void 0) return;
+		const now = this.notedFor();
+		if (now === began || now === "") this.#unnote();
+	}
+	#unnote() {
 		rmSync(join(this.#dataDir, this.#slot.signedInFile), { force: true });
+		this.#unnoteOlder();
+	}
+	#unnoteOlder() {
+		const older = this.#slot.olderSignedInFile;
+		if (older === void 0 || !this.#olderNote()) return;
+		const note = join(this.#dataDir, older);
+		if (this.#older === void 0) rmSync(note, { force: true });
+		else renameSync(note, this.#olderLeft);
 	}
 	#warnOnce() {
 		const marker = join(this.#dataDir, this.#slot.warnedFile);
@@ -3837,7 +4356,12 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 	const lock = {
 		held: () => readLock(path)?.text === record,
 		touch(at) {
-			if (lock.held()) utimesSync(path, new Date(at), new Date(at));
+			if (!lock.held()) return;
+			try {
+				utimesSync(path, new Date(at), new Date(at));
+			} catch (error) {
+				if (!(error instanceof Error) || Reflect.get(error, "code") !== "ENOENT") throw error;
+			}
 		},
 		release() {
 			if (!lock.held()) return;
@@ -3874,11 +4398,19 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 function paused(exclusions, now) {
 	return exclusions.pausedUntil !== void 0 && exclusions.pausedUntil > now;
 }
-/** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
-async function captureOff(dataDir, store) {
+/**
+* Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant of another
+* sign-in than this folder's is ended first, or it would stay live with no one holding it. False,
+* with nothing more changed, once `lock` is lost: what is kept may then be a newer sign-in.
+*/
+async function captureOff(dataDir, store, lock, now, fetchFn) {
+	const strays = await store.refused(now()) ? (await store.readAll(now())).grants : [];
+	if (!lock.held()) return false;
+	for (const stray of strays) await revoke(fetchFn, stray);
+	if (!lock.held()) return false;
 	turnOff(dataDir);
 	rmSync(join(dataDir, STATE_FILE), { force: true });
-	await store.remove();
+	return store.remove(lock.held);
 }
 /** The server said off: the controls say off and the spool and backoff go. The grant stays. */
 function serverOff$1(dataDir) {
@@ -3902,11 +4434,23 @@ async function readGrant(store, now) {
 * the same token; while another holds the claim this answers "retry". The server rotates refresh
 * tokens, so the new grant is kept the moment it comes back, before it is used and whether or
 * not this run goes on.
+*
+* `held` says whether the caller still holds its lock. It is asked just before the token is spent:
+* with the lock lost, setup may have read already what it is to end, and would leave the new grant
+* live. A caller that takes `onRenewed` ends the new grant itself, so it isn't asked then.
+*
+* What is kept is read once more before the new grant takes its place: this may have stalled past its
+* lock while the request was out, and someone else signed in. The new grant is kept over the one it was
+* renewed from. Over none, or one that can't be read, it is kept only while the lock is held.
+* Otherwise it is ended, and this answers "retry".
 */
-async function renew(fetchFn, store, grant, now, origin, dataDir, onRefreshed) {
+async function renew(fetchFn, store, grant, now, origin, dataDir, { held, onRenewed }) {
+	const noted = store.notedFor();
+	const ended = store.ended();
 	const kept = await readGrant(store, now);
 	if (kept === "unreadable") return "retry";
 	if (kept === void 0 || kept.origin !== origin) return "signed-out";
+	if (kept.clientId !== grant.clientId && signInMark(dataDir) !== void 0) return "retry";
 	if (kept.refreshToken !== grant.refreshToken && kept.accessExpiresAt > now + EXPIRY_MARGIN_MS$2) return {
 		grant: kept,
 		fresh: false
@@ -3916,23 +4460,53 @@ async function renew(fetchFn, store, grant, now, origin, dataDir, onRefreshed) {
 		return again !== "unreadable" && again?.refreshToken === kept.refreshToken;
 	});
 	if (spend === void 0) return "retry";
+	if (onRenewed === void 0 && !held()) {
+		spend.release();
+		return "retry";
+	}
 	const result = await refresh(fetchFn, kept, now);
 	if (result.kind === "retry" || result.kind === "refreshed" && result.grant.refreshToken === kept.refreshToken) spend.release();
 	switch (result.kind) {
-		case "refreshed":
-			onRefreshed?.(result.grant);
+		case "refreshed": {
+			onRenewed?.(result.grant);
+			const current = await readGrant(store, now);
+			if (!(current === "unreadable" || (current === void 0 ? held() : [kept.refreshToken, result.grant.refreshToken].includes(current.refreshToken)))) {
+				await revoke(fetchFn, result.grant);
+				return "retry";
+			}
 			try {
-				await store.write(result.grant);
+				await store.write(result.grant, held, {
+					noted,
+					ended
+				});
 			} catch (error) {
+				if (error instanceof GrantReplacedError) {
+					await revoke(fetchFn, result.grant);
+					return "retry";
+				}
 				if (!(error instanceof GrantNotKeptError)) throw error;
 			}
 			return {
 				grant: result.grant,
 				fresh: true
 			};
+		}
 		case "signed-out": return "signed-out";
 		case "retry": return "retry";
 	}
+}
+/**
+* As `renew`, for a run that began with capture on and holds `lock`. An off gives up waiting for the
+* lock, so it may have ended what was kept while the new grant was on its way. The new grant is then
+* ended too, and this answers "off". Only an off ends it: a controls file that can't be read stops the
+* run, and leaves the person signed in.
+*/
+async function renewWhileOn(fetchFn, store, grant, now, origin, dataDir, lock) {
+	const renewed = await renew(fetchFn, store, grant, now, origin, dataDir, { held: lock.held });
+	if (typeof renewed === "string" || !renewed.fresh || !turnedOff(dataDir)) return renewed;
+	await revoke(fetchFn, renewed.grant);
+	if (!await store.remove(lock.held)) await store.removeEnded(renewed.grant);
+	return "off";
 }
 /** Sends what is spooled, as one run. A server's answer never makes it throw. */
 async function runSender(options) {
@@ -3962,11 +4536,12 @@ async function runSender(options) {
 			log("sender.grant_unreadable", { failures });
 			return "unreadable";
 		}
+		const signedIn = signInOf(dataDir);
+		if (signedIn === "unreadable") return "unreadable";
+		const mark = signedIn === "none" ? void 0 : signedIn.id;
 		let grant = kept;
-		if (grant === void 0 || grant.origin !== origin) {
-			await captureOff(dataDir, store);
-			return "signed-out";
-		}
+		if (grant !== void 0 && signedIn !== "none" && grant.clientId !== signedIn.client) return "locked";
+		if (grant === void 0 || grant.origin !== origin) return await captureOff(dataDir, store, lock, now, fetchFn) ? "signed-out" : "locked";
 		let fresh = false;
 		let refreshedFor401 = false;
 		const backOff = (failures, event) => {
@@ -3997,6 +4572,7 @@ async function runSender(options) {
 				continue;
 			}
 			enforceCaps(dataDir, now());
+			dropOthers(dataDir, () => signInMark(dataDir));
 			if (spooled(dataDir).length === 0) return "sent";
 			if (requests >= 60) {
 				log("sender.capped", {
@@ -4005,19 +4581,25 @@ async function runSender(options) {
 				});
 				return "capped";
 			}
-			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$2 <= now()) {
-				const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
+			if (!fresh && grant.accessExpiresAt - EXPIRY_MARGIN_MS$2 <= now()) {
+				const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
+				if (renewed === "off") {
+					deleteSpool(dataDir);
+					return "off";
+				}
 				if (renewed === "signed-out") {
-					await captureOff(dataDir, store);
+					if (!await captureOff(dataDir, store, lock, now, fetchFn)) return "locked";
 					log("sender.signed_out", { sent });
 					return "signed-out";
 				}
 				if (renewed === "retry") {
+					if (!lock.held()) return "locked";
 					backOff(state.failures + 1, "sender.refresh_retry");
 					continue;
 				}
 				grant = renewed.grant;
 				fresh = renewed.fresh;
+				continue;
 			}
 			const http = httpSender({
 				origin,
@@ -4031,7 +4613,11 @@ async function runSender(options) {
 				requests += 1;
 				last = await http.send(body);
 				return last;
-			} }, (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()), withContext ? grant.clientId : void 0)) {
+			} }, (turns) => {
+				const held = new Set(heldKeys(turns, exclusions, options.home ?? homedir(), now()));
+				for (const turn of turns) if (turn.under !== mark) held.add(turn.key);
+				return held;
+			}, withContext ? grant.clientId : void 0)) {
 				case "empty": return "sent";
 				case "context-refused":
 					withContext = false;
@@ -4046,12 +4632,13 @@ async function runSender(options) {
 					fresh = false;
 					continue;
 				case "capture-off":
+					if (!lock.held()) return "locked";
 					serverOff$1(dataDir);
 					log("sender.capture_off", { sent });
 					return "capture-off";
 				case "unauthorized": {
 					if (fresh) {
-						await captureOff(dataDir, store);
+						if (!await captureOff(dataDir, store, lock, now, fetchFn)) return "locked";
 						log("sender.signed_out", { sent });
 						return "signed-out";
 					}
@@ -4061,13 +4648,18 @@ async function runSender(options) {
 					}
 					refreshedFor401 = true;
 					if (!lock.held()) return "locked";
-					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
+					const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
+					if (renewed === "off") {
+						deleteSpool(dataDir);
+						return "off";
+					}
 					if (renewed === "signed-out") {
-						await captureOff(dataDir, store);
+						if (!await captureOff(dataDir, store, lock, now, fetchFn)) return "locked";
 						log("sender.signed_out", { sent });
 						return "signed-out";
 					}
 					if (renewed === "retry") {
+						if (!lock.held()) return "locked";
 						backOff(state.failures + 1, "sender.unauthorized");
 						return "unauthorized";
 					}
@@ -4192,7 +4784,8 @@ async function dropWaiting(options) {
 		lock = takeLock(dataDir, now());
 	}
 	try {
-		const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS);
+		const under = options.mark;
+		const { keys, more } = recentKeys(dataDir, now(), DROP_MAX_AGE_MS, MAX_DROP_KEYS, under);
 		if (keys.length === 0) return {
 			taken: 0,
 			incomplete: more
@@ -4201,6 +4794,10 @@ async function dropWaiting(options) {
 		let taken = 0;
 		const kept = await readGrant(store, now());
 		if (kept === "unreadable" || kept === void 0) return {
+			taken,
+			incomplete: true
+		};
+		if (signInMark(dataDir) !== under) return {
 			taken,
 			incomplete: true
 		};
@@ -4215,6 +4812,10 @@ async function dropWaiting(options) {
 		}
 		let grant = kept;
 		let refreshed = false;
+		const renewal = () => renew(fetchFn, store, grant, now(), origin, dataDir, {
+			held: () => lock?.held() === true,
+			onRenewed
+		});
 		try {
 			for (let done = 0; done < keys.length;) {
 				if (now() - started >= 45e3) return {
@@ -4223,7 +4824,7 @@ async function dropWaiting(options) {
 				};
 				lock?.touch(now());
 				if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$1 <= now()) {
-					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
+					const renewed = await renewal();
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -4238,7 +4839,7 @@ async function dropWaiting(options) {
 						taken,
 						incomplete: true
 					};
-					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir, onRenewed);
+					const renewed = await renewal();
 					if (typeof renewed === "string") return {
 						taken,
 						incomplete: true
@@ -4298,6 +4899,10 @@ async function forgetSession(options) {
 	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 	const fetchFn = options.fetch ?? fetch;
 	const origin = originOf(options.origin ?? "https://mcp.metaphorlabs.io").origin;
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: 448
+	});
 	let lock = takeLock(dataDir, now());
 	for (let waited = 0; lock === void 0 && waited < LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
 		await sleep(LOCK_POLL_MS);
@@ -4311,7 +4916,8 @@ async function forgetSession(options) {
 		stop: "busy"
 	};
 	try {
-		const keys = takeKeys(dataDir, session);
+		const under = signInMark(dataDir);
+		const keys = takeKeys(dataDir, session, under);
 		const dropped = dropKeys(dataDir, keys);
 		let done = 0;
 		let taken = 0;
@@ -4332,15 +4938,18 @@ async function forgetSession(options) {
 		const kept = await readGrant(store, now());
 		if (kept === "unreadable") return stopped("unreadable");
 		if (kept === void 0 || kept.origin !== origin) return stopped("signed-out");
+		if (signInMark(dataDir) !== under) return stopped("replaced");
 		let grant = kept;
 		let refreshed = false;
+		const { on } = readControls(dataDir);
+		const renewal = () => on ? renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock) : renew(fetchFn, store, grant, now(), origin, dataDir, { held: lock.held });
 		while (done < keys.length) {
 			if (!lock.held()) return stopped("busy");
 			lock.touch(now());
 			if (grant.accessExpiresAt - EXPIRY_MARGIN_MS$1 <= now()) {
-				const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
-				if (renewed === "signed-out") return stopped("signed-out");
-				if (renewed === "retry") return stopped("unavailable");
+				const renewed = await renewal();
+				if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
+				if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
 				grant = renewed.grant;
 				refreshed = true;
 			}
@@ -4349,16 +4958,16 @@ async function forgetSession(options) {
 			switch (answer.kind) {
 				case "forgotten":
 					options.onForgot?.();
-					forgotten$1(dataDir, session, batch);
+					forgotten$1(dataDir, session, batch, under);
 					done += batch.length;
 					taken += answer.taken;
 					refreshed = false;
 					continue;
 				case "unauthorized": {
 					if (refreshed) return stopped("signed-out");
-					const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
-					if (renewed === "signed-out") return stopped("signed-out");
-					if (renewed === "retry") return stopped("unavailable");
+					const renewed = await renewal();
+					if (renewed === "signed-out" || renewed === "off") return stopped("signed-out");
+					if (renewed === "retry") return stopped(store.ended() ? "signed-out" : "unavailable");
 					grant = renewed.grant;
 					refreshed = true;
 					continue;
@@ -4379,6 +4988,242 @@ async function forgetSession(options) {
 	}
 }
 
+// ../claude-code/src/grant-locks.ts
+/** Recall's own lock: one refresh at a time, and none while `recall off` signs out. */
+const RECALL_LOCK = "recall.lock";
+/** The lock the memory tools' grant is renewed and replaced under. */
+const TOOLS_LOCK = "tools.lock";
+/** How long a sign-in waits for a renewal that is under way. */
+const KEEP_WAIT_MS = 2e4;
+const KEEP_POLL_MS = 100;
+/** A lock was lost part way: another process may have signed in since. */
+var LocksLostError = class extends Error {
+	constructor() {
+		super("The sign-in's locks were taken over.");
+		this.name = "LocksLostError";
+	}
+};
+/** The locks `names`, or undefined when one is still held after KEEP_WAIT_MS. */
+async function takeGrantLocks(dataDir, names, options = {}) {
+	const now = options.now ?? Date.now;
+	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+	const taken = [];
+	const release = () => {
+		for (const held of taken) held.release();
+	};
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: 448
+	});
+	const started = now();
+	for (const name of names) {
+		let lock = takeLock(dataDir, now(), name);
+		while (lock === void 0 && now() - started < 2e4) {
+			await sleep(KEEP_POLL_MS);
+			lock = takeLock(dataDir, now(), name);
+		}
+		if (lock === void 0) {
+			release();
+			return;
+		}
+		taken.push(lock);
+	}
+	return locksOf(taken, now);
+}
+const locksOf = (taken, now) => {
+	const held = () => {
+		for (const lock of taken) lock.touch(now());
+		return taken.every((lock) => lock.held());
+	};
+	return {
+		held,
+		check() {
+			if (!held()) throw new LocksLostError();
+		},
+		release() {
+			for (const lock of taken) lock.release();
+		}
+	};
+};
+/**
+* A lock to end what is kept for one use under: the use's own, `name`, or the tools'. A send or a
+* refresh may outlast the wait for the first. The tools' then does: setup takes it first, so none is
+* running, or can start, while this holds it. Undefined while neither can be had, as when setup is
+* keeping a sign-in.
+*/
+async function takeEndingLock(dataDir, name, options = {}) {
+	const locks = await takeGrantLocks(dataDir, [name], options);
+	if (locks !== void 0) return locks;
+	const now = options.now ?? Date.now;
+	const lock = takeLock(dataDir, now(), TOOLS_LOCK);
+	return lock === void 0 ? void 0 : locksOf([lock], now);
+}
+/** Writes and removes a file: throws where nothing can be written, as on a full disk. */
+function probe(dataDir) {
+	const path = join(dataDir, `.${randomBytes(8).toString("hex")}.probe`);
+	try {
+		writeFileSync(path, "x", {
+			flag: "wx",
+			mode: 384
+		});
+	} finally {
+		rmSync(path, { force: true });
+	}
+}
+/**
+* Revokes and deletes what `store` keeps, under the use's lock `name`, or the tools' (see
+* takeEndingLock). With neither, where setup has run, it touches nothing kept: that could be a grant
+* setup has kept just now. `mark` is setup's mark as the off began: under another one, what is kept isn't what the person
+* turned off. Setup can't mark a sign-in while a lock is held here, so the mark is looked at once,
+* and the lock again after each wait. `also` are grants to revoke that were never kept. `last` runs
+* once what is kept is the off's to end.
+*/
+async function endKept(dataDir, store, name, mark, options = {}) {
+	const now = options.now ?? Date.now;
+	const noted = options.began === void 0 ? store.notedFor() : options.began.noted;
+	let failed;
+	const after = (run) => {
+		try {
+			run();
+		} catch (error) {
+			failed ??= { error };
+		}
+	};
+	let locks;
+	try {
+		locks = await takeEndingLock(dataDir, name, options);
+	} catch (error) {
+		failed = { error };
+	}
+	let unlocked = false;
+	if (locks === void 0) {
+		after(() => probe(dataDir));
+		unlocked = failed !== void 0;
+	}
+	const never = mark === void 0;
+	const check = () => {
+		if (!never) locks?.check();
+	};
+	const another = () => {
+		if (!never) return void 0;
+		const current = store.notedFor();
+		return current === "" || current === noted ? void 0 : current;
+	};
+	const notMine = () => replaced() ? "replaced" : another() === void 0 ? void 0 : "another";
+	let confirmed = true;
+	let found = false;
+	const replaced = () => signInMark(dataDir) !== mark;
+	const revokeAll = async (grants) => {
+		for (const grant of grants) {
+			found = true;
+			if (!await revoke(options.fetch ?? fetch, grant)) confirmed = false;
+		}
+	};
+	try {
+		if (notMine() === void 0) {
+			after(() => store.markEnded());
+			after(() => store.unnote(noted));
+		}
+		await revokeAll(options.also ?? []);
+		if (replaced()) return {
+			confirmed,
+			left: "replaced"
+		};
+		if (locks === void 0 && !unlocked && !never) {
+			after(() => options.last?.());
+			if (failed !== void 0) throw failed.error;
+			return {
+				confirmed: false,
+				left: "busy"
+			};
+		}
+		const all = await store.readAll(now(), "older too");
+		check();
+		const clients = [...options.also ?? [], ...all.grants].map((grant) => grant.clientId);
+		const lost = noted !== void 0 && noted !== "" && ![...clients, ...all.past].includes(noted);
+		if (all.unreadable || lost || store.unclear()) confirmed = false;
+		if (replaced()) return {
+			confirmed,
+			left: "replaced"
+		};
+		const other = another();
+		const done = new Set((options.also ?? []).map((grant) => grant.refreshToken));
+		await revokeAll(all.grants.filter((grant) => !done.has(grant.refreshToken) && grant.clientId !== other));
+		const signedIn = found || noted !== void 0;
+		let gone = false;
+		try {
+			gone = await store.removeSurely(now(), () => notMine() === void 0 && (never || (locks?.held() ?? true)), "older too");
+		} catch (error) {
+			failed ??= { error };
+		}
+		check();
+		const since = notMine();
+		if (since !== void 0) return {
+			confirmed,
+			left: since
+		};
+		after(() => options.last?.());
+		if (failed !== void 0) throw failed.error;
+		if (gone) return { confirmed };
+		return {
+			confirmed,
+			left: signedIn ? "locked" : "unknown"
+		};
+	} catch (error) {
+		if (!(error instanceof LocksLostError)) throw error;
+		return {
+			confirmed,
+			left: notMine() ?? "busy"
+		};
+	} finally {
+		locks?.release();
+	}
+}
+/**
+* Keeps `grant`, from a sign-in for one use, in place of what `store` holds, under that use's lock
+* `name`. `before` runs just ahead of the write. Fails as `sign-in-replaced`, and leaves what is
+* kept alone, once setup has run here: its sign-in is for every use, and the two may be two
+* people's. Whatever the failure, `grant` is revoked.
+*/
+async function keepOne(dataDir, store, grant, name, options = {}) {
+	const now = options.now ?? Date.now;
+	const fetchFn = options.fetch ?? fetch;
+	let locks;
+	let tried = false;
+	try {
+		locks = await takeGrantLocks(dataDir, [name], options);
+		if (locks === void 0) throw new CaptureError("sign-in-busy");
+		const free = () => {
+			if (signInMark(dataDir) !== void 0) throw new GrantReplacedError();
+		};
+		free();
+		const old = await store.readAll(now());
+		if (old.unreadable) throw new CaptureError("keychain-locked");
+		locks.check();
+		await Promise.all(old.grants.map((each) => revoke(fetchFn, each)));
+		locks.check();
+		free();
+		options.before?.();
+		locks.check();
+		tried = true;
+		const kept = await store.write(grant, locks.held);
+		locks.check();
+		free();
+		store.unmarkEnded();
+		return kept;
+	} catch (error) {
+		await revoke(fetchFn, grant);
+		const takenOut = tried && await store.removeEnded(grant);
+		if (error instanceof LocksLostError || error instanceof GrantReplacedError) {
+			const nobody = takenOut || error instanceof GrantReplacedError && error.overwrote;
+			throw new CaptureError(nobody ? "sign-in-busy" : "sign-in-replaced");
+		}
+		throw error;
+	} finally {
+		locks?.release();
+	}
+}
+
 // ../claude-code/src/account.ts
 /**
 * Signs the person in through their browser and keeps the grant. Returns where it is kept;
@@ -4388,28 +5233,22 @@ async function forgetSession(options) {
 * the old grant couldn't be revoked, and would stay live on the server with no one holding it.
 * Otherwise the old grant is revoked, best effort, once the new one is granted. A new grant the
 * keychain won't keep is revoked too, so no grant is left live that nothing here holds.
+*
+* Refuses once setup has run on this machine, even while the browser was open: see keepOne.
 */
 async function connectCapture(dataDir, options = {}) {
 	const store = options.store ?? new GrantStore(dataDir, options.warn ? { warn: options.warn } : {});
 	const now = options.now ?? Date.now;
-	const fetchFn = options.fetch ?? fetch;
-	let old;
-	try {
-		old = await store.read(now());
-	} catch (error) {
-		if (error instanceof GrantUnreadableError) throw new CaptureError("keychain-locked");
-		throw error;
-	}
+	if (signInMark(dataDir) !== void 0) throw new CaptureError("sign-in-replaced");
+	if ((await store.readAll(now())).unreadable) throw new CaptureError("keychain-locked");
 	const { scope: _scope, clientName: _clientName, ...asked } = options;
 	const grant = await signIn({
 		...asked,
 		scope: REQUESTED_SCOPE
 	});
-	if (old !== void 0 && old.refreshToken !== grant.refreshToken) await revoke(fetchFn, old);
 	try {
-		return await store.write(grant);
+		return await keepOne(dataDir, store, grant, LOCK_FILE, options);
 	} catch (error) {
-		await revoke(fetchFn, grant);
 		if (error instanceof GrantNotKeptError) throw new CaptureError("keychain-refused");
 		throw error;
 	}
@@ -4419,8 +5258,8 @@ async function connectCapture(dataDir, options = {}) {
 * (`dropWaiting`) while the grant still works, every grant found is revoked on the server when it
 * can be reached and deleted here whether or not, then the spool, counts, backoff, session
 * ledgers and the server's off are deleted. The grant goes before the files, so a file that can't
-* be deleted never leaves it behind. `confirmed` is true only when there was a grant and the
-* server confirmed revoking every one found, with nowhere left unread; `waiting` says what was
+* be deleted never leaves it behind. `confirmed` is as endKept gives it; `left` is why the grant
+* is still kept here, if it may be; `waiting` says what was
 * taken back, and whether some turns may still be saved.
 */
 async function disconnectCapture(dataDir, options = {}) {
@@ -4430,43 +5269,50 @@ async function disconnectCapture(dataDir, options = {}) {
 	} catch (error) {
 		notOff = { error };
 	}
+	const mark = signInMark(dataDir);
 	const store = options.store ?? new GrantStore(dataDir);
-	let confirmed = false;
+	const noted = store.notedFor();
+	try {
+		store.markEnded();
+	} catch (error) {
+		notOff ??= { error };
+	}
 	let waiting = {
 		taken: 0,
 		incomplete: true
 	};
 	const renewed = [];
 	try {
-		try {
-			waiting = await dropWaiting({
-				dataDir,
-				store,
-				onRenewed: (grant) => renewed.push(grant),
-				...options.fetch ? { fetch: options.fetch } : {},
-				...options.now ? { now: options.now } : {},
-				...options.sleep ? { sleep: options.sleep } : {}
-			});
-		} catch {}
-		try {
-			const all = await store.readAll((options.now ?? Date.now)());
-			confirmed = !all.unreadable && all.grants.length > 0;
-			const tokens = new Set(all.grants.map((grant) => grant.refreshToken));
-			const grants = [...all.grants, ...renewed.filter((grant) => !tokens.has(grant.refreshToken))];
-			for (const grant of grants) if (!await revoke(options.fetch ?? fetch, grant)) confirmed = false;
-		} finally {
-			await store.remove();
-		}
-	} finally {
+		waiting = await dropWaiting({
+			dataDir,
+			store,
+			mark,
+			onRenewed: (grant) => renewed.push(grant),
+			...options.fetch ? { fetch: options.fetch } : {},
+			...options.now ? { now: options.now } : {},
+			...options.sleep ? { sleep: options.sleep } : {}
+		});
+	} catch {}
+	const clear = () => {
 		rmSync(join(dataDir, STATE_FILE), { force: true });
 		rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
 		deleteLedgers(dataDir);
 		deleteSpool(dataDir);
-	}
+		if (notOff === void 0 && readControls(dataDir).on) turnOff(dataDir);
+	};
+	const { confirmed, left } = await endKept(dataDir, store, LOCK_FILE, mark, {
+		also: renewed,
+		began: { noted },
+		last: clear,
+		...options.fetch ? { fetch: options.fetch } : {},
+		...options.now ? { now: options.now } : {},
+		...options.sleep ? { sleep: options.sleep } : {}
+	});
 	if (notOff !== void 0) throw notOff.error;
 	return {
 		confirmed,
-		waiting
+		waiting,
+		...left === void 0 ? {} : { left }
 	};
 }
 
@@ -4491,6 +5337,61 @@ function claimNotice(dataDir) {
 			}
 		}
 	};
+}
+
+// ../claude-code/src/refused.ts
+/**
+* Turns the use off when what `store` keeps is such a grant, or one that is spent, and ends the
+* grant, so no command says the use is on. Undefined when there was none, or when what is kept may be
+* another's by now. `name` is the use's lock. Setup holds it from its mark until its own grants are
+* kept, so its sign-in is never taken for one of these: the lock is looked at after each wait.
+*/
+async function endRefused(dataDir, store, name, turnOff, options = {}) {
+	const now = options.now ?? Date.now;
+	if (!await store.refused(now()) && !await store.spent(now())) return void 0;
+	const locks = await takeEndingLock(dataDir, name, options);
+	if (locks === void 0) return void 0;
+	try {
+		if (await store.spent(now())) {
+			if (!locks.held()) return void 0;
+			turnOff();
+			await store.removeSpent(now(), locks.held);
+			return locks.held() ? "spent" : void 0;
+		}
+		if (!await store.refused(now())) return void 0;
+		const { grants } = await store.readAll(now());
+		if (!locks.held()) return void 0;
+		turnOff();
+		let ended = "confirmed";
+		for (const grant of grants) if (!await revoke(options.fetch ?? fetch, grant)) ended = "unconfirmed";
+		return await store.remove(locks.held) ? ended : void 0;
+	} finally {
+		locks.release();
+	}
+}
+const UNCONFIRMED$1 = "Metaphor couldn't confirm it ended that sign-in. Whoever made it can end it with Disconnect, in the console's Agents & MCP page.";
+/** The same after a new sign-in, which it mustn't be taken for. */
+const OLD_UNCONFIRMED = "Metaphor couldn't confirm the old sign-in ended. Whoever made it can end it in the console, under Agents & MCP.";
+/** Why a use is off once endRefused turned it off, and what turns it on again. */
+function refusedText(ended, allow) {
+	const again = `Run ${allow} to sign in again.`;
+	switch (ended) {
+		case "spent": return `The sign-in it had can no longer be used. ${again}`;
+		case "confirmed": return `The sign-in it had was not from this computer's last setup, so it was ended. ${again}`;
+		case "unconfirmed": return `The sign-in it had was not from this computer's last setup. ${UNCONFIRMED$1} ${again}`;
+	}
+}
+/** What a failure says of what is as it was, left out once something was turned off. */
+const NOTHING_CHANGED = /, so nothing has changed(?: here)?(?=\.)| Nothing has changed\./;
+const withoutNothingChanged = (text) => text.replace(NOTHING_CHANGED, "");
+/**
+* What an `allow` that ran after endRefused says: its own answer, `text`, and what endRefused did.
+* One that signed in says only what the person may still have to do. `signedIn` is whether it did,
+* and `stands` where the use stands now.
+*/
+function afterRefused(text, ended, part) {
+	if (!part.signedIn) return `${withoutNothingChanged(text)}\n${part.stands} ${refusedText(ended, part.allow)}`;
+	return ended === "unconfirmed" ? `${text}\n${part.stands} ${OLD_UNCONFIRMED}` : text;
 }
 
 // ../claude-code/src/typed.ts
@@ -4540,6 +5441,25 @@ function heldText(dataDir, session, now) {
 function serverOff(dataDir) {
 	return existsSync(join(dataDir, SERVER_OFF_FILE));
 }
+/** Said by an off whose sign-in may still be kept here, and what to do about it. */
+function notDeletedText(left, again) {
+	switch (left) {
+		case "locked": return `Your keychain is locked, so the sign-in couldn't be deleted. Unlock it, then run ${again} again.`;
+		case "busy": return `Another session is using the sign-in, so it couldn't be deleted. Run ${again} again in a minute.`;
+		case "unknown": return `Your keychain couldn't be opened, so Metaphor can't tell whether a sign-in is still kept in it. If it is locked, unlock it, then run ${again} again.`;
+	}
+}
+/** Said by an off that can't tell whether the server ended the sign-in. */
+const UNCONFIRMED = "Metaphor couldn't confirm the sign-in ended. End it in the console, under Agents & MCP.";
+/**
+* Said by an off once setup has signed in since it began, which it leaves alone. `on` is whether that
+* setup left the use on, and `stands` says so.
+*/
+const setUpSinceText = (on, stands, again) => `Metaphor was set up in another session meanwhile. ${stands}${on ? ` To turn it off, run ${again} again.` : ""}`;
+/** Said by an off once `allow` has signed in since it began, which it leaves alone. */
+const signedInSinceText = (use, on, stands, again) => on ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.` : `Someone signed in here while this ran. ${stands}`;
+/** Said when a use is on, but not in the window the command runs in. */
+const leftOutText = (once) => once?.leftOut === true ? ["Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to."] : [];
 /** The line someone with capture on hasn't been told yet. */
 function untold(context) {
 	if (context.onNotice === void 0 || !signedIn(context.dataDir)) return [];
@@ -4553,6 +5473,7 @@ function status(context, origin) {
 	const { dataDir } = context;
 	const { on } = readControls(dataDir);
 	const lines = [standing(dataDir)];
+	if (on && signedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
 	const held = heldText(dataDir, context.session, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
@@ -4573,6 +5494,23 @@ function status(context, origin) {
 	if (!on && !serverOff(dataDir)) lines.push("", `${host().command} on shows what capture sends, and how to allow it.`);
 	return lines.join("\n");
 }
+/** What `on` says of the page a machine that was set up signs in through. */
+const SAME_PAGE = "This computer was set up with one sign-in, so its page asks about everything again: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. The sign-in kept here now ends when you allow it.";
+/** The same where setup hasn't run yet. */
+const FIRST_PAGE = "One page signs you in for everything: the memory tools, auto recall and auto capture. Recall and capture start turned on there, so turn off any you don't want. Any sign-in kept here now ends when you allow it.";
+const pageText = (dataDir) => signInMark(dataDir) === void 0 ? FIRST_PAGE : SAME_PAGE;
+const CHANGE_ACCOUNT = "To change the account, run /metaphor:setup.";
+/** What `allow` says of `use`, already signed in, where each use signs in on its own. */
+const alreadyOnAloneText = (use, command) => `${use} is on, for the account already signed in here. To change it, run ${command} off, then ${command} allow.`;
+/**
+* What `allow` says of `use`, already signed in, where any account may be the one kept: whoever
+* runs it may not be the person who signed in. `goes` says what happens from their next message.
+*/
+function alreadyOnText(use, goes, once, held) {
+	const on = `${use} is on for the account this computer is signed in to`;
+	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.`;
+	return held === void 0 ? `${use} is on. ${goes} ${CHANGE_ACCOUNT}` : `${on}. ${held} ${CHANGE_ACCOUNT}`;
+}
 function notice(context, origin) {
 	const { on, exclusions } = readControls(context.dataDir);
 	if (exclusions === void 0) return unreadableText(context.dataDir);
@@ -4581,12 +5519,13 @@ function notice(context, origin) {
 		const held = heldText(context.dataDir, context.session, (context.now ?? Date.now)());
 		return [
 			already,
+			...leftOutText(context.oneSignIn),
 			...held === void 0 ? [] : [held],
 			...untold(context)
 		].join("\n");
 	}
 	return [
-		`Automatic capture keeps what you and ${host().assistant} say in your Metaphor memory, so your other agents can recall it.`,
+		`Automatic capture saves what you and ${host().assistant} say, so your other agents can find it.`,
 		"",
 		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
@@ -4596,14 +5535,17 @@ function notice(context, origin) {
 		`${host().command} off turns it off, deletes anything waiting here and signs this machine out.`,
 		`${host().command} forget-session forgets what a session captured.`,
 		"",
-		`To allow it, run ${host().command} allow. Your browser opens to sign in.`
+		`To allow it, run ${host().command} allow. Your browser opens to sign in.`,
+		...signsInOnce(context) ? [pageText(context.dataDir)] : []
 	].join("\n");
 }
+/** Whether a sign-in here is the one for everything: always, or once setup has run. */
+const signsInOnce = (context) => context.oneSignIn !== void 0 && (context.oneSignIn.always || signInMark(context.dataDir) !== void 0);
 /**
 * Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
 * file can't be read as controls, so it was left as it is.
 */
-function turnOn(dataDir) {
+function turnCaptureOn(dataDir) {
 	if (!readControls(dataDir).on && !setCapture(dataDir, true)) return false;
 	rmSync(join(dataDir, OFF_FILE), { force: true });
 	rmSync(join(dataDir, SERVER_OFF_FILE), { force: true });
@@ -4613,18 +5555,31 @@ const signInFailed = () => ({
 	"sign-in-timed-out": `The sign-in didn't finish in time. Run ${host().command} allow again.`,
 	"sign-in-closed": `The sign-in didn't finish. Run ${host().command} allow again.`,
 	"consent-refused": "You said no in the browser, so capture stays off.",
+	"sign-in-replaced": "Metaphor was set up in another session meanwhile, so nothing has changed here.",
 	"capture-not-granted": "The sign-in didn't allow capture, so it stays off.",
+	"sign-in-busy": `Another session is using the sign-in. Run ${host().command} allow again in a minute.`,
 	"keychain-locked": `Your keychain is locked. Unlock it, then run ${host().command} allow again.`,
 	"keychain-refused": "Your keychain didn't keep the sign-in, so capture stays off.",
 	network: "Metaphor couldn't be reached. Try again later.",
 	"metadata-unavailable": "Metaphor couldn't be reached. Try again later."
 });
+function allowFailed(error) {
+	if (error instanceof GrantUnreadableError) return signInFailed()["keychain-locked"] ?? "";
+	if (!(error instanceof CaptureError)) return "The sign-in failed, so capture stays off.";
+	return signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`;
+}
 async function allow(context, origin) {
 	const { dataDir, store } = context;
 	const now = context.now ?? Date.now;
 	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
 	const wasOff = serverOff(dataDir);
-	const kept = await readGrant(store, now());
+	let kept = await readGrant(store, now());
+	if (kept !== "unreadable" && (store.ended() || !store.notedFor())) kept = void 0;
+	if (context.oneSignIn !== void 0 && signsInOnce(context)) {
+		const mark = signInMark(dataDir);
+		const usable = kept !== void 0 && kept !== "unreadable" && kept.origin === origin.origin;
+		if (mark === "unreadable" || kept !== "unreadable" && (!usable || mark === void 0)) return context.oneSignIn.signIn();
+	}
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
 	if (!readControls(dataDir).on || kept === void 0 || kept.origin !== origin.origin) deleteSpool(dataDir);
 	const lines = [];
@@ -4637,18 +5592,22 @@ async function allow(context, origin) {
 				timeoutMs: ALLOW_TIMEOUT_MS,
 				...context.fetch ? { fetch: context.fetch } : {},
 				...context.now ? { now: context.now } : {},
+				...context.sleep ? { sleep: context.sleep } : {},
 				...context.open ? { open: context.open } : {},
 				...context.listen ? { listen: context.listen } : {}
 			});
 		} catch (error) {
-			if (error instanceof CaptureError) return signInFailed()[error.code] ?? `The sign-in failed (${error.code}), so capture stays off.`;
-			return "The sign-in failed, so capture stays off.";
+			return allowFailed(error);
 		}
 		lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
 	}
-	if (!turnOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+	if (!turnCaptureOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
 	const held = heldText(dataDir, context.session, now());
-	lines.push(held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are kept in your Metaphor memory from your next message.` : `Automatic capture is on. ${held}`);
+	const once = signsInOnce(context) ? context.oneSignIn : void 0;
+	if (once !== void 0) {
+		const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
+		lines.push(alreadyOnText("Automatic capture", goes, once, held));
+	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText("Automatic capture", host().command) : held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	const stands = () => sameSignIn && readTold(dataDir);
 	const line = toldLine(stands());
@@ -4661,6 +5620,18 @@ async function allow(context, origin) {
 	lines.push(line);
 	return lines.join("\n");
 }
+/** `allow`, once endRefused has run: what it did is said too. */
+async function allowAfter(ended, allowing, context, origin) {
+	const text = await allow(context, origin);
+	if (ended === void 0) return text;
+	const { dataDir } = context;
+	const on = readControls(dataDir).on && signedIn(dataDir);
+	return afterRefused(text, ended, {
+		signedIn: on,
+		stands: standing(dataDir),
+		allow: allowing
+	});
+}
 /**
 * Turns capture off and says what that did, with nothing about recall or how to turn it back on:
 * a host with recall calls it from its own runOff, which says those.
@@ -4669,25 +5640,33 @@ async function turnCaptureOff(context) {
 	return off(context);
 }
 async function off(context) {
-	const hadGrant = signedIn(context.dataDir);
-	const { confirmed, waiting } = await disconnectCapture(context.dataDir, {
+	const { confirmed, left, waiting } = await disconnectCapture(context.dataDir, {
 		store: context.store,
 		...context.fetch ? { fetch: context.fetch } : {},
 		...context.now ? { now: context.now } : {},
 		...context.sleep ? { sleep: context.sleep } : {}
 	});
-	const lines = ["Automatic capture is off. Nothing waiting here was sent, and this machine is signed out."];
+	const again = context.offAgain ?? `${host().command} off`;
+	if (left === "replaced") {
+		const { dataDir } = context;
+		return setUpSinceText(readControls(dataDir).on, standing(dataDir), again);
+	}
+	if (left === "another") {
+		const { dataDir } = context;
+		return signedInSinceText("capture", readControls(dataDir).on, standing(dataDir), again);
+	}
+	const lines = [left === void 0 ? "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out." : `Automatic capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`];
 	if (readControls(context.dataDir).exclusions === void 0) lines.push(`${join(context.dataDir, CONFIG_FILE)} can't be read, so it was left as it is. It may still say on; nothing is captured while this machine is signed out. Fix the file, or delete it to reset: that also removes your pause and lists.`);
 	if (waiting.taken > 0) lines.push(`${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (waiting.incomplete) lines.push("Some turns sent before the off may still be saved. Once they are, you can forget them in the console.");
-	if (hadGrant && !confirmed) lines.push("Metaphor couldn't confirm it ended the sign-in. It is deleted here; you can end it in the console's Agents & MCP page.");
-	lines.push("What was kept before stays in your memory. You can forget it in the console.");
+	if (left === void 0 && !confirmed) lines.push(UNCONFIRMED);
+	lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
 	return lines.join("\n");
 }
-function forgetText(result) {
+function forgetText(result, setUp) {
 	const { forgotten, taken, dropped, left } = result;
 	const lines = [];
-	if (forgotten === 0 && taken === 0 && left === 0 && result.stop === void 0) return dropped > 0 ? `Deleted ${turns(dropped)} of this session that had not been sent.` : "This session has no captured turns to forget.";
+	if (forgotten === 0 && taken === 0 && left === 0 && result.stop === void 0) return dropped > 0 ? `Deleted ${turns(dropped)} of this session that had not been sent.` : setUp ? `This session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}` : "This session has no captured turns to forget.";
 	if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} this session captured.`);
 	if (taken > 0) lines.push(`${turns(taken)} ${taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (dropped > 0) lines.push(`${turns(dropped)} had not been sent yet, and were deleted here.`);
@@ -4698,7 +5677,10 @@ function forgetText(result) {
 			lines.push("Capture is sending just now. Try again in a minute.");
 			break;
 		case "signed-out":
-			lines.push(`${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`);
+			lines.push(setUp ? `${rest}, but this machine isn't signed in. Whoever captured them can do that with Forget captured, in the console's Agents & MCP page.` : `${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`);
+			break;
+		case "replaced":
+			lines.push(`Metaphor was set up again while this ran. ${FORGET_ELSEWHERE}`);
 			break;
 		case "unreadable":
 			lines.push(`${rest}. Your keychain is locked: unlock it, then try again.`);
@@ -4727,8 +5709,13 @@ async function forget(context, origin, named) {
 		...context.now ? { now: context.now } : {},
 		...context.sleep ? { sleep: context.sleep } : {},
 		...context.onForgot ? { onForgot: context.onForgot } : {}
-	}));
+	}), signInMark(context.dataDir) !== void 0);
 }
+/**
+* Said once setup has run: nothing here can forget what went out under a sign-in it ended, or from a
+* window open since before it.
+*/
+const FORGET_ELSEWHERE = "What went out under another sign-in, or from a window open since before the last setup, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.";
 /** Whether `words` are too long for the controls to read, counted in characters (code points). */
 function tooLong(words) {
 	let length = -1;
@@ -4915,7 +5902,7 @@ async function runOff(targets, offs, dataDir) {
 	if (recall) lines.push(`To turn recall back on, run ${command} recall allow.`);
 	return lines.join("\n");
 }
-const NOT_KNOWN = "Metaphor doesn't know that command, so nothing changed.";
+const NOT_KNOWN = "Metaphor doesn't know that command";
 const FAILED = "Metaphor failed before it finished.";
 const NO_DATA = "Metaphor couldn't find its data folder, so nothing changed.";
 const TOO_LONG = `Metaphor reads at most ${MAX_TYPED_CHARS} characters, so nothing changed.`;
@@ -4924,8 +5911,11 @@ const UNREAD = "Metaphor couldn't read what you typed, so nothing changed.";
 const tooLongText = (stands) => `${TOO_LONG} ${stands} Type the command again, shorter.`;
 /** The answer when there is no data folder to work in. */
 const noDataText = () => NO_DATA;
-/** The answer to words no command has: that nothing changed, where it `stands`, and the usage. */
-const notKnownText = (stands, usage) => `${NOT_KNOWN} ${stands}\n\n${usage}`;
+/**
+* The answer to words no command has: that nothing changed, where it `stands`, and the usage. Or
+* `turnedOff`, why the use was turned off as the command ran, whatever its words (refused.ts).
+*/
+const notKnownText = (stands, usage, turnedOff) => turnedOff === void 0 ? `${NOT_KNOWN}, so nothing changed. ${stands}\n\n${usage}` : `${NOT_KNOWN}. ${stands} ${turnedOff}\n\n${usage}`;
 /** Whether capture is on, in one line. */
 const standing = (dataDir) => `Automatic capture is ${readControls(dataDir).on ? "on" : "off"}.`;
 /**
@@ -4957,21 +5947,27 @@ async function runCommand(args, context) {
 	const [verb = "status", ...rest] = words;
 	const targets = offTargets(words, false);
 	if (targets !== void 0) return runOff(targets, { capture: () => off(context) }, context.dataDir);
+	const ended = await endRefused(context.dataDir, context.store, LOCK_FILE, () => turnOff(context.dataDir), context);
+	const allowing = `${host().command} allow`;
+	const refused = ended === void 0 ? void 0 : refusedText(ended, allowing);
+	const why = refused === void 0 ? "" : `\n${refused}`;
 	switch (verb.toLowerCase()) {
 		case "status":
 			if (rest.length > 0) break;
-			return status(context, origin);
+			return `${status(context, origin)}${why}`;
 		case "on":
 			if (rest.length > 0) break;
-			return notice(context, origin);
+			return `${notice(context, origin)}${why}`;
 		case "allow":
 			if (rest.length > 0) break;
-			return allow(context, origin);
-		case "forget-session":
+			return allowAfter(ended, allowing, context, origin);
+		case "forget-session": {
 			if (rest.length > 1) break;
-			return forget(context, origin, rest[0]);
+			const said = await forget(context, origin, rest[0]);
+			return refused === void 0 ? said : `${said}\n${standing(context.dataDir)} ${refused}`;
+		}
 	}
-	return notKnownText(standing(context.dataDir), usageOf(host().command));
+	return notKnownText(standing(context.dataDir), usageOf(host().command), refused);
 }
 /**
 * Reads `--data`, `--session` and `--typed` from the command line, and the person's words after
@@ -5148,9 +6144,6 @@ function readChecked(path, maxBytes, platform = process.platform) {
 }
 
 // ../claude-code/src/recall.ts
-const RECALL_CONFIG_FILE = "recall.json";
-/** The lock the refresher holds, apart from the sender's (the core's takeLock). */
-const RECALL_LOCK = "recall.lock";
 /** Holds a hash of the access token the server last refused, so the refresher renews it early. */
 const RECALL_REFUSED_FILE = "recall-refused";
 /** The most time recall may add to a prompt, from the hook's start to its answer. */
@@ -5172,13 +6165,23 @@ const MCP_PROTOCOL_VERSION = "2025-06-18";
 const NOTHING = "Nothing remembered bears on that.";
 /** Whether recall is on. Anything but a file that says on is off. */
 function recallOn(dataDir) {
-	let raw;
+	return recallSetting(dataDir) === true;
+}
+/**
+* Whether recall was turned off. A file that can't be read, or is gone, stops recall too, but nobody
+* asked for that.
+*/
+function recallTurnedOff(dataDir) {
+	return recallSetting(dataDir) === false;
+}
+/** What the file says of recall, or undefined when it can't be read. */
+function recallSetting(dataDir) {
 	try {
-		raw = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+		const raw = JSON.parse(readFileSync(join(dataDir, RECALL_CONFIG_FILE), "utf8"));
+		return typeof raw === "object" && raw !== null ? Reflect.get(raw, "on") : void 0;
 	} catch {
-		return false;
+		return;
 	}
-	return typeof raw === "object" && raw !== null && Reflect.get(raw, "on") === true;
 }
 /**
 * Writes `text` to `path` whole or not at all, readable by the person alone. `durable` flushes it
@@ -5326,10 +6329,11 @@ function recallAllowed(context, session, cwd) {
 	const { dataDir, env, home, now } = context;
 	if (!recallOn(dataDir) || !recallSignedIn(dataDir) || !host().attended(env)) return false;
 	const { exclusions } = readControls(dataDir);
-	return excluded(exclusions, {
+	if (excluded(exclusions, {
 		session,
 		cwd
-	}, home, now) === void 0;
+	}, home, now) !== void 0) return false;
+	return mayUseSignIn(dataDir, session, env);
 }
 /** The question to ask for `text`, or undefined when it must not be sent. */
 function questionOf(text) {
@@ -5483,8 +6487,13 @@ function within(promise, deadline) {
 /** The kept grant, when it can be used now. Starts the refresher when it nears its end. */
 async function usableGrant(context, store, origin, deadline) {
 	const grant = await within(store.read(context.now), deadline);
-	if (grant === void 0 || grant.origin !== origin) return void 0;
-	if (grant.accessExpiresAt - context.now < 6e5) (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+	const renew = () => (context.startRefresh ?? startRefresh)(context.dataDir, context.env);
+	if (grant === void 0) {
+		if (await within(store.spent(context.now), deadline) === true) renew();
+		return;
+	}
+	if (grant.origin !== origin) return void 0;
+	if (grant.accessExpiresAt - context.now < 6e5) renew();
 	return grant.accessExpiresAt > context.now + 3e4 ? grant : void 0;
 }
 /**
@@ -5552,6 +6561,8 @@ async function ask(question, context, deadline, late) {
 		const grant = await usableGrant(context, context.store ?? new GrantStore(context.dataDir, { slot: "recall" }), origin, deadline);
 		marked(context.trace, "granted");
 		if (grant === void 0) return failed();
+		if (context.mayAsk?.() === false) return { kind: "failed" };
+		if (mayUseClient(context.dataDir, grant.clientId) !== true) return { kind: "failed" };
 		const stats = statsToSend(context);
 		const answer = await within(request(bounded(context.fetch ?? fetch, deadline), new URL("/mcp", origin), {
 			method: "POST",
@@ -5613,7 +6624,8 @@ async function recallWith(prompt, context) {
 		lines: 0
 	});
 	try {
-		if (!recallAllowed(context, prompt.session, prompt.cwd)) return nothing("off");
+		const mayAsk = () => recallAllowed(context, prompt.session, prompt.cwd);
+		if (!mayAsk()) return nothing("off");
 		marked(context.trace, "allowed");
 		const cache = readCache(context.dataDir, prompt.session);
 		marked(context.trace, "cached");
@@ -5628,7 +6640,10 @@ async function recallWith(prompt, context) {
 			const left = Math.floor((context.deadlineMs ?? 1500) - (clock() - startedAt));
 			const late = AbortSignal.timeout(Math.max(0, left));
 			const deadline = context.deadline === void 0 ? late : AbortSignal.any([context.deadline, late]);
-			const got = left <= 0 ? { kind: "late" } : await ask(question, context, deadline, late);
+			const got = left <= 0 ? { kind: "late" } : await ask(question, {
+				...context,
+				mayAsk
+			}, deadline, late);
 			marked(context.trace, "asked");
 			if (got.kind === "failed" && got.erasedUnder !== void 0) {
 				context.onErased?.(got.erasedUnder);
@@ -6097,5 +7112,5 @@ const OPENCODE = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { usageOf as $, signInNow as A, failedText as B, bounded as C, count as Ct, recallFor as D, host as Dt, markRefused as E, turnKey as Et, RECALL_CACHE_DIR as F, offTargets as G, holdsOff as H, BRIEF_OUTCOMES_FIELD as I, standing as J, runCommand as K, pluginDataDir as L, usableGrant as M, wasRefused as N, recallOn as O, useHost as Ot, within as P, unreadableText as Q, printAnswer as R, REFRESH_MARGIN_MS as S, SPOOL_DIR as St, erasedOf as T, sessionIdOf as Tt, noDataText as U, heldText as V, notKnownText as W, tooLongText as X, tooLong as Y, turnCaptureOff as Z, useGrantId as _, readControls as _t, eraseChecks as a, recallSignedIn as at, RECALL_DEADLINE_MS as b, remotesRootOf as bt, currentGrantId as c, RECALL_SCOPE as ct, grantIdOf as d, signIn as dt, claimSpend as et, noteBriefFailed as f, handle as ft, readBrief as g, captureEnvOff as gt, putBrief as h, CAPTURE_ENV as ht, dropLate as i, GrantUnreadableError as it, startRefresh as j, setRecall as k, forgetMark as l, refresh as lt, noteSaysWhy as m, request as mt, OPENCODE as n, takeLock as nt, erased as o, PRODUCTION_ORIGIN as ot, noteFirstGrantId as p, CaptureError as pt, runOff as q, clearedAround as r, GrantStore as rt, clearRecallContent as s, RECALL_REQUESTED_SCOPE as st, ATTENDED_ENV as t, runSender as tt, forgotSince as u, revoke as ut, MAX_INJECTED_CHARS as v, readRemotes as vt, clearRefused as w, promptIdOf as wt, RECALL_LOCK as x, signedIn as xt, RECALLED_TAG as y, remotesNeeded as yt, argsOf as z };
+export { runOff as $, signInNow as A, request as At, alreadyOnAloneText as B, count as Bt, clearRefused as C, RECALL_REQUESTED_SCOPE as Ct, recallOn as D, signIn as Dt, recallFor as E, revoke as Et, RECALL_CACHE_DIR as F, remotesNeeded as Ft, holdsOff as G, useHost as Gt, argsOf as H, sessionIdOf as Ht, BRIEF_OUTCOMES_FIELD as I, remotesRootOf as It, notDeletedText as J, leftOutText as K, pluginDataDir as L, signedIn as Lt, usableGrant as M, captureEnvOff as Mt, wasRefused as N, readControls as Nt, recallTurnedOff as O, handle as Ot, within as P, readRemotes as Pt, runCommand as Q, printAnswer as R, signInMark as Rt, bounded as S, PRODUCTION_ORIGIN as St, markRefused as T, refresh as Tt, failedText as U, turnKey as Ut, alreadyOnText as V, promptIdOf as Vt, heldText as W, host as Wt, offTargets as X, notKnownText as Y, pageText as Z, useGrantId as _, takeLock as _t, eraseChecks as a, tooLongText as at, RECALL_DEADLINE_MS as b, GrantUnreadableError as bt, currentGrantId as c, usageOf as ct, grantIdOf as d, refusedText as dt, setUpSinceText as et, noteBriefFailed as f, RECALL_LOCK as ft, readBrief as g, runSender as gt, putBrief as h, claimSpend as ht, dropLate as i, tooLong as it, startRefresh as j, CAPTURE_ENV as jt, setRecall as k, CaptureError as kt, forgetMark as l, afterRefused as lt, noteSaysWhy as m, keepOne as mt, OPENCODE as n, signsInOnce as nt, erased as o, turnCaptureOff as ot, noteFirstGrantId as p, endKept as pt, noDataText as q, clearedAround as r, standing as rt, clearRecallContent as s, unreadableText as st, ATTENDED_ENV as t, signedInSinceText as tt, forgotSince as u, endRefused as ut, MAX_INJECTED_CHARS as v, GrantReplacedError as vt, erasedOf as w, RECALL_SCOPE as wt, REFRESH_MARGIN_MS as x, recallSignedIn as xt, RECALLED_TAG as y, GrantStore as yt, UNCONFIRMED as z, SPOOL_DIR as zt };
 //# sourceMappingURL=host.mjs.map

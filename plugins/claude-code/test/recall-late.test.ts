@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GrantStore, type SessionId } from "../src/core.ts";
+import { runBackground } from "../src/background.ts";
+import { CONFIG_FILE, GrantStore, type SessionId } from "../src/core.ts";
 import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, RECALL_CONFIG_FILE, setRecall } from "../src/recall.ts";
 import {
@@ -29,6 +30,7 @@ import {
   TURN_SUFFIX,
   verdictOf,
 } from "../src/recall-late.ts";
+import { ATTENDED } from "./fixtures.ts";
 import {
   exampleGrant,
   fakeFetch,
@@ -80,6 +82,7 @@ function context(answer: Parameters<typeof fakeFetch>[1], part: Partial<LateCont
       refreshes += 1;
     },
     clock: () => time,
+    allowed: () => true,
     checkMs: 10,
     ...part,
   } satisfies LateContext;
@@ -89,6 +92,18 @@ function claim(): LateRequest {
   const token = claimLate(dataDir, S);
   if (token === undefined) throw new Error("no token");
   return { session: S, question: QUESTION, token };
+}
+
+/** Counts the reads of `from`'s sign-in, and runs `then` at each. */
+function readsOf(from: GrantStore, then: () => void = () => {}): () => number {
+  let count = 0;
+  const read = from.read.bind(from);
+  from.read = async (now) => {
+    count += 1;
+    then();
+    return read(now);
+  };
+  return () => count;
 }
 
 const tokenFile = (): string => join(dataDir, RECALL_CACHE_DIR, LATE_DIR, SESSION);
@@ -331,5 +346,103 @@ describe("the prompt hook's word on a turn", () => {
     const { chmodSync } = await import("node:fs");
     chmodSync(path, 0o644);
     expect(await awaitVerdict(dataDir, S, TURN, quick)).toBeUndefined();
+  });
+});
+
+describe("the person's pause and lists, read again", () => {
+  it("asks nothing once recall may no longer run in the session", async () => {
+    const request = claim();
+    const answer = context(() => recallAnswer(LINE), { allowed: () => false });
+    expect(await runLate(request, answer)).toBe("off");
+    expect(sent).toEqual([]);
+    expect(existsSync(carryFile())).toBe(false);
+  });
+
+  it("keeps nothing when the person pauses while the recall is on its way", async () => {
+    let allowed = true;
+    const answer = context(
+      () => {
+        allowed = false;
+        return recallAnswer(LINE);
+      },
+      { allowed: () => allowed },
+    );
+    expect(await runLate(claim(), answer)).toBe("off");
+    expect(sent).toHaveLength(1);
+    expect(existsSync(carryFile())).toBe(false);
+  });
+
+  it("reads no sign-in once recall may no longer run in the session", async () => {
+    const reads = readsOf(store);
+    const answer = context(() => recallAnswer(LINE), { allowed: () => false });
+    expect(await runLate(claim(), answer)).toBe("off");
+    expect(reads()).toBe(0);
+  });
+
+  it("asks nothing when the person pauses as the sign-in is read", async () => {
+    let allowed = true;
+    const reads = readsOf(store, () => {
+      allowed = false;
+    });
+    const answer = context(() => recallAnswer(LINE), { allowed: () => allowed });
+    expect(await runLate(claim(), answer)).toBe("off");
+    expect(reads()).toBe(1);
+    expect(sent).toEqual([]);
+  });
+
+  it("writes nothing when the person pauses while the recall is on its way", async () => {
+    let allowed = true;
+    const reads = readsOf(store);
+    const answer = context(
+      () => {
+        allowed = false;
+        return recallAnswer(LINE);
+      },
+      { allowed: () => allowed },
+    );
+    expect(await runLate(claim(), answer)).toBe("off");
+    // Stopped at the answer: the sign-in is read again only for lines about to be written.
+    expect(reads()).toBe(1);
+  });
+
+  it("takes back what it kept when the person pauses as it was kept", async () => {
+    // Allowed until the lines are on disk.
+    const answer = context(() => recallAnswer(LINE), { allowed: () => !existsSync(carryFile()) });
+    expect(await runLate(claim(), answer)).toBe("off");
+    expect(existsSync(carryFile())).toBe(false);
+  });
+
+  it("reads them from the controls file in the background hook", async () => {
+    const folder = join(root, "code");
+    mkdirSync(folder);
+    const turn = "11111111-2222-4333-8444-555555555555" as PromptId;
+    const input = JSON.stringify({
+      hook_event_name: "UserPromptSubmit",
+      session_id: SESSION,
+      prompt_id: turn,
+      cwd: folder,
+      prompt: QUESTION,
+      transcript_path: join(root, "none.jsonl"),
+    });
+    const run = async () => {
+      const token = claimLate(dataDir, S);
+      expect(noteTurn(dataDir, S, turn, { token, refresh: false })).toBe(true);
+      return runBackground(
+        input,
+        { ...ATTENDED, CLAUDE_PLUGIN_DATA: dataDir },
+        {
+          store,
+          origin: ORIGIN,
+          home: root,
+          clock: () => time,
+          fetch: fakeFetch(sent, () => recallAnswer(LINE)),
+        },
+      );
+    };
+    expect(await run()).toMatchObject({ late: "kept" });
+    expect(sent).toHaveLength(1);
+    writeFileSync(join(dataDir, CONFIG_FILE), JSON.stringify({ paused_session: SESSION }));
+    expect(await run()).toMatchObject({ late: "off" });
+    expect(sent).toHaveLength(1);
   });
 });

@@ -73,6 +73,8 @@ export interface SpooledTurn {
   readonly pasted?: readonly PastedPart[];
   /** When it was spooled, in milliseconds since the epoch. */
   readonly at: number;
+  /** The sign-in it was typed under (signed-in-since.ts). Absent where setup never ran. */
+  readonly under?: string;
   /**
    * The session and folder it came from, so the sender can check the person's pause and lists
    * again. Kept on this machine and never sent: the session goes only as the conversation ID
@@ -166,6 +168,7 @@ function turnOf(text: string): SpooledTurn | undefined {
   const cwd: unknown = Reflect.get(raw, "cwd");
   const from = session !== undefined && typeof cwd === "string" ? { session, cwd } : {};
   const turn = promptIdOf(Reflect.get(raw, "turn"));
+  const under: unknown = Reflect.get(raw, "under");
   const parts: unknown = Reflect.get(raw, "pasted");
   const pasted =
     role === "user" && parts !== undefined && isPastedParts(parts, Array.from(body).length)
@@ -178,6 +181,7 @@ function turnOf(text: string): SpooledTurn | undefined {
     ...(Reflect.get(raw, "context") === true ? { context: true } : {}),
     ...pasted,
     at,
+    ...(typeof under === "string" ? { under } : {}),
     ...from,
     ...(turn === undefined ? {} : { turn }),
   };
@@ -234,6 +238,23 @@ export function spool(dataDir: string, turn: SpooledTurn): void {
   const dir = spoolDir(dataDir);
   writeAtomic(join(dir, `${turn.key}.json`), JSON.stringify(turn));
   enforceCaps(dataDir, turn.at);
+}
+
+/**
+ * Deletes each turn typed under another sign-in than the one kept now, which `markNow` reads after
+ * the turns are listed: a caller that stalled while someone signed in deletes none of theirs.
+ */
+export function dropOthers(
+  dataDir: string,
+  markNow: () => string | "unreadable" | undefined,
+): void {
+  const dir = spoolDir(dataDir);
+  const turns = spooled(dataDir);
+  const mark = markNow();
+  if (mark === "unreadable") return;
+  for (const turn of turns) {
+    if (turn.under !== mark) rmSync(join(dir, `${turn.key}.json`), { force: true });
+  }
 }
 
 /** Every turn in the spool, oldest first and a prompt before its reply. Bad files are removed. */

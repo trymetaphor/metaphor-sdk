@@ -64,7 +64,7 @@ beforeEach(async () => {
   mkdirSync(folder, { recursive: true });
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   setRecall(dataDir, true);
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   store = new GrantStore(dataDir, { system: undefined, slot: "recall" });
   const now = Date.now();
   const grant = exampleGrant({

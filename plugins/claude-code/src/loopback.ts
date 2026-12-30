@@ -4,7 +4,9 @@
 // `/callback`, to GET. It takes a request only from 127.0.0.1 and only when Host names exactly
 // its own address and port, so a page in the browser can't reach it under another name (DNS
 // rebinding). Every other request is refused and the listener keeps waiting. The first request
-// whose state matches settles it, either way, and it closes; so does the time limit.
+// whose state matches settles it, either way, and it closes; so does the time limit. A sign-in
+// that asks for several grants (one-allow.ts) sends the browser on instead, and waits for it to
+// come back, until the last one.
 //
 // The page it answers with says only whether to go back to the terminal. It holds nothing from
 // the request.
@@ -18,6 +20,11 @@ export const CALLBACK_PATH = "/callback";
 
 export interface Callback {
   readonly query: URLSearchParams;
+}
+
+/** Where to send the browser next, from a callback that isn't the last one. */
+export interface Onward {
+  readonly next: URL;
 }
 
 export interface Listener {
@@ -40,12 +47,14 @@ function page(response: ServerResponse, status: number, text: string): void {
 }
 
 /**
- * Listens for the redirect. `accept` reads a callback's query: a code ends the wait, undefined
- * refuses it and waits on, a throw ends the wait with that error.
+ * Listens for the redirect. `accept` reads a callback's query: a code ends the wait, an address
+ * sends the browser there and waits on, undefined refuses it and waits on, a throw ends the wait
+ * with that error. `done` is what the browser's page says at the end.
  */
 export function listenLoopback(options: {
   timeoutMs: number;
-  accept: (callback: Callback) => string | undefined;
+  accept: (callback: Callback) => string | Onward | undefined;
+  done?: string;
 }): Promise<Listener> {
   return new Promise((resolveListener, rejectListener) => {
     let settle: { resolve: (code: string) => void; reject: (error: Error) => void } | undefined;
@@ -79,7 +88,7 @@ export function listenLoopback(options: {
         return page(response, 400, "Refused.");
       }
       if (url.pathname !== CALLBACK_PATH) return page(response, 404, "Not found.");
-      let found: string | undefined;
+      let found: string | Onward | undefined;
       try {
         found = options.accept({ query: url.searchParams });
       } catch (error) {
@@ -89,7 +98,16 @@ export function listenLoopback(options: {
         return;
       }
       if (found === undefined) return page(response, 400, "Refused.");
-      page(response, 200, "Signed in to Metaphor capture. You can close this tab.");
+      if (typeof found !== "string") {
+        response.writeHead(302, {
+          location: found.next.href,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        });
+        response.end();
+        return;
+      }
+      page(response, 200, options.done ?? "Signed in to Metaphor capture. You can close this tab.");
       finish(response);
       settle?.resolve(found);
     });

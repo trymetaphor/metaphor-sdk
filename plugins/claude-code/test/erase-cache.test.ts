@@ -86,7 +86,7 @@ for (const [shape, answered] of [
     };
     const outcome = await runLate(
       { session: S, question: "What is due?", token: token ?? "" },
-      { ...base(), clock: () => NOW, checkMs: 10 },
+      { ...base(), clock: () => NOW, allowed: () => true, checkMs: 10 },
     );
     expect(paths).toEqual(["/mcp"]);
     expect(outcome).toBe("failed");
@@ -105,14 +105,14 @@ it("a late recall answered user-erased stops the other sessions' late recalls", 
   handler = () => mcpErased();
   await runLate(
     { session: S, question: "What is due?", token: token ?? "" },
-    { ...base(), clock: () => NOW, checkMs: 10 },
+    { ...base(), clock: () => NOW, allowed: () => true, checkMs: 10 },
   );
   const asked = hosts.length;
   // Its token went with the erase, so it stops before it asks.
   expect(
     await runLate(
       { session: other, question: "What else is due?", token: theirs ?? "" },
-      { ...base(), clock: () => NOW, checkMs: 10 },
+      { ...base(), clock: () => NOW, allowed: () => true, checkMs: 10 },
     ),
   ).toBe("replaced");
   expect(hosts.length).toBe(asked);

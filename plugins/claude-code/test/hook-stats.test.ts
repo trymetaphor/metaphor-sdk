@@ -100,7 +100,7 @@ beforeEach(async () => {
   await store.write(exampleGrant({ origin: ORIGIN }));
   // Signed in with `recall allow`, which notes the sign-in the cache serves.
   useGrantId(dataDir, grantIdOf(exampleGrant({ origin: ORIGIN })));
-  writeFileSync(join(dataDir, "recall-signed-in"), "", { mode: 0o600 });
+  writeFileSync(join(dataDir, "recall-sign-in"), "", { mode: 0o600 });
   asked = [];
   background = {};
   answer = () => recallAnswer(LINE);

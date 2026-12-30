@@ -36,7 +36,7 @@
     ],
     "UserPromptExpansion": [
       {
-        "matcher": "metaphor:capture",
+        "matcher": "metaphor:capture|metaphor:setup",
         "hooks": [
           {
             "type": "command",

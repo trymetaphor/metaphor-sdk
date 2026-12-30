@@ -49,13 +49,15 @@ import { join } from "node:path";
 import { turnOff } from "./capture.ts";
 import type { Fetch } from "./http.ts";
 import { pruneLedgers } from "./ledger.ts";
-import { originOf, PRODUCTION_ORIGIN, refresh } from "./oauth.ts";
-import { type Exclusions, readControls } from "./policy.ts";
+import { originOf, PRODUCTION_ORIGIN, refresh, revoke } from "./oauth.ts";
+import { type Exclusions, readControls, turnedOff } from "./policy.ts";
 import { flush, heldKeys, httpSender, type SendAnswer } from "./send.ts";
-import { deleteSpool, enforceCaps, spooled, writeAtomic } from "./spool.ts";
+import { signInMark, signInOf } from "./signed-in-since.ts";
+import { deleteSpool, dropOthers, enforceCaps, spooled, writeAtomic } from "./spool.ts";
 import {
   type Grant,
   GrantNotKeptError,
+  GrantReplacedError,
   type GrantStore,
   GrantUnreadableError,
 } from "./token-store.ts";
@@ -474,7 +476,13 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
   const lock: Lock = {
     held: () => readLock(path)?.text === record,
     touch(at) {
-      if (lock.held()) utimesSync(path, new Date(at), new Date(at));
+      if (!lock.held()) return;
+      try {
+        utimesSync(path, new Date(at), new Date(at));
+      } catch (error) {
+        // Taken over, and released, since the check: `held` says so from here.
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "ENOENT") throw error;
+      }
     },
     release() {
       // Only our own, a lock taken over as stale being another sender's now, and only under the
@@ -528,11 +536,25 @@ function paused(exclusions: Exclusions, now: number): boolean {
   return exclusions.pausedUntil !== undefined && exclusions.pausedUntil > now;
 }
 
-/** Signed out: the controls say off, and the spool, backoff and grant are deleted. */
-async function captureOff(dataDir: string, store: GrantStore): Promise<void> {
+/**
+ * Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant of another
+ * sign-in than this folder's is ended first, or it would stay live with no one holding it. False,
+ * with nothing more changed, once `lock` is lost: what is kept may then be a newer sign-in.
+ */
+async function captureOff(
+  dataDir: string,
+  store: GrantStore,
+  lock: Lock,
+  now: () => number,
+  fetchFn: Fetch,
+): Promise<boolean> {
+  const strays = (await store.refused(now())) ? (await store.readAll(now())).grants : [];
+  if (!lock.held()) return false;
+  for (const stray of strays) await revoke(fetchFn, stray);
+  if (!lock.held()) return false;
   turnOff(dataDir);
   rmSync(join(dataDir, STATE_FILE), { force: true });
-  await store.remove();
+  return store.remove(lock.held);
 }
 
 /** The server said off: the controls say off and the spool and backoff go. The grant stays. */
@@ -562,6 +584,15 @@ export async function readGrant(
  * the same token; while another holds the claim this answers "retry". The server rotates refresh
  * tokens, so the new grant is kept the moment it comes back, before it is used and whether or
  * not this run goes on.
+ *
+ * `held` says whether the caller still holds its lock. It is asked just before the token is spent:
+ * with the lock lost, setup may have read already what it is to end, and would leave the new grant
+ * live. A caller that takes `onRenewed` ends the new grant itself, so it isn't asked then.
+ *
+ * What is kept is read once more before the new grant takes its place: this may have stalled past its
+ * lock while the request was out, and someone else signed in. The new grant is kept over the one it was
+ * renewed from. Over none, or one that can't be read, it is kept only while the lock is held.
+ * Otherwise it is ended, and this answers "retry".
  */
 export async function renew(
   fetchFn: Fetch,
@@ -570,11 +601,22 @@ export async function renew(
   now: number,
   origin: string,
   dataDir: string,
-  onRefreshed?: (grant: Grant) => void,
+  {
+    held,
+    onRenewed,
+  }: {
+    readonly held: () => boolean;
+    readonly onRenewed?: ((grant: Grant) => void) | undefined;
+  },
 ): Promise<{ grant: Grant; fresh: boolean } | "signed-out" | "retry"> {
+  // Read before what is kept, so a sign-in made at any time after shows as another client.
+  const noted = store.notedFor();
+  const ended = store.ended();
   const kept = await readGrant(store, now);
   if (kept === "unreadable") return "retry";
   if (kept === undefined || kept.origin !== origin) return "signed-out";
+  // Setup signed in since, maybe as another person: what this run holds was typed under the last one.
+  if (kept.clientId !== grant.clientId && signInMark(dataDir) !== undefined) return "retry";
   if (kept.refreshToken !== grant.refreshToken && kept.accessExpiresAt > now + EXPIRY_MARGIN_MS) {
     return { grant: kept, fresh: false };
   }
@@ -583,6 +625,10 @@ export async function renew(
     return again !== "unreadable" && again?.refreshToken === kept.refreshToken;
   });
   if (spend === undefined) return "retry";
+  if (onRenewed === undefined && !held()) {
+    spend.release();
+    return "retry";
+  }
   const result = await refresh(fetchFn, kept, now);
   // A refresh that may not have reached the server, or that kept the token, spent nothing.
   if (
@@ -592,23 +638,62 @@ export async function renew(
     spend.release();
   }
   switch (result.kind) {
-    case "refreshed":
+    case "refreshed": {
       // Told before it is kept: the old refresh token is spent, and a write that fails leaves
       // this grant the only one the server still honours.
-      onRefreshed?.(result.grant);
+      onRenewed?.(result.grant);
+      const current = await readGrant(store, now);
+      // Unreadable just now: the write goes by the note, as it does with the lock lost.
+      const mayKeep =
+        current === "unreadable" ||
+        (current === undefined
+          ? held()
+          : // The same new token, from a renewal of the same one, is this sign-in's own.
+            [kept.refreshToken, result.grant.refreshToken].includes(current.refreshToken));
+      if (!mayKeep) {
+        await revoke(fetchFn, result.grant);
+        return "retry";
+      }
       try {
-        await store.write(result.grant);
+        await store.write(result.grant, held, { noted, ended });
       } catch (error) {
+        if (error instanceof GrantReplacedError) {
+          await revoke(fetchFn, result.grant);
+          return "retry";
+        }
         // Locked since the read: the old refresh token is spent, so this run uses the new one
         // while it can, and the next must sign in again.
         if (!(error instanceof GrantNotKeptError)) throw error;
       }
       return { grant: result.grant, fresh: true };
+    }
     case "signed-out":
       return "signed-out";
     case "retry":
       return "retry";
   }
+}
+
+/**
+ * As `renew`, for a run that began with capture on and holds `lock`. An off gives up waiting for the
+ * lock, so it may have ended what was kept while the new grant was on its way. The new grant is then
+ * ended too, and this answers "off". Only an off ends it: a controls file that can't be read stops the
+ * run, and leaves the person signed in.
+ */
+export async function renewWhileOn(
+  fetchFn: Fetch,
+  store: GrantStore,
+  grant: Grant,
+  now: number,
+  origin: string,
+  dataDir: string,
+  lock: Lock,
+): Promise<Awaited<ReturnType<typeof renew>> | "off"> {
+  const renewed = await renew(fetchFn, store, grant, now, origin, dataDir, { held: lock.held });
+  if (typeof renewed === "string" || !renewed.fresh || !turnedOff(dataDir)) return renewed;
+  await revoke(fetchFn, renewed.grant);
+  if (!(await store.remove(lock.held))) await store.removeEnded(renewed.grant);
+  return "off";
 }
 
 /** Sends what is spooled, as one run. A server's answer never makes it throw. */
@@ -641,12 +726,19 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       log("sender.grant_unreadable", { failures });
       return "unreadable";
     }
+    // Read after the grant. Setup writes both under this lock, but this run may have stalled past
+    // the lock between the two reads, so the grant must be of the client the mark names.
+    const signedIn = signInOf(dataDir);
+    if (signedIn === "unreadable") return "unreadable";
+    const mark = signedIn === "none" ? undefined : signedIn.id;
     let grant = kept;
+    if (grant !== undefined && signedIn !== "none" && grant.clientId !== signedIn.client) {
+      return "locked";
+    }
     if (grant === undefined || grant.origin !== origin) {
       // On with no grant: nothing spooled may go to whoever signs in next. A grant for another
       // host is refused the same way: the turns go only to the host this plugin is set up for.
-      await captureOff(dataDir, store);
-      return "signed-out";
+      return (await captureOff(dataDir, store, lock, now, fetchFn)) ? "signed-out" : "locked";
     }
     // Whether `grant` came from a refresh this run: a 401 for it means the sign-in is over.
     let fresh = false;
@@ -680,26 +772,34 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       }
       // A held turn ages out here too, not only when a new one is spooled.
       enforceCaps(dataDir, now());
+      dropOthers(dataDir, () => signInMark(dataDir));
       if (spooled(dataDir).length === 0) return "sent";
       if (requests >= MAX_REQUESTS_PER_RUN) {
         log("sender.capped", { sent, requests });
         return "capped";
       }
 
-      if (grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
-        const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
+      // One just renewed is sent with even if it is short-lived: renewing again at once would loop.
+      if (!fresh && grant.accessExpiresAt - EXPIRY_MARGIN_MS <= now()) {
+        const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
+        if (renewed === "off") {
+          deleteSpool(dataDir);
+          return "off";
+        }
         if (renewed === "signed-out") {
-          await captureOff(dataDir, store);
+          if (!(await captureOff(dataDir, store, lock, now, fetchFn))) return "locked";
           log("sender.signed_out", { sent });
           return "signed-out";
         }
         if (renewed === "retry") {
+          if (!lock.held()) return "locked";
           backOff(state.failures + 1, "sender.refresh_retry");
           continue;
         }
-        // Sent with even if it is short-lived: refreshing again at once would loop.
         grant = renewed.grant;
         fresh = renewed.fresh;
+        // The lock and the controls may have changed while the request was out.
+        continue;
       }
 
       const http = httpSender({
@@ -721,7 +821,12 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
             return last;
           },
         },
-        (turns) => heldKeys(turns, exclusions, options.home ?? homedir(), now()),
+        (turns) => {
+          const held = new Set(heldKeys(turns, exclusions, options.home ?? homedir(), now()));
+          // One spooled since dropOthers looked.
+          for (const turn of turns) if (turn.under !== mark) held.add(turn.key);
+          return held;
+        },
         withContext ? grant.clientId : undefined,
       );
       switch (outcome) {
@@ -741,13 +846,15 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
           fresh = false;
           continue;
         case "capture-off":
+          // Said of this run's sign-in: one made since keeps its own controls and turns.
+          if (!lock.held()) return "locked";
           serverOff(dataDir);
           log("sender.capture_off", { sent });
           return "capture-off";
         case "unauthorized": {
           if (fresh) {
             // Refused with tokens the server just issued: the sign-in is over.
-            await captureOff(dataDir, store);
+            if (!(await captureOff(dataDir, store, lock, now, fetchFn))) return "locked";
             log("sender.signed_out", { sent });
             return "signed-out";
           }
@@ -757,13 +864,18 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
           }
           refreshedFor401 = true;
           if (!lock.held()) return "locked";
-          const renewed = await renew(fetchFn, store, grant, now(), origin, dataDir);
+          const renewed = await renewWhileOn(fetchFn, store, grant, now(), origin, dataDir, lock);
+          if (renewed === "off") {
+            deleteSpool(dataDir);
+            return "off";
+          }
           if (renewed === "signed-out") {
-            await captureOff(dataDir, store);
+            if (!(await captureOff(dataDir, store, lock, now, fetchFn))) return "locked";
             log("sender.signed_out", { sent });
             return "signed-out";
           }
           if (renewed === "retry") {
+            if (!lock.held()) return "locked";
             backOff(state.failures + 1, "sender.unauthorized");
             return "unauthorized";
           }
