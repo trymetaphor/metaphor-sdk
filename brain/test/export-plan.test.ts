@@ -84,6 +84,32 @@ describe("readExport", () => {
     expect(JSON.stringify(file)).not.toContain("ana@example.com");
   });
 
+  it("reads an account's export that holds calls, and leaves them out", () => {
+    const at = "2026-12-25T06:00:00.000Z";
+    const file = readExport(
+      lines(
+        { type: "account", exported_at: at },
+        { type: "space", space: 1, project: null },
+        { type: "memory", space: 1, id: "a", content: "Alpha", source: null, at },
+        {
+          type: "request",
+          space: 1,
+          id: "b",
+          at,
+          kind: "save",
+          result: "worked",
+          reason: null,
+          ms: 12,
+          tokens: 9,
+          sender: { type: "playground" },
+        },
+        { type: "end", complete: true, spaces: 1, memories: 1, requests: 1, erased_since: 0 },
+      ),
+    );
+    expect(file).toMatchObject({ complete: true, reason: null });
+    expect(file.memories.map((each) => each.content)).toEqual(["Alpha"]);
+  });
+
   it("says a file with no last line was cut off", () => {
     const file = readExport(lines(head));
     expect(file).toMatchObject({ complete: false, reason: "cut-off" });

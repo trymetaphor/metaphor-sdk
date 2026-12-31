@@ -51,6 +51,7 @@ export const PATH_BYTES_MAX = 1023;
 const SKIPPED = new Set([
   "account",
   "business",
+  "request",
   "sign_in_event",
   "sign_in_events_end",
   "space",

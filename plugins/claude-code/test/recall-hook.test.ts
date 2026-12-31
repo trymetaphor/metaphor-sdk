@@ -615,9 +615,19 @@ describe("reading a repo's remotes", () => {
       const once = runs();
       expect(once).toBeGreaterThan(0);
       rmSync(log);
-      // The real time: by the tests' own, the turn would be over a week old, and dropped with a line.
-      expect(await prompt(QUESTION, {}, { now: Date.now() })).toBeUndefined();
-      // Read in time, so the turn went on: its recall was handed to the background hook.
+      // This counts git's runs, so the hook's time never runs out: on a busy machine two of them can
+      // take longer than it gives them, and the turn is then denied, as the test above holds.
+      const never = new AbortController().signal;
+      const waits = vi.spyOn(AbortSignal, "timeout").mockReturnValue(never);
+      const still = { startedAt: 0, clock: () => 0 };
+      try {
+        // The spool drops a turn older than a week, so the date is this machine's.
+        expect(await prompt(QUESTION, {}, { ...still, now: Date.now() })).toBeUndefined();
+        expect(waits).toHaveBeenCalledWith(PROMPT_REMOTES_MS);
+      } finally {
+        waits.mockRestore();
+      }
+      // The turn went on: its recall was handed to the background hook.
       expect(named()).toBe(true);
       expect(runs()).toBe(once);
     },

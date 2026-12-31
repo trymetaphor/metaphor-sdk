@@ -22,7 +22,7 @@ catalog:
 overrides:
   cross-spawn@<7.1.1: 7.1.1
   "@hono/node-server@<2.1.13": 2.1.13
-  ws@<8.23.0: 8.23.1
+  ws@<8.23.4: 8.23.4
 allowBuilds:
   esbuild: true
 permissions:
