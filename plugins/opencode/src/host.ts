@@ -17,6 +17,7 @@ export const OPENCODE: Host = {
   // An OpenCode command or skill is a prompt the agent acts on, so the agent could run it unasked.
   // The controls run in a terminal, where only the person types.
   command: "node <plugin>/dist/command.mjs",
+  newChat: "Start a new chat",
   // The plugin runs inside OpenCode's server, with no environment of its own per session. Each
   // hook builds one, and sets ATTENDED_ENV only for a session a person opened (attendedSession in
   // core.ts), so a session OpenCode said nothing about is unattended.

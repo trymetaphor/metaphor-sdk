@@ -73,6 +73,10 @@ const RECALL_WARNED_FILE = "recall-grant-file-warned";
 
 export const TOOLS_GRANT_FILE = "tools-grant.json";
 export const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
+
+/** Whether setup signed the memory tools in here, by its note. */
+export const toolsSignedIn = (dataDir: string): boolean =>
+  existsSync(join(dataDir, TOOLS_SIGNED_IN_FILE));
 const TOOLS_WARNED_FILE = "tools-grant-file-warned";
 
 export const CAPTURE_LOST_FILE = "capture-lost";
@@ -137,6 +141,9 @@ const SLOTS: Readonly<Record<Slot, SlotPlaces>> = {
 /** Whether a recall grant is kept, without opening the keychain. */
 export const recallSignedIn = (dataDir: string): boolean =>
   noted(dataDir, RECALL_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE, RECALL_GRANT_FILE);
+
+/** The lock the memory tools' grant is renewed and replaced under. A page's sign-in holds it too. */
+export const TOOLS_LOCK = "tools.lock";
 
 /**
  * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its

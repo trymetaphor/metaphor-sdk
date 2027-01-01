@@ -173,6 +173,21 @@ const controls = (
     ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
   });
 
+/**
+ * `allow` for one use alone: as every release before the page made it, and as Cursor and OpenCode
+ * still do.
+ */
+const allowOne = (words: string, session: SessionId, pid: string) =>
+  runControls(words.split(" "), {
+    dataDir,
+    session,
+    store: storeOf("capture"),
+    recallStore: storeOf("recall"),
+    env: envOf(pid),
+    origin: server.origin,
+    open: browser(),
+  });
+
 let turns = 0;
 function type(session: SessionId, pid: string, text: string): (reply: string) => void {
   turns += 1;
@@ -831,7 +846,7 @@ describe("a use the page leaves off, whose old sign-in the server doesn't confir
   for (const how of ["refuses", "unreachable"] as const) {
     it.each(uses)(`is named when the server ${how}: $use`, async ({ use, words, name }) => {
       // Ada allowed that one before anyone set up.
-      await as("ada", () => controls(words, ADAS, "100"));
+      await as("ada", () => allowOne(words, ADAS, "100"));
       server.leftOff = [use];
       expect((await benSetsUp(noRevoke(how))).split("\n")).toContain(notEnded(name));
       expect(live()).toContain("ada");
@@ -851,7 +866,7 @@ describe("a use the page leaves off, whose old sign-in the server doesn't confir
   });
 
   it("is named when that one alone was signed in, and the new sign-in isn't kept", async () => {
-    await as("ada", () => controls("allow", ADAS, "100"));
+    await as("ada", () => allowOne("allow", ADAS, "100"));
     server.leftOff = ["capture"];
     const said = await benSetsUp(noRevoke("refuses"), false);
     expect(said.split("\n")).toEqual([
@@ -862,14 +877,14 @@ describe("a use the page leaves off, whose old sign-in the server doesn't confir
   });
 
   it.each(uses)("isn't named when the server confirmed it: $use", async ({ use, words }) => {
-    await as("ada", () => controls(words, ADAS, "100"));
+    await as("ada", () => allowOne(words, ADAS, "100"));
     server.leftOff = [use];
     expect(await benSetsUp(fetch)).not.toContain("couldn't confirm");
     expect(live()).not.toContain("ada");
   });
 
   it("is named when capture was on and its sign-in wasn't found", async () => {
-    await as("ada", () => controls("allow", ADAS, "100"));
+    await as("ada", () => allowOne("allow", ADAS, "100"));
     kept.delete("capture");
     server.leftOff = ["capture"];
     expect(await benSetsUp(fetch)).toContain("couldn't confirm it ended the last sign-in for");
@@ -881,10 +896,10 @@ describe("a sign-in the note doesn't name, where setup never ran", () => {
   /** Ada's sign-in is kept again after Ben's off, which the server didn't confirm, and his allow. */
   async function adasLandsLate(slot: "capture" | "recall"): Promise<string> {
     const use = slot === "capture" ? "" : "recall ";
-    await as("ada", () => controls(`${use}allow`, ADAS, "100"));
+    await as("ada", () => allowOne(`${use}allow`, ADAS, "100"));
     const adas = kept.get(slot) ?? "";
     await controls(`${use}off`, BENS, "200", noRevoke("unreachable"));
-    await as("ben", () => controls(`${use}allow`, BENS, "200"));
+    await as("ben", () => allowOne(`${use}allow`, BENS, "200"));
     expect(await holders()).toEqual({ [slot]: "ben" });
     kept.set(slot, adas);
     return JSON.parse(adas).refreshToken;
@@ -900,10 +915,10 @@ describe("a sign-in the note doesn't name, where setup never ran", () => {
   });
 
   it("is ended by a send that was going on, and nothing is sent as it", async () => {
-    await as("ada", () => controls("allow", ADAS, "100"));
+    await as("ada", () => allowOne("allow", ADAS, "100"));
     const adas = kept.get("capture") ?? "";
     await controls("off", BENS, "200", noRevoke("unreachable"));
-    await as("ben", () => controls("allow", BENS, "200"));
+    await as("ben", () => allowOne("allow", BENS, "200"));
     const bens = JSON.parse(kept.get("capture") ?? "");
     kept.set("capture", JSON.stringify({ ...bens, accessExpiresAt: Date.now() - 1 }));
     type(BENS, "200", "Ben's turn about the orchard");
@@ -936,10 +951,10 @@ describe("a sign-in the note doesn't name, where setup never ran", () => {
     async (slot) => {
       const use = slot === "capture" ? "" : "recall ";
       const noteFile = join(dataDir, slot === "capture" ? SIGNED_IN_FILE : RECALL_SIGNED_IN_FILE);
-      await as("ada", () => controls(`${use}allow`, ADAS, "100"));
+      await as("ada", () => allowOne(`${use}allow`, ADAS, "100"));
       const adasNote = readFileSync(noteFile, "utf8");
       await controls(`${use}off`, BENS, "200");
-      await as("ben", () => controls(`${use}allow`, BENS, "200"));
+      await as("ben", () => allowOne(`${use}allow`, BENS, "200"));
       const [bens, bensNote] = [kept.get(slot), readFileSync(noteFile, "utf8")];
 
       // As it is between the two writes, both made under the use's lock.
@@ -989,7 +1004,7 @@ describe("a command that finds another sign-in than setup's", () => {
     server.leftOff = [];
     const mark = join(dataDir, SINCE_FILE);
     renameSync(mark, `${mark}.aside`);
-    await as("ada", () => controls(words, ADAS, "100"));
+    await as("ada", () => allowOne(words, ADAS, "100"));
     renameSync(`${mark}.aside`, mark);
   }
 

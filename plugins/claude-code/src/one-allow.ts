@@ -11,9 +11,20 @@
 //    person left off.
 // 4. Swap the codes, end every grant kept before, and keep the new ones together or not at all.
 //
+// Where setup isn't offered, `allow` goes through the same page with `tools: false`. The page still
+// asks for everything, since the server shows recall only beside the other two, but no grant for the
+// memory tools is asked for after, and one kept here is left alone.
+//
 // Nothing here turns recall or capture on: set-up.ts does, as the person left the page.
 
-import { ALL_LOCKS, type GrantLocks, LocksLostError, takeGrantLocks } from "./grant-locks.ts";
+import { join } from "node:path";
+import {
+  ALL_LOCKS,
+  type GrantLocks,
+  LocksLostError,
+  probe,
+  takeGrantLocks,
+} from "./grant-locks.ts";
 import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { deleteLedgers } from "./ledger.ts";
@@ -43,10 +54,17 @@ import {
   type SignInOptions,
   saidNo,
 } from "./oauth.ts";
-import { clearRecallContent, grantIdOf, useGrantId } from "./recall-cache.ts";
+import { clearRecallContent, grantIdOf, recallContentGone, useGrantId } from "./recall-cache.ts";
 import { dropLate } from "./recall-late.ts";
-import { markSignIn, type SetupBy, signInMark } from "./signed-in-since.ts";
-import { deleteSpool, forgetDropped } from "./spool.ts";
+import {
+  CHATS_DIR,
+  markSignIn,
+  noteNotKept,
+  type SetupBy,
+  signInMark,
+  tiesFolder,
+} from "./signed-in-since.ts";
+import { deleteSpool, forgetDropped, waitingHere } from "./spool.ts";
 import { type Grant, GrantReplacedError, GrantStore, type Slot } from "./token-store.ts";
 import { forgetTold } from "./told.ts";
 
@@ -67,9 +85,20 @@ const GRANTS: readonly {
 /** The order the old grants go in: what sends the most first. */
 const REMOVED: readonly Slot[] = ["capture", "recall", "tools"];
 
-/** What the person allowed. The memory tools come with every yes; the others may be left off. */
+/** Which uses are signed in for: all three, or with `tools: false` recall and capture alone. */
+export interface Uses {
+  readonly tools?: false;
+}
+
+const wantedOf = ({ tools }: Uses): typeof GRANTS =>
+  GRANTS.filter(({ slot }) => tools !== false || slot !== "tools");
+
+/**
+ * What the person allowed. The memory tools come with every yes where they were asked for; the
+ * others may be left off.
+ */
 export interface Grants {
-  readonly tools: Grant;
+  readonly tools?: Grant;
   readonly recall?: Grant;
   readonly capture?: Grant;
 }
@@ -86,7 +115,10 @@ interface Asked {
  * CaptureError when they say no, the time runs out or the server refuses: `scope-not-served` is a
  * server from before the recall scope. Every grant got before a failure is revoked.
  */
-export async function signInAll(options: Omit<SignInOptions, "scope"> = {}): Promise<Grants> {
+export async function signInAll(
+  options: Omit<SignInOptions, "scope"> & Uses = {},
+): Promise<Grants> {
+  const wanted = wantedOf(options);
   const fetchFn = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const origin = originOf(options.origin ?? PRODUCTION_ORIGIN);
@@ -124,7 +156,7 @@ export async function signInAll(options: Omit<SignInOptions, "scope"> = {}): Pro
     });
     if (answer === undefined) return undefined;
     // The page's own answer is the first, and is for no one grant.
-    const grant = answered === 0 ? undefined : GRANTS[answered - 1];
+    const grant = answered === 0 ? undefined : wanted[answered - 1];
     if ("error" in answer) {
       if (!saidNo(answer.error)) throw new CaptureError("scope-not-served");
       const leftOff = answer.error === "consent_required" && grant !== undefined;
@@ -133,7 +165,7 @@ export async function signInAll(options: Omit<SignInOptions, "scope"> = {}): Pro
     } else if (grant !== undefined) {
       codes.set(grant.slot, { code: answer.code, verifier: current.verifier });
     }
-    const next = GRANTS[answered];
+    const next = wanted[answered];
     answered += 1;
     if (next === undefined) return "done";
     current = askNext(next.scope);
@@ -161,7 +193,7 @@ export async function signInAll(options: Omit<SignInOptions, "scope"> = {}): Pro
 
   const got = new Map<Slot, Grant>();
   try {
-    for (const { slot, required } of GRANTS) {
+    for (const { slot, required } of wanted) {
       const found = codes.get(slot);
       if (found === undefined) continue;
       got.set(
@@ -178,9 +210,11 @@ export async function signInAll(options: Omit<SignInOptions, "scope"> = {}): Pro
     const tools = got.get("tools");
     const recall = got.get("recall");
     const capture = got.get("capture");
-    if (tools === undefined) throw new CaptureError("no-code");
+    if (tools === undefined && options.tools !== false) throw new CaptureError("no-code");
+    // Both left off: a yes to nothing here, so it changes nothing, as a no does.
+    if (got.size === 0) throw new CaptureError("consent-refused");
     return {
-      tools,
+      ...(tools === undefined ? {} : { tools }),
       ...(recall === undefined ? {} : { recall }),
       ...(capture === undefined ? {} : { capture }),
     };
@@ -194,7 +228,7 @@ async function revokeEach(fetchFn: Fetch, grants: readonly Grant[]): Promise<voi
   await Promise.all(grants.map((grant) => revoke(fetchFn, grant)));
 }
 
-export interface KeepOptions {
+export interface KeepOptions extends Uses {
   readonly fetch?: Fetch;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -204,6 +238,8 @@ export interface KeepOptions {
   readonly by?: SetupBy;
   /** Runs once the last sign-in can't be used any more, before a new grant is kept. */
   readonly onMarked?: () => void;
+  /** Runs when turns still waiting to be sent were deleted. */
+  readonly onUnsent?: () => void;
   /**
    * Runs once every new grant is kept, with the locks still held: an off, or another setup, comes
    * wholly before it or wholly after.
@@ -213,15 +249,16 @@ export interface KeepOptions {
   readonly storeOf?: (slot: Slot) => GrantStore;
 }
 
-/** Where each grant is kept. Only the tools' store warns: its warning speaks for all three. */
+/** Where each grant is kept. The first asked for warns: its warning speaks for them all. */
 function storesOf(dataDir: string, options: KeepOptions): (slot: Slot) => GrantStore {
   const { storeOf, warn } = options;
+  const first = wantedOf(options)[0]?.slot;
   return (
     storeOf ??
     ((slot) =>
       new GrantStore(dataDir, {
         slot,
-        ...(slot === "tools" && warn !== undefined ? { warn } : {}),
+        ...(slot === first && warn !== undefined ? { warn } : {}),
       }))
   );
 }
@@ -234,7 +271,7 @@ interface Fresh {
 
 /**
  * Keeps every grant in `grants`, in place of every grant kept before, for whichever use: they may be
- * another person's. The old ones are all revoked and removed before the first new one is kept, so
+ * another person's. With `tools: false`, the memory tools' is left alone. The old ones are all revoked and removed before the first new one is kept, so
  * a process that dies at any point leaves grants of one sign-in, or none.
  *
  * Returns the uses whose old sign-in the server didn't confirm it ended, as when it can't be
@@ -281,24 +318,41 @@ async function swapAll(
   if (client === undefined) throw new CaptureError("no-code");
   const locks = await takeGrantLocks(dataDir, ALL_LOCKS, options);
   if (locks === undefined) throw new CaptureError("sign-in-busy");
+  const removed = REMOVED.filter((slot) => options.tools !== false || slot !== "tools");
   let mine: string | undefined;
   let hadOld = false;
   let unconfirmed: readonly Slot[] = [];
   try {
     const old: { readonly slot: Slot; readonly grant: Grant }[] = [];
-    for (const slot of REMOVED) {
+    for (const slot of removed) {
       const kept = await storeOf(slot).readAll(now());
       if (kept.unreadable) throw new CaptureError("keychain-locked");
       old.push(...kept.grants.map((grant) => ({ slot, grant })));
     }
     hadOld = old.length > 0;
     locks.check();
+    // What can stop the sign-in comes first, so that one that stops has deleted no turn, and none of
+    // the keys a forget needs: lines another program holds open, and a chat's note that can't be
+    // written. The lines go before the mark, so that a process that dies just after it leaves none of
+    // the last person's for this one.
+    clearRecallContent(dataDir);
+    if (!recallContentGone(dataDir)) throw new CaptureError("recalled-not-deleted");
+    if (options.tools === false) checkTies(dataDir);
+    locks.check();
     // Typed under the last sign-in, so they never go to this one.
-    dropUnsent(dataDir);
+    if (dropUnsent(dataDir)) options.onUnsent?.();
     locks.check();
     // From here no grant of the last sign-in is used, and no session of it captures or recalls.
-    markSignIn(dataDir, now(), client, options.by ?? {});
+    markSignIn(
+      dataDir,
+      now(),
+      client,
+      options.by ?? {},
+      options.tools === false ? "allow" : undefined,
+      hadOld,
+    );
     mine = signInMark(dataDir);
+    // Again: a hook of the last sign-in may have kept some just before the mark.
     clearRecallContent(dataDir);
     dropLate(dataDir);
     // Whoever signs in now may not be the person who was told what capture sends.
@@ -313,7 +367,7 @@ async function swapAll(
       old.some((each, at) => each.slot === slot && confirmed[at] !== true),
     );
     try {
-      for (const slot of REMOVED) {
+      for (const slot of removed) {
         await removeFor(storeOf(slot), now(), locks);
       }
       for (const { slot, grant, store } of fresh) {
@@ -332,15 +386,25 @@ async function swapAll(
       // Setup has signed in since, or may have.
       if (error instanceof GrantReplacedError) throw new LocksLostError();
       if (error instanceof LocksLostError) throw error;
+      let gone = true;
       for (const { store } of fresh) {
         locks.check();
         try {
           await store.remove(locks.held);
         } catch {
           // The caller revokes it next, so what stays opens nothing.
+          gone = false;
         }
       }
       clearRecallContent(dataDir);
+      locks.check();
+      if (gone && mine !== undefined) {
+        try {
+          noteNotKept(dataDir, mine);
+        } catch {
+          // As on a full disk: the next sign-in then isn't the first, which only keeps old chats quiet.
+        }
+      }
       throw hadOld ? new SignedOutError(unconfirmed) : new CaptureError("keychain-refused");
     }
   } catch (error) {
@@ -377,14 +441,27 @@ export class SignedOutError extends CaptureError {
 /**
  * Deletes the turns not sent yet and the keys of those sent, or says they are still there. The
  * sign-in that could forget the sent ones is ended next, so nothing here could use their keys.
+ * Returns whether any turn was waiting.
  */
-function dropUnsent(dataDir: string): void {
+function dropUnsent(dataDir: string): boolean {
   try {
+    const waiting = waitingHere(dataDir);
     deleteSpool(dataDir);
     forgetDropped(dataDir);
     deleteLedgers(dataDir);
+    return waiting;
   } catch {
     throw new CaptureError("unsent-not-deleted");
+  }
+}
+
+/** Throws unless the mark, and a chat's tie to it, can be written. A damaged folder of ties is mended then. */
+function checkTies(dataDir: string): void {
+  try {
+    probe(dataDir);
+    if (tiesFolder(dataDir) === "folder") probe(join(dataDir, CHATS_DIR));
+  } catch {
+    throw new CaptureError("chats-not-writable");
   }
 }
 
@@ -405,7 +482,7 @@ export async function connectAll(
 ): Promise<Grants & { readonly unconfirmed: readonly Slot[] }> {
   const now = options.now ?? Date.now;
   const storeOf = storesOf(dataDir, options);
-  for (const { slot } of GRANTS) {
+  for (const { slot } of wantedOf(options)) {
     if ((await storeOf(slot).readAll(now())).unreadable) throw new CaptureError("keychain-locked");
   }
   const grants = await signInAll(options);

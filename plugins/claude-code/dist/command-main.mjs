@@ -2,13 +2,13 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/command-main.ts a60b9d35ce57723e56ef5b6acedecb361f46fdab
-//   src/controls.ts cd076739996bb26d4a9d8510fbfb9683f545c11a
+//   src/controls.ts 9e5b123dd6ca6142edef803434e8b52435e1274d
 
-import { Pt as mayUseSignIn, Vt as mayBeRead, g as GrantStore, zt as host } from "./sender.mjs";
-import { $ as tooLong, G as offTargets, H as noDataText, I as argsOf, J as runOff, M as printAnswer, Q as standing, R as failedText, et as tooLongText, q as runCommand, rt as unreadText, tt as turnCaptureOff, y as recallOn } from "./recall.mjs";
+import { Ct as joinChat, D as toolsSignedIn, E as recallSignedIn, Et as markedBy, Ot as mayUseSignIn, Qt as mayBeRead, Xt as host, v as GrantStore } from "./sender.mjs";
+import { $ as standing, I as argsOf, K as offTargets, M as printAnswer, U as noDataText, X as runOff, Y as runCommand, et as tooLong, it as unreadText, nt as turnCaptureOff, tt as tooLongText, y as recallOn, z as failedText } from "./recall.mjs";
 import { r as clearedAround, s as forgotten } from "./recall-late.mjs";
 import { a as runRecallCommand, i as recallStanding, r as setUp } from "./set-up.mjs";
-import { a as setupOffered } from "./setup-line.mjs";
+import { o as setupOffered } from "./setup-line.mjs";
 import { a as takeTyped } from "./typed.mjs";
 
 // src/controls.ts
@@ -20,35 +20,48 @@ async function runControls(words, context) {
 	const [verb = "", ...rest] = typed;
 	const named = verb.toLowerCase();
 	const { storeOf, origin, open } = context;
-	const once = (command) => storeOf === void 0 ? {} : { oneSignIn: {
-		always: context.setupOffered ?? setupOffered(),
-		get leftOut() {
-			return context.session !== void 0 && !mayUseSignIn(dataDir, context.session, context.env ?? process.env);
-		},
-		signIn: () => setUp({
-			dataDir,
-			session: context.session,
-			storeOf,
-			again: {
-				setUp: command,
-				recall: `${host().command} recall allow`,
-				capture: `${host().command} allow`
+	const once = (use) => {
+		if (storeOf === void 0) return {};
+		const command = `${use} allow`;
+		const page = markedBy(dataDir);
+		const setup = (context.setupOffered ?? setupOffered()) || page === "setup" || page === "unreadable" && toolsSignedIn(dataDir);
+		return { oneSignIn: {
+			setup,
+			change: setup ? "/metaphor:setup" : `${use} off, then ${command}`,
+			get leftOut() {
+				return context.session !== void 0 && !mayUseSignIn(dataDir, context.session, context.env ?? process.env);
 			},
-			...context.env === void 0 ? {} : { env: context.env },
-			...origin === void 0 ? {} : { origin },
-			...open === void 0 ? {} : { open },
-			...context.onNotice === void 0 ? {} : { onNotice: context.onNotice },
-			...context.now === void 0 ? {} : { now: context.now },
-			...context.fetch === void 0 ? {} : { fetch: context.fetch }
-		})
-	} };
+			get recalls() {
+				return recallOn(dataDir) && recallSignedIn(dataDir);
+			},
+			join: (under) => context.session !== void 0 && joinChat(dataDir, context.session, under),
+			signIn: () => setUp({
+				dataDir,
+				session: context.session,
+				storeOf,
+				...setup ? {} : { tools: false },
+				again: {
+					setUp: command,
+					recall: `${host().command} recall allow`,
+					capture: `${host().command} allow`
+				},
+				...context.env === void 0 ? {} : { env: context.env },
+				...origin === void 0 ? {} : { origin },
+				...open === void 0 ? {} : { open },
+				...context.onNotice === void 0 ? {} : { onNotice: context.onNotice },
+				...context.now === void 0 ? {} : { now: context.now },
+				...context.fetch === void 0 ? {} : { fetch: context.fetch }
+			})
+		} };
+	};
 	const recall = (recallWords) => runRecallCommand(recallWords, {
 		dataDir,
 		store: context.recallStore,
-		...once(`${host().command} recall allow`),
+		...once(`${host().command} recall`),
 		...origin === void 0 ? {} : { origin },
 		...open === void 0 ? {} : { open },
 		carriedAfterMs: 0,
+		...context.env === void 0 ? {} : { env: context.env },
 		...context.now === void 0 ? {} : { now: context.now },
 		...context.fetch === void 0 ? {} : { fetch: context.fetch }
 	});
@@ -59,7 +72,7 @@ async function runControls(words, context) {
 			session: context.session,
 			store: context.store,
 			env: context.env ?? process.env,
-			...once(`${host().command} allow`),
+			...once(host().command),
 			...origin === void 0 ? {} : { origin },
 			...open === void 0 ? {} : { open },
 			...context.onNotice === void 0 ? {} : { onNotice: context.onNotice },

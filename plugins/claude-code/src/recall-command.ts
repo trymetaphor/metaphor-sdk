@@ -9,6 +9,7 @@ import { refreshBrief } from "./brief.ts";
 import {
   alreadyOnAloneText,
   alreadyOnText,
+  captureOffText,
   heldText,
   holdsOff,
   leftOutText,
@@ -18,7 +19,6 @@ import {
   pageText,
   setUpSinceText,
   signedInSinceText,
-  signsInOnce,
   UNCONFIRMED,
   unreadableText,
 } from "./command.ts";
@@ -35,7 +35,7 @@ import {
   signIn,
 } from "./core.ts";
 import { endKept, keepOne, type Off } from "./grant-locks.ts";
-import { readControls } from "./policy.ts";
+import { captureEnvOff, readControls, signedIn } from "./policy.ts";
 import {
   RECALL_BUDGET,
   RECALL_CACHE_DIR,
@@ -79,7 +79,7 @@ export interface RecallCommandContext {
    * prompt waits for none, and every recall goes to the next prompt.
    */
   readonly carriedAfterMs?: number;
-  /** The one sign-in for everything (command.ts, signsInOnce). */
+  /** The one sign-in for everything (command.ts). */
   readonly oneSignIn?: OneSignIn;
   /** The command that runs this off again, where it isn't recall's own. */
   readonly offAgain?: string;
@@ -174,14 +174,14 @@ function notice(context: RecallCommandContext): string {
       `${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
     `What is added: at most about ${RECALL_BUDGET} tokens of lines from your memory and past chats, each line once a conversation, marked as your memory and never as instructions.${late}`,
     "Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
-    ...(signsInOnce(context)
+    ...(context.oneSignIn !== undefined
       ? []
       : [
           "Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate.",
         ]),
     "",
     `To allow it, run ${command()} allow. Your browser opens to sign in.`,
-    ...(signsInOnce(context) ? [pageText(context.dataDir)] : []),
+    ...(context.oneSignIn === undefined ? [] : [pageText(context.dataDir, context.oneSignIn)]),
     `${command()} off turns it off and signs recall out.`,
   ].join("\n");
 }
@@ -192,7 +192,7 @@ async function allow(context: RecallCommandContext): Promise<string> {
   const origin = originOf(context);
   // Before signing in: recall would send nothing with it.
   if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
-  const once = signsInOnce(context) ? context.oneSignIn : undefined;
+  const once = context.oneSignIn;
   const mark = signInMark(dataDir);
   if (once !== undefined && mark === "unreadable") return once.signIn();
   let kept: Awaited<ReturnType<GrantStore["read"]>>;
@@ -203,7 +203,7 @@ async function allow(context: RecallCommandContext): Promise<string> {
     throw error;
   }
   const lines: string[] = [];
-  // Before setup has run, a sign-in of recall's own may be another person's than capture's.
+  // With no mark, a sign-in of recall's own may be another person's than capture's.
   if (once !== undefined && mark === undefined) return once.signIn();
   // A sign-in still kept after an off, not noted, or made by a version that says not whose it is,
   // may be another person's: the page is opened.
@@ -271,6 +271,8 @@ async function allow(context: RecallCommandContext): Promise<string> {
   if (!recallOn(dataDir) || !recallSignedIn(dataDir)) {
     return `Recall was turned off, or Metaphor was set up, in another session meanwhile. ${recallStanding(dataDir)} Run ${command()} allow to turn it on.`;
   }
+  const joined = mark !== undefined && once?.join(mark) === true;
+  const captures = readControls(dataDir).on && signedIn(dataDir);
   const held = heldText(dataDir, undefined, now());
   lines.push(
     once !== undefined
@@ -285,6 +287,10 @@ async function allow(context: RecallCommandContext): Promise<string> {
         : held === undefined
           ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`
           : `Recall is on. ${held}`,
+    ...(joined && captures && !captureEnvOff(context.env ?? process.env)
+      ? ["Auto capture is on in this chat too."]
+      : []),
+    ...(once !== undefined && !captures ? [captureOffText(`${host().command} allow`)] : []),
     `${command()} off turns it off.`,
   );
   return lines.join("\n");

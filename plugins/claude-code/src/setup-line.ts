@@ -54,6 +54,11 @@ const present = (dataDir: string, name: string): boolean => {
 /** Notes that setup signed this machine in, so a later sign-out is told of, once. */
 export function noteSetUp(dataDir: string): void {
   writeAtomic(join(dataDir, SET_UP_FILE), "");
+  noteSignedIn(dataDir);
+}
+
+/** Drops what was noted of a sign-in that ended: it is not the one kept now. */
+export function noteSignedIn(dataDir: string): void {
   for (const file of [SIGNED_OUT_TOLD_FILE, RECALL_LOST_FILE, CAPTURE_LOST_FILE]) {
     rmSync(join(dataDir, file), { force: true });
   }

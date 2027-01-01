@@ -127,7 +127,7 @@ export function count(dataDir: string, name: Count): void {
 }
 
 /** Appends `line` to `file` in the data folder, until it holds MAX_COUNTS_BYTES. */
-function addLine(dataDir: string, file: string, line: string): void {
+export function addLine(dataDir: string, file: string, line: string): void {
   mkdirSync(dataDir, { recursive: true, mode: DIR_MODE });
   const path = join(dataDir, file);
   // O_NOFOLLOW refuses a file that is a symlink, which could append somewhere else.
@@ -633,6 +633,11 @@ function openUp(dir: string): boolean {
     return false;
   }
 }
+
+/** Whether any turn waits here. Only reads: spooled() would make the folder. */
+export const waitingHere = (dataDir: string): boolean =>
+  lstatSync(join(dataDir, SPOOL_DIR), { throwIfNoEntry: false })?.isDirectory() === true &&
+  spooled(dataDir).length > 0;
 
 /**
  * Deletes the spool and every count. Run when capture is turned off or the server says off. A

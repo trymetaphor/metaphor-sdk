@@ -33,11 +33,14 @@ export function baseIdOf(path: string, part = 1): string {
   return part === 1 ? base : `${base}#${part}`;
 }
 
+/** The base ID of the file a source ID is for, whichever of its parts or versions it names. */
+export const fileOf = (id: string): string => id.replace(/[#@].*$/s, "");
+
 /**
- * The source IDs of a changed file's parts: each part's base ID, `@` and 16 hex digits of the
- * content's hash, so a run with no record finds a version an earlier run wrote. A later try
- * adds `.` and its number: the API leaves a forgotten memory forgotten when the same content
- * is sent again under its ID, so a file that changes back to what it once held needs a new one.
+ * The source IDs of a file's parts: each part's base ID, `@` and 16 hex digits of a hash of its
+ * content and its folder's tag. A later try adds `.` and its number: the API leaves a forgotten
+ * memory forgotten when the same content is sent again under its ID, so a file that changes back
+ * to what it once held needs a new one.
  */
 export function idsOf(path: string, contentHash: string, count: number, attempt = 0): string[] {
   const suffix = `@${contentHash.slice(0, 16)}${attempt > 0 ? `.${attempt}` : ""}`;

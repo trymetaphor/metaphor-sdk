@@ -5,10 +5,10 @@
 //   src/setup-controls.ts dd5d334fe850f2d2d6470599ae237ee41fa0a3a2
 //   src/setup-main.ts 8abce935446fa4253ac719b55fdbb377e6693f2a
 
-import { $ as tooLong, B as holdsOff, H as noDataText, I as argsOf, M as printAnswer, N as UNCONFIRMED, Q as standing, R as failedText, U as notDeletedText, et as tooLongText, mt as endKept, pt as TOOLS_LOCK, rt as unreadText, tt as turnCaptureOff } from "./recall.mjs";
-import { Lt as signInMark, Vt as mayBeRead, g as GrantStore } from "./sender.mjs";
+import { $ as standing, Et as endKept, I as argsOf, M as printAnswer, N as UNCONFIRMED, U as noDataText, V as holdsOff, W as notDeletedText, et as tooLong, it as unreadText, nt as turnCaptureOff, tt as tooLongText, z as failedText } from "./recall.mjs";
+import { C as TOOLS_LOCK, Nt as signInMark, Qt as mayBeRead, v as GrantStore } from "./sender.mjs";
 import { a as runRecallCommand, i as recallStanding, n as OLD_TOOLS_SIGN_IN, r as setUp, t as LOGOUT_COMMAND } from "./set-up.mjs";
-import { a as setupOffered, r as noteSignedOut, s as toolsOwner, t as NOT_OFFERED } from "./setup-line.mjs";
+import { c as toolsOwner, i as noteSignedOut, o as setupOffered, t as NOT_OFFERED } from "./setup-line.mjs";
 import { a as takeTyped, n as dropTyped } from "./typed.mjs";
 
 // src/setup-command.ts

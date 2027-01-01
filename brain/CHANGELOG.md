@@ -1,5 +1,18 @@
 # @metaphorlabs/brain
 
+## 0.2.1
+
+### Patch Changes
+
+- `metaphor-brain export` reads an account's export that holds the calls made to its spaces, and leaves them out of the folder. Before, one such line refused the whole file.
+- Exports stop at files you haven't committed. `metaphor-brain export` names each file that is neither in the folder's last commit nor in the export, and changes nothing until you commit it or move it away. A file counts as committed only if git can give it back whole. An export stopped part way is finished by running it again. An export commits what it wrote and nothing else, so the importer's record leaves the next commit. An import stops where part of a repo's history is missing, and says so.
+
+  Imports replace and forget only what the folder's own record names. Two folders with a file at the same path, such as `CLAUDE.md`, now keep a memory each, unless they hold the same words. The report and `--dry-run` say how many files that was, and `--source` tells folders apart. Importing an export's folder sends nothing until you change a file. Without the record, as on a second computer, a changed file's old memory stays beside the new one.
+
+  A folder's first import now needs `memories:read` before it sends anything. `--dry-run` reads your memories too, and ends with exit code 3 when it can't.
+- The README, `--help` and the `--project` error say that shared spaces and server keys, which `--project` and `--user` need, come later.
+- The README runs the command by the package's full name, `npx @metaphorlabs/brain`.
+
 ## 0.2.0
 
 ### Minor Changes

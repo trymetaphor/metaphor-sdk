@@ -20,6 +20,7 @@ export const CURSOR: Host = {
   // A Cursor command is a prompt the agent acts on, so the agent could run it unasked. The
   // controls run in a terminal, where only the person types.
   command: "node <plugin>/dist/command.mjs",
+  newChat: "Start a new chat",
   // Cursor's sessionStart says whether a session is a background agent, and its hook may set the
   // session's environment (hooks.ts). The hook sets ATTENDED_ENV only when Cursor says the
   // session is not a background agent, so a run Cursor said nothing about is unattended.

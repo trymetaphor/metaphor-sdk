@@ -144,6 +144,26 @@ const controls = (
   });
 };
 
+/**
+ * `allow` for one use alone: as every release before the page made it, and as Cursor and OpenCode
+ * still do.
+ */
+const allowOne = (
+  words: string,
+  session: SessionId,
+  pid: string,
+  storeOf: (slot: Slot) => GrantStore = storesWith(),
+) =>
+  runControls(words.split(" "), {
+    dataDir,
+    session,
+    store: storeOf("capture"),
+    recallStore: storeOf("recall"),
+    env: envOf(pid),
+    origin: server.origin,
+    open: browser(),
+  });
+
 const helper = (pid: string) =>
   toolsHeaders({
     dataDir,
@@ -423,8 +443,8 @@ describe("`allow` as another person sets up", () => {
     ["recall allow", "allow"],
   ])("ends both sign-ins from before setup, whichever is run: %s", async (first, second) => {
     // Each allowed one use, before setup was offered: two people's sign-ins side by side.
-    await controls("recall allow", ADAS, "100", { setupOffered: false });
-    await controls("allow", BENS, "200", { setupOffered: false });
+    await allowOne("recall allow", ADAS, "100");
+    await allowOne("allow", BENS, "200");
     const before = [...kept.values()];
     expect(await controls(first, ADAS, "100")).toContain("Metaphor is on:");
     expect([...kept.values()].filter((each) => before.includes(each))).toEqual([]);
@@ -759,12 +779,14 @@ describe("a process that sleeps past its lock's stale time, as another person se
 
   it("`allow`, as it reads the sign-in it replaces", async () => {
     // Before setup, so this `allow` signs in for capture alone.
-    await controls("allow", ADAS, "100", { setupOffered: false });
+    await allowOne("allow", ADAS, "100");
     change("capture", { origin: "https://elsewhere.example" });
-    const said = await controls("allow", ADAS, "100", {
-      setupOffered: false,
-      storeOf: storesWith({ "capture:reading": atNth(5, benWhileAsleep) }),
-    });
+    const said = await allowOne(
+      "allow",
+      ADAS,
+      "100",
+      storesWith({ "capture:reading": atNth(5, benWhileAsleep) }),
+    );
     expect(said).toContain("Metaphor was set up in another session meanwhile");
     bensStands();
   });
@@ -898,7 +920,7 @@ describe("a renewal still keeping its grant as an off gives up on the lock", () 
     ["a forget", false],
   ] as const)("keeps nothing once capture is off: %s, set up: %s", async (what, setUp) => {
     if (setUp) await setup("", ADAS, "100");
-    else await controls("allow", ADAS, "100", { setupOffered: false });
+    else await allowOne("allow", ADAS, "100");
     type(ADAS, "100");
     const writing = gate();
     const go = gate();
@@ -1002,7 +1024,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   /** Ben signs in for capture alone, and types. */
   async function bensAllow(): Promise<void> {
     lockGoesStale();
-    const said = await controls("allow", BENS, "200", { setupOffered: false });
+    const said = await allowOne("allow", BENS, "200");
     expect(said).toContain("Automatic capture is on.");
     bens = JSON.parse(kept.get("capture") ?? "{}").clientId;
     type(BENS, "200");
@@ -1034,7 +1056,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
     system: Partial<Backend> = {},
     { unnoted = false } = {},
   ) {
-    await controls("allow", ADAS, "100", { setupOffered: false });
+    await allowOne("allow", ADAS, "100");
     type(ADAS, "100");
     let later = Date.now() + HOUR_LATER;
     const store = new GrantStore(dataDir, {
@@ -1199,7 +1221,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
       await renewing(what, fetch, {}, { unnoted: true });
       expect([kept.has("capture"), signedIn(dataDir)]).toEqual([true, false]);
       const opened = server.authorizeUrls.length;
-      await controls("allow", ADAS, "100", { setupOffered: false });
+      await allowOne("allow", ADAS, "100");
       expect(server.authorizeUrls.length).toBe(opened + 1);
     },
   );
@@ -1225,7 +1247,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   );
 
   it("leaves no ended sign-in for `recall allow` to find", async () => {
-    await controls("recall allow", ADAS, "100", { setupOffered: false });
+    await allowOne("recall allow", ADAS, "100");
     const store = storesWith({ "recall:write": offPartWay("recall") })("recall");
     const later = Date.now() + HOUR_LATER;
     expect(await refreshRecall({ dataDir, store, now: () => later })).toBe("off");
@@ -1245,7 +1267,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
         expect(takeLock(dataDir, Date.now(), lock)).toBeDefined();
       },
     });
-    const said = await controls(allow, ADAS, "100", { setupOffered: false, storeOf });
+    const said = await allowOne(allow, ADAS, "100", storeOf);
     expect(said).toContain("Another session is using the sign-in. Run");
     expect([kept.has(use), existsSync(join(dataDir, file)), live()]).toEqual([false, false, []]);
   });
@@ -1330,9 +1352,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   ] as const)(
     "keeps %s signed in for one person asleep as it is renewed",
     async (slot, lock, renew) => {
-      await (slot === "tools"
-        ? setup("", ADAS, "100")
-        : controls("recall allow", ADAS, "100", { setupOffered: false }));
+      await (slot === "tools" ? setup("", ADAS, "100") : allowOne("recall allow", ADAS, "100"));
       const outcome = await renew({
         dataDir,
         store: storesWith()(slot),
@@ -1347,9 +1367,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
     ["recall", RECALL_LOCK, refreshRecall],
     ["tools", TOOLS_LOCK, renewTools],
   ] as const)("keeps no renewed %s sign-in over one it can't read", async (slot, lock, renew) => {
-    await (slot === "tools"
-      ? setup("", ADAS, "100")
-      : controls("recall allow", ADAS, "100", { setupOffered: false }));
+    await (slot === "tools" ? setup("", ADAS, "100") : allowOne("recall allow", ADAS, "100"));
     let theirs: string | undefined;
     const store = new GrantStore(dataDir, {
       slot,
@@ -1367,9 +1385,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
         const old = new Date(Date.now() - LOCK_STALE_MS - 1000);
         utimesSync(join(dataDir, lock), old, old);
         if (slot === "recall") await alone("recall off", ownClock());
-        await (slot === "tools"
-          ? setup("", BENS, "200")
-          : controls("recall allow", BENS, "200", { setupOffered: false }));
+        await (slot === "tools" ? setup("", BENS, "200") : allowOne("recall allow", BENS, "200"));
         theirs = kept.get(slot);
       }),
     });
@@ -1419,11 +1435,11 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
             },
           },
         });
-      const said = await controls(allow, ADAS, "100", { setupOffered: false, storeOf });
+      const said = await allowOne(allow, ADAS, "100", storeOf);
       expect(said).toContain("Your keychain didn't keep the sign-in");
       expect([kept.has(slot), live()]).toEqual([false, []]);
       const pages = server.authorizeUrls.length;
-      expect(await controls(allow, ADAS, "100", { setupOffered: false })).toContain(" is on.");
+      expect(await allowOne(allow, ADAS, "100")).toContain(" is on.");
       expect([server.authorizeUrls.length, liveIn(slot)]).toEqual([pages + 1, true]);
     },
   );
@@ -1445,11 +1461,11 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
       [`${use}:write`]: async () => {
         const old = new Date(Date.now() - LOCK_STALE_MS - 1000);
         utimesSync(join(dataDir, lock), old, old);
-        expect(await controls(allow, BENS, "200", { setupOffered: false })).toContain(" is on.");
+        expect(await allowOne(allow, BENS, "200")).toContain(" is on.");
         bensToken = server.issued.at(-1)?.refreshToken;
       },
     });
-    const said = await controls(allow, ADAS, "100", { setupOffered: false, storeOf });
+    const said = await allowOne(allow, ADAS, "100", storeOf);
     expect(said).toContain("Another session is using the sign-in. Run");
     const noted = use === "capture" ? SIGNED_IN_FILE : RECALL_SIGNED_IN_FILE;
     expect([kept.has(use), existsSync(join(dataDir, noted))]).toEqual([false, false]);
@@ -1458,13 +1474,13 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   });
 
   it("recall's renewal that lands over the next person's", async () => {
-    await controls("recall allow", ADAS, "100", { setupOffered: false });
+    await allowOne("recall allow", ADAS, "100");
     const store = storesWith({
       "recall:write": async () => {
         await alone("recall off", ownClock());
         const old = new Date(Date.now() - LOCK_STALE_MS - 1000);
         utimesSync(join(dataDir, RECALL_LOCK), old, old);
-        await controls("recall allow", BENS, "200", { setupOffered: false });
+        await allowOne("recall allow", BENS, "200");
       },
     })("recall");
     const later = Date.now() + HOUR_LATER;
@@ -1477,7 +1493,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   });
 
   it("deletes a sign-in and leaves the next person's noted", async () => {
-    await controls("allow", ADAS, "100", { setupOffered: false });
+    await allowOne("allow", ADAS, "100");
     const lock = takeLock(dataDir, Date.now(), LOCK_FILE);
     const store = storesWith({ "capture:read": atNth(1, bensAllow) })("capture");
     expect(await store.removeSurely(Date.now(), () => lock?.held() === true)).toBe(false);

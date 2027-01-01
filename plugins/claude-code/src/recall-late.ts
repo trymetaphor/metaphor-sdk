@@ -282,10 +282,12 @@ export async function runLate(request: LateRequest, context: LateContext): Promi
   try {
     // Before the question leaves the machine.
     if (!on()) return "off";
+    // Asked again once the sign-in is read, with `mine`: someone else may have signed in from this chat
+    // while this process slept, and the question isn't theirs.
     const signal = AbortSignal.any([replaced.signal, late]);
     const got = await ask(
       request.question,
-      { ...context, now: clock(), requestKey: request.token, mayAsk: on },
+      { ...context, now: clock(), requestKey: request.token, mayAsk: () => on() && mine() },
       signal,
       late,
     );

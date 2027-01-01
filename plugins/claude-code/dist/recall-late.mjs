@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   src/recall-cache.ts 15ed2575834d87750d45b6e13326de8cd8c7760f
-//   src/recall-late.ts 74aac2f38795fc2a448c939ab3c6da101124be32
+//   src/recall-cache.ts e0e1bb4f8782b72a0e2bf4bd1b13690236c52339
+//   src/recall-late.ts 7c337cf25ea4c52c4c7799970675ae9d120b07ee
 
-import { A as cutLine, C as signInNow, Ct as readChecked, St as posix, T as stillSignedIn, bt as discardCached, j as fitLines, k as writeWhole, o as ask, vt as cacheDir, xt as madeCacheDir, y as recallOn, yt as discard } from "./recall.mjs";
+import { A as cutLine, C as signInNow, T as stillSignedIn, _t as readChecked, ft as cacheDir, gt as posix, ht as madeCacheDir, j as fitLines, k as writeWhole, mt as discardCached, o as ask, pt as discard, y as recallOn } from "./recall.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, ftruncateSync, linkSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
@@ -151,6 +151,16 @@ function clearRecallContent(dataDir, keepSignIn = false) {
 		discard(join(root, SAYS_WHY_FILE));
 	}
 	discard(join(root, HOOKS_DIR));
+}
+/** Whether no line, carried or brief, and no note of whose they are is kept, as after a clear. */
+function recallContentGone(dataDir) {
+	const root = cacheDir(dataDir);
+	if (root === void 0) return true;
+	return [
+		CARRY_DIR,
+		BRIEF_DIR,
+		GRANT_ID_FILE
+	].every((name) => lstatSync(join(root, name), { throwIfNoEntry: false }) === void 0);
 }
 /**
 * A mark's form: the time it was made, a point and 20 random digits. A release before wrote the
@@ -585,7 +595,7 @@ async function runLate(request, context) {
 			...context,
 			now: clock(),
 			requestKey: request.token,
-			mayAsk: on
+			mayAsk: () => on() && mine()
 		}, signal, late);
 		if (got.kind === "failed" && got.erasedUnder !== void 0) {
 			erased(dataDir, grantIdOf(got.erasedUnder));
@@ -629,5 +639,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { useGrantId as A, noteSaysWhy as C, removeCached as D, readCacheText as E, saysWhy as O, noteFirstGrantId as S, readBrief as T, forgetMark as _, eraseChecks as a, hooksDir as b, newLateToken as c, HOOKS_DIR as d, LATE_DIR as f, dropCarry as g, currentGrantId as h, dropLate as i, takeCarry as k, noteTurn as l, clearRecallContent as m, claimLate as n, erased as o, briefFailedAt as p, clearedAround as r, forgotten as s, awaitVerdict as t, runLate as u, forgotSince as v, putBrief as w, noteBriefFailed as x, grantIdOf as y };
+export { takeCarry as A, noteSaysWhy as C, recallContentGone as D, readCacheText as E, removeCached as O, noteFirstGrantId as S, readBrief as T, forgetMark as _, eraseChecks as a, hooksDir as b, newLateToken as c, HOOKS_DIR as d, LATE_DIR as f, dropCarry as g, currentGrantId as h, dropLate as i, useGrantId as j, saysWhy as k, noteTurn as l, clearRecallContent as m, claimLate as n, erased as o, briefFailedAt as p, clearedAround as r, forgotten as s, awaitVerdict as t, runLate as u, forgotSince as v, putBrief as w, noteBriefFailed as x, grantIdOf as y };
 //# sourceMappingURL=recall-late.mjs.map

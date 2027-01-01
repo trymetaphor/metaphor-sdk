@@ -25,6 +25,7 @@ export const EXAMPLE_HOST: Host = {
   assistant: "Example",
   product: "Example",
   command: "node <plugin>/dist/command.mjs",
+  newChat: "Start a new chat",
   attended: (env) => env[ATTENDED_ENV] === "1",
 };
 

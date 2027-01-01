@@ -220,7 +220,7 @@ describe("keeping the grants together", () => {
     const chains = keychains();
     const grants = await connectAll(dataDir, { ...options(), storeOf: chains.storeOf });
     expect(await chains.read()).toEqual({
-      tools: grants.tools.refreshToken,
+      tools: grants.tools?.refreshToken,
       recall: grants.recall?.refreshToken,
       capture: grants.capture?.refreshToken,
     });
@@ -237,7 +237,7 @@ describe("keeping the grants together", () => {
     const old = refreshTokens();
     const next = await connectAll(dataDir, { ...options(), storeOf: chains.storeOf });
     expect(server.revoked.toSorted()).toEqual(old.toSorted());
-    expect((await chains.read()).tools).toBe(next.tools.refreshToken);
+    expect((await chains.read()).tools).toBe(next.tools?.refreshToken);
   });
 
   it("ends the old grant of a thing the person left off, which may be another person's", async () => {
@@ -324,11 +324,11 @@ describe("keeping the grants together", () => {
     );
     chains.locked.clear();
     expect(await chains.read()).toEqual({
-      tools: first.tools.refreshToken,
+      tools: first.tools?.refreshToken,
       recall: first.recall?.refreshToken,
       capture: first.capture?.refreshToken,
     });
-    expect(server.revoked).not.toContain(first.tools.refreshToken);
+    expect(server.revoked).not.toContain(first.tools?.refreshToken);
   });
 
   it("never opens the browser while a kept grant can't be read", async () => {

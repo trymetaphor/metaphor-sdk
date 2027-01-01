@@ -4,26 +4,26 @@
 //   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
 //   src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
 //   src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
-//   src/capture.ts 17fe952d45ae10380e2b1e8bc14d308a3107891b
+//   src/capture.ts 946f647b8753fa5592422d5117839d26b39a23bd
 //   src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   src/host.ts d7ad9a01e2250920d9e960d0e983b735dbdbba2a
+//   src/host.ts f0f877440a65e6f3c6f19d749446b377738e2dfd
 //   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
-//   src/ledger.ts ab558f4006f00efffeff53179cee6bb464a3fde1
+//   src/ledger.ts 6ed77f68a0d67af96306ca3ff6867e0dcb87db74
 //   src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
 //   src/oauth.ts 4098ed8cbdf1743b8d5edcf28f89922ee7adf192
 //   src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
 //   src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
 //   src/policy.ts 405bdb8d8cb49cb306b8d22522170219f818644b
 //   src/send.ts 99d0f28a01d5917e95471da2b42e9801797a9ec1
-//   src/sender.ts 97af6a87698a6258765df52eabeb0a4a31d0b358
-//   src/signed-in-since.ts c8a06ea3a0b8209e63be2ac89f38c5a5ff400ae9
+//   src/sender.ts 6f6f4e071537809f945c5b5bf89b975437d046d8
+//   src/signed-in-since.ts c8fa03938cd42ba985ecbe5c9ae54aa2339ea867
 //   src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   src/token-store.ts 70e1d69d866141d8b9097565d65087031c7b2f31
+//   src/token-store.ts fc5c1699a3ba2b19bbecfbd3b2476147c82c0241
 //   src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
-//   src/version.ts 3842a7d7e087b994fef9fe5ae28510502861d4f7
+//   src/version.ts 4f48d43106c86915a1f3296ee60d2eee847d9c51
 
-import { A as MAX_CAPTURE_COUNT, D as isTurnKey, E as conversationId, O as turnKey, _ as spoolPrompt, b as unspoolSent, c as count, f as dropOthers, g as spool, i as SENT_COUNTS, k as CAPTURE_ANCHOR, l as countDropped, o as answeredCounts, p as enforceCaps, u as deleteSpool, v as spooled, x as writeAtomic, y as takeCounts } from "./spool.mjs";
+import { A as turnKey, C as writeAtomic, M as MAX_CAPTURE_COUNT, O as conversationId, S as waitingHere, _ as spool, b as takeCounts, d as deleteSpool, i as SENT_COUNTS, j as CAPTURE_ANCHOR, k as isTurnKey, l as count, m as enforceCaps, o as addLine, p as dropOthers, s as answeredCounts, u as countDropped, v as spoolPrompt, x as unspoolSent, y as spooled } from "./spool.mjs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -999,6 +999,7 @@ const CLAUDE_CODE = {
 	assistant: "Claude",
 	product: "Claude Code",
 	command: "/metaphor:capture",
+	newChat: "Type /clear or start a new chat",
 	attended,
 	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
 	marksPastes,
@@ -1012,539 +1013,6 @@ function host() {
 /** Names the host for the rest of this process. Entry points call it first. */
 function useHost(next) {
 	current = next;
-}
-
-// src/signed-in-since.ts
-const SINCE_FILE = "signed-in-since.json";
-function markOf(raw) {
-	if (typeof raw !== "object" || raw === null) return void 0;
-	const id = Reflect.get(raw, "id");
-	const at = Reflect.get(raw, "at");
-	const client = Reflect.get(raw, "client");
-	const pid = Reflect.get(raw, "pid");
-	const started = Reflect.get(raw, "started");
-	const sessions = Reflect.get(raw, "sessions");
-	if (typeof id !== "string" || id.length === 0) return void 0;
-	if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return void 0;
-	if (typeof client !== "string" || client.length === 0) return void 0;
-	if (!Array.isArray(sessions)) return void 0;
-	if (pid !== void 0 || started !== void 0) {
-		if (typeof pid !== "string" || typeof started !== "number") return void 0;
-	}
-	return {
-		id,
-		at,
-		client,
-		...typeof pid === "string" && typeof started === "number" ? {
-			pid,
-			started
-		} : {},
-		sessions: sessions.filter((each) => typeof each === "string")
-	};
-}
-function read(dataDir) {
-	const path = join(dataDir, SINCE_FILE);
-	try {
-		if (!lstatSync(path).isFile()) return "unreadable";
-		return markOf(JSON.parse(readFileSync(path, "utf8"))) ?? "unreadable";
-	} catch (error) {
-		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
-	}
-}
-const write = (dataDir, mark) => writeAtomic(join(dataDir, SINCE_FILE), JSON.stringify(mark));
-/** The mark's ID, undefined when setup never ran here, or "unreadable". */
-function signInMark(dataDir) {
-	const mark = read(dataDir);
-	if (mark === "none") return void 0;
-	return mark === "unreadable" ? mark : mark.id;
-}
-/** The sign-in setup made: its mark's ID and its client. */
-function signInOf(dataDir) {
-	const mark = read(dataDir);
-	return typeof mark === "string" ? mark : {
-		id: mark.id,
-		client: mark.client
-	};
-}
-/** Whether a grant of `client` may be used here: any may until setup has run, then its own alone. */
-function mayUseClient(dataDir, client) {
-	const now = signInOf(dataDir);
-	if (now === "unreadable") return now;
-	return now === "none" || now.client === client;
-}
-/**
-* Marks a new sign-in, before any of it is kept. A first one too: nobody can tell here whether the
-* sessions already open are the same person's.
-*/
-function markSignIn(dataDir, now, client, by) {
-	const pid = by.env?.CLAUDE_PID;
-	const started = by.env === void 0 ? void 0 : host().agentStarted?.(by.env);
-	write(dataDir, {
-		id: randomUUID(),
-		at: now,
-		client,
-		...pid === void 0 || started === void 0 ? {} : {
-			pid,
-			started
-		},
-		sessions: by.session === void 0 ? [] : [by.session]
-	});
-}
-/** Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now. */
-function mayUseSignIn(dataDir, session, env) {
-	const mark = read(dataDir);
-	if (mark === "none") return true;
-	if (mark === "unreadable") return false;
-	const started = host().agentStarted?.(env);
-	if (started === void 0) return mark.sessions.includes(session);
-	if (started >= mark.at) return true;
-	if (mark.started === void 0) return mark.sessions.includes(session);
-	return mark.pid === env.CLAUDE_PID && mark.started === started;
-}
-/**
-* Whether the agent `env` names may use the memory tools' sign-in kept now. Claude Code doesn't
-* tell the tools' helper which session asks, so where neither setup nor the helper can say when its
-* agent started (Windows) every agent is let in: kept out, the tools would never work there. Where
-* setup could, an agent whose start can't be read is kept out. Where only the helper can, setup's
-* own window can't be told from one open before it, and both are kept out.
-*
-* With no mark, none is let in: only setup keeps a tools sign-in, so its mark was deleted, as with
-* the data folder of a plugin that was removed, and the keychain can't say whose it is.
-*/
-function mayUseTools(dataDir, env) {
-	const mark = read(dataDir);
-	if (typeof mark === "string") return false;
-	const started = host().agentStarted?.(env);
-	if (started === void 0) return mark.started === void 0;
-	return started >= mark.at || mark.pid === env.CLAUDE_PID && mark.started === started;
-}
-/** Whether mayUseTools lets in every window whose start it can't tell, as setup couldn't its own. */
-function toolsServeAll(dataDir) {
-	const mark = read(dataDir);
-	return typeof mark !== "string" && mark.started === void 0;
-}
-/**
-* Notes a session that starts as a new one, where the agent's own start isn't known. Two that start
-* at once may lose one of the notes: that session stays quiet until it is started again.
-*/
-function noteNewSession(dataDir, session, env) {
-	const first = read(dataDir);
-	if (typeof first === "string") return;
-	if (host().agentStarted?.(env) !== void 0) return;
-	const mark = read(dataDir);
-	if (typeof mark === "string" || mark.id !== first.id || mark.sessions.includes(session)) return;
-	write(dataDir, {
-		...mark,
-		sessions: [...mark.sessions, session].slice(-200)
-	});
-}
-
-// src/ledger.ts
-const LEDGER_DIR = "sessions";
-/** A ledger not written for this long is deleted. */
-const LEDGER_MAX_AGE_MS = 2592e6;
-/** One ledger stops growing here: about 17,000 turns. Keys past it can't be forgotten by session. */
-const MAX_LEDGER_BYTES = 3145728;
-/** Keys taken by a forget-session that has not finished. */
-const TAKING_SUFFIX = ".taking";
-const FILE_MODE = 384;
-const DIR_MODE = 448;
-function ledgerDir(dataDir) {
-	mkdirSync(dataDir, {
-		recursive: true,
-		mode: DIR_MODE
-	});
-	const dir = join(dataDir, LEDGER_DIR);
-	mkdirSync(dir, {
-		recursive: true,
-		mode: DIR_MODE
-	});
-	const stat = lstatSync(dir);
-	if (!stat.isDirectory()) throw new Error("The ledger is not a directory");
-	if ((stat.mode & 511) !== DIR_MODE) chmodSync(dir, DIR_MODE);
-	return dir;
-}
-const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex");
-/** The end of the name of each ledger kept under the sign-in `under`, setup's mark. */
-const endOf = (under) => under === void 0 ? ".log" : `.${digest(under).slice(0, 16)}.log`;
-const hashOf = (session) => typeof session === "string" ? digest(session) : session.hash;
-/** Whether `kept` is the session `session`, by its ID or its hash. */
-function sameSession(session, kept) {
-	return digest(session) === hashOf(kept);
-}
-const fileOf = (session, under) => `${hashOf(session)}${endOf(under)}`;
-/** A ledger's name: its session's hash, then what endOf gives. */
-const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
-/** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
-function record(dataDir, session, key, under) {
-	append(dataDir, session, key, under);
-}
-const TOLD = "told ";
-/**
-* Notes that the person had been told before they sent the prompt `key`. False when it can't be
-* written: the turn then goes without the fields, and is still kept.
-*/
-function recordTold(dataDir, session, key) {
-	try {
-		append(dataDir, session, `${TOLD}${key}`, signInMark(dataDir));
-		return true;
-	} catch {
-		return false;
-	}
-}
-/** Whether recordTold noted `key`. False when it can't be read, or a forget took it. */
-function wasTold(dataDir, session, key) {
-	return linesOf(dataDir, session).includes(`${TOLD}${key}`);
-}
-const SAID = "said ";
-/**
-* Claims `key` for the prompt `words` names, under the sign-in `under`: `mine` for the first to ask,
-* `again` for that prompt's hook run once more, and `taken` once another prompt has it. The first
-* line in the file wins, so of two hooks at once one gets the key and the other sees it taken. `unknown`
-* when the ledger takes no line, full or not writable, and so can't say.
-*/
-function claimKey(dataDir, session, key, words, under) {
-	const start = `${SAID}${key} `;
-	const holderIn = (lines) => lines.find((line) => line.startsWith(start))?.slice(start.length);
-	const lines = linesOf(dataDir, session, under);
-	const taken = linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${TAKING_SUFFIX}`));
-	const before = holderIn([
-		...taken,
-		...askedOf(dataDir, session, under),
-		...lines
-	]);
-	if (before !== void 0) return before === words ? "again" : "taken";
-	if (lines.includes(key) || taken.includes(key)) return "taken";
-	try {
-		if (!append(dataDir, session, `${SAID}${key} ${words}`, under)) return "unknown";
-	} catch {
-		return "unknown";
-	}
-	const now = holderIn(linesOf(dataDir, session, under));
-	return now === void 0 || now === words ? "mine" : "taken";
-}
-/**
-* Beside a ledger: the prompts sent under its sign-in, those that had no turn kept too, and the
-* `said` lines of those forgotten.
-*/
-const ASKED_SUFFIX = ".asked";
-/** Notes that the prompt `key` was sent under the sign-in `under`. */
-function recordAsked(dataDir, session, key, under) {
-	append(dataDir, session, key, under, ASKED_SUFFIX);
-}
-/**
-* Whether the prompt `key` was sent under the sign-in `under`. Turning capture off and signing in
-* anew delete the notes, so with no setup mark they still tell one sign-in from the next. A forget
-* leaves them.
-*/
-function wasAsked(dataDir, session, key, under) {
-	return askedOf(dataDir, session, under).includes(key);
-}
-const askedOf = (dataDir, session, under) => linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${ASKED_SUFFIX}`));
-/** Holds the last prompt of a session sent under a sign-in that is over: its key, and nothing more. */
-const EARLIER_SUFFIX = ".earlier";
-/** By then the turn is long over. */
-const EARLIER_MAX_AGE_MS = 864e5;
-/**
-* Whether the turn of the prompt `key` began under a sign-in that is over. A message sent into it
-* since shares its key (Claude Code), and its one reply answers both.
-*/
-function beganEarlier(dataDir, session, key) {
-	return linesIn(join(dataDir, LEDGER_DIR, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key);
-}
-/**
-* Ends every note of recordAsked, before someone signs in. Each session's last prompt is kept as an
-* earlier sign-in's: only its turn may still run, so only its reply could come later.
-*/
-function dropAsked(dataDir) {
-	const dir = join(dataDir, LEDGER_DIR);
-	if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return;
-	const last = /* @__PURE__ */ new Map();
-	const asked = readdirSync(dir).filter((name) => name.endsWith(ASKED_SUFFIX));
-	for (const name of asked) {
-		const key = linesIn(join(dir, name)).filter(isTurnKey).at(-1);
-		const hash = name.slice(0, name.indexOf("."));
-		if (key !== void 0) last.set(hash, [...last.get(hash) ?? [], key]);
-	}
-	for (const [hash, keys] of last) writeAtomic(join(dir, `${hash}${EARLIER_SUFFIX}`), keys.map((key) => `${key}\n`).join(""));
-	for (const name of asked) rmSync(join(dir, name), { force: true });
-}
-const START = /^start (\d{1,16})$/;
-/** Notes that `session` was started or resumed at `at`. */
-function recordStart(dataDir, session, at) {
-	append(dataDir, session, `start ${at}`, signInMark(dataDir));
-}
-/** When `session` was last started, or undefined with no start that can be read. */
-function startedAt(dataDir, session) {
-	const last = linesOf(dataDir, session).flatMap((line) => START.exec(line)?.[1] ?? []).at(-1);
-	return last === void 0 ? void 0 : Number(last);
-}
-function linesOf(dataDir, session, under = signInMark(dataDir)) {
-	return linesIn(join(dataDir, LEDGER_DIR, fileOf(session, under)));
-}
-function linesIn(path) {
-	try {
-		return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
-	} catch {
-		return [];
-	}
-}
-/** Adds `line`, and says whether there was room for it. `suffix` names a file beside the ledger. */
-function append(dataDir, session, line, under, suffix = "") {
-	const path = join(ledgerDir(dataDir), `${fileOf(session, under)}${suffix}`);
-	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
-	try {
-		const stat = fstatSync(fd);
-		if (!stat.isFile()) throw new Error("A ledger is not a file");
-		if (stat.size >= 3145728) return false;
-		writeSync(fd, `${line}\n`);
-		return true;
-	} finally {
-		closeSync(fd);
-	}
-}
-function keysIn(path) {
-	return [...new Set(linesIn(path).filter(isTurnKey))];
-}
-/** The lines of `lines` that say which prompt has a key of `keys`. */
-const saidOf = (lines, keys) => lines.filter((line) => line.startsWith(SAID) && keys.has(line.split(" ")[1] ?? ""));
-/** In a file of taken keys: when the ledger they came from was begun. */
-const BEGAN = /^began (\d{1,16})$/m;
-/**
-* Writes the keys a forget took, with when their ledger was begun, as this file is newer, and with
-* the lines of `lines` that say which prompt has each. Without those, a prompt whose hook runs again
-* before the forget is done would get a key the forget doesn't know, and be saved after it.
-*/
-function writeTaking(path, keys, lines, began) {
-	const all = [
-		...began === void 0 ? [] : [`began ${Math.floor(began)}`],
-		...new Set(saidOf(lines, keys)),
-		...keys
-	];
-	writeAtomic(path, all.map((line) => `${line}\n`).join(""));
-}
-/**
-* Takes `session`'s ledger for a forget, and returns its keys, each once. The ledger is moved
-* aside first, so a hook that spools meanwhile starts a new one and no key is lost. Keys taken by
-* a forget that never finished are taken again. Only the holder of the sender lock calls this.
-*/
-function takeKeys(dataDir, session, under) {
-	const dir = ledgerDir(dataDir);
-	const name = fileOf(session, under);
-	const taking = join(dir, `${name}${TAKING_SUFFIX}`);
-	const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
-	const began = ledgerBegan(dataDir, session, under);
-	try {
-		renameSync(join(dir, name), part);
-	} catch {}
-	const keys = /* @__PURE__ */ new Set([...keysIn(taking), ...keysIn(part)]);
-	if (keys.size === 0) {
-		rmSync(part, { force: true });
-		rmSync(taking, { force: true });
-		return [];
-	}
-	writeTaking(taking, keys, [...linesIn(taking), ...linesIn(part)], began);
-	rmSync(part, { force: true });
-	return [...keys];
-}
-/** Takes `forgotten` out of the keys taken for `session`'s forget; the file goes once empty. */
-function forgotten(dataDir, session, keys, under) {
-	const taking = join(ledgerDir(dataDir), `${fileOf(session, under)}${TAKING_SUFFIX}`);
-	const gone = new Set(keys);
-	const left = new Set(keysIn(taking).filter((key) => !gone.has(key)));
-	const began = beganAt(taking);
-	for (const line of saidOf(linesIn(taking), gone)) append(dataDir, session, line, under, ASKED_SUFFIX);
-	if (left.size === 0) rmSync(taking, { force: true });
-	else writeTaking(taking, left, linesIn(taking), began);
-}
-/** The keys `session` spooled under the sign-in `under`, taken by a forget or not. */
-function keysOf(dataDir, session, under) {
-	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
-	return /* @__PURE__ */ new Set([...keysIn(path), ...keysIn(`${path}${TAKING_SUFFIX}`)]);
-}
-/** How many keys `session` has to forget under the sign-in kept now, taken or not. */
-function countKeys(dataDir, session) {
-	return keysOf(dataDir, session, signInMark(dataDir)).size;
-}
-/** Marks a session forgotten from outside it. Holds nothing. */
-const FORGOTTEN_SUFFIX = ".forgotten";
-const forgottenMark = (dataDir, session) => join(dataDir, LEDGER_DIR, `${hashOf(session)}${FORGOTTEN_SUFFIX}`);
-/**
-* Marks `session` forgotten while a turn of it may still run, as when the forget comes from a
-* terminal: that turn's reply may repeat what was forgotten, so it isn't kept (capture.ts).
-*/
-function markForgotten(dataDir, session) {
-	ledgerDir(dataDir);
-	writeAtomic(forgottenMark(dataDir, session), "");
-}
-/** Whether `session` was forgotten since its last prompt. */
-function wasForgotten(dataDir, session) {
-	return existsSync(forgottenMark(dataDir, session));
-}
-/** Ends markForgotten: a prompt sent after the forget starts a turn of its own. */
-function clearForgotten(dataDir, session) {
-	if (wasForgotten(dataDir, session)) rmSync(forgottenMark(dataDir, session), { force: true });
-}
-/** When the ledger at `path` was begun, by what a forget noted or else by the file. */
-function beganAt(path) {
-	try {
-		const stat = lstatSync(path);
-		if (!stat.isFile()) return void 0;
-		const noted = path.endsWith(TAKING_SUFFIX) ? BEGAN.exec(readFileSync(path, "utf8")) : null;
-		if (noted?.[1] !== void 0) return Number(noted[1]);
-		return stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs;
-	} catch {
-		return;
-	}
-}
-/** When the ledger of `session` under the sign-in `under` was begun, or undefined with none. */
-function ledgerBegan(dataDir, session, under) {
-	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
-	const began = [path, `${path}${TAKING_SUFFIX}`].flatMap((file) => beganAt(file) ?? []);
-	return began.length === 0 ? void 0 : Math.min(...began);
-}
-/** How much of a session's hash a person types to name it. */
-const CODE_LENGTH = 12;
-/** Whether `word` could be a session's code, or more or less of its hash than that. */
-const isSessionCode = (word) => /^[0-9a-f]{8,64}$/i.test(word);
-/**
-* The sessions with keys to forget under the sign-in kept now, taken or not, or with a turn in
-* `held`, oldest first. Reads only, and follows no link.
-*/
-function sessionsToForget(dataDir, held = []) {
-	const kept = keptSessions(dataDir);
-	for (const { session, at } of held) {
-		const hash = digest(session);
-		const before = kept.get(hash);
-		kept.set(hash, {
-			turns: (before?.turns ?? 0) + 1,
-			at: Math.max(before?.at ?? 0, at)
-		});
-	}
-	return [...kept].map(([hash, { turns, at }]) => ({
-		hash,
-		code: hash.slice(0, CODE_LENGTH),
-		turns,
-		at
-	})).sort((a, b) => a.at - b.at);
-}
-/** Each session with keys to forget, by its hash. */
-function keptSessions(dataDir) {
-	const dir = join(dataDir, LEDGER_DIR);
-	const end = endOf(signInMark(dataDir));
-	let names;
-	try {
-		if (!lstatSync(dir).isDirectory()) return /* @__PURE__ */ new Map();
-		names = readdirSync(dir);
-	} catch {
-		return /* @__PURE__ */ new Map();
-	}
-	const found = /* @__PURE__ */ new Map();
-	for (const name of names) {
-		if (NAME.exec(name)?.[1] !== end) continue;
-		const path = join(dir, name);
-		const keys = keysIn(path);
-		if (keys.length === 0) continue;
-		let at;
-		try {
-			at = lstatSync(path).mtimeMs;
-		} catch {
-			continue;
-		}
-		const hash = name.slice(0, 64);
-		const before = found.get(hash);
-		found.set(hash, {
-			keys: /* @__PURE__ */ new Set([...before?.keys ?? [], ...keys]),
-			at: Math.max(before?.at ?? 0, at)
-		});
-	}
-	return new Map([...found].map(([hash, { keys, at }]) => [hash, {
-		turns: keys.size,
-		at
-	}]));
-}
-/**
-* The keys of every ledger under the sign-in `under` written in the last `maxAgeMs`, taken or not,
-* newest first: the ledgers by when they were last written, and each one's keys from its last line
-* back. At most `limit`, each once; `more` says keys were left out past it, or that the ledgers'
-* place is not a directory. Reads only, and follows no link.
-* Run when capture is turned off, under the sender lock, to take back the turns still waiting.
-*/
-function recentKeys(dataDir, now, maxAgeMs, limit, under) {
-	const dir = join(dataDir, LEDGER_DIR);
-	let names;
-	try {
-		if (!lstatSync(dir).isDirectory()) return {
-			keys: [],
-			more: true
-		};
-		names = readdirSync(dir);
-	} catch {
-		return {
-			keys: [],
-			more: false
-		};
-	}
-	const ledgers = [];
-	for (const name of names) {
-		if (NAME.exec(name)?.[1] !== endOf(under)) continue;
-		const path = join(dir, name);
-		try {
-			const stat = lstatSync(path);
-			if (stat.isFile() && now - stat.mtimeMs <= maxAgeMs) ledgers.push({
-				path,
-				at: stat.mtimeMs
-			});
-		} catch {}
-	}
-	ledgers.sort((a, b) => b.at - a.at);
-	const keys = /* @__PURE__ */ new Set();
-	for (const { path } of ledgers) for (const key of keysIn(path).reverse()) {
-		if (keys.has(key)) continue;
-		if (keys.size === limit) return {
-			keys: [...keys],
-			more: true
-		};
-		keys.add(key);
-	}
-	return {
-		keys: [...keys],
-		more: false
-	};
-}
-/** Deletes every ledger not written for LEDGER_MAX_AGE_MS. */
-function pruneLedgers(dataDir, now) {
-	let names;
-	try {
-		names = readdirSync(join(dataDir, LEDGER_DIR));
-	} catch {
-		return;
-	}
-	for (const name of names) {
-		const path = join(dataDir, LEDGER_DIR, name);
-		try {
-			const most = name.endsWith(EARLIER_SUFFIX) ? EARLIER_MAX_AGE_MS : LEDGER_MAX_AGE_MS;
-			if (now - lstatSync(path).mtimeMs > most) rmSync(path, { force: true });
-		} catch {}
-	}
-}
-/** Deletes every ledger, but for what dropAsked keeps. Run when the person turns capture off. */
-function deleteLedgers(dataDir) {
-	const dir = join(dataDir, LEDGER_DIR);
-	try {
-		dropAsked(dataDir);
-	} finally {
-		const names = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : [];
-		const kept = names.filter((name) => name.endsWith(EARLIER_SUFFIX));
-		if (kept.length === 0) rmSync(dir, {
-			recursive: true,
-			force: true
-		});
-		for (const name of names) if (!kept.includes(name)) rmSync(join(dir, name), {
-			recursive: true,
-			force: true
-		});
-	}
 }
 
 // src/policy.ts
@@ -1979,9 +1447,772 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 	};
 }
 
+// src/signed-in-since.ts
+const SINCE_FILE = "signed-in-since.json";
+/** Each chat's tie: a file named by a hash of the chat's ID, which holds its sign-in's mark. */
+const CHATS_DIR = "chats";
+/** The mark of each first sign-in that was never kept, one on a line. */
+const NOT_KEPT_FILE = "signed-in-not-kept";
+/** A tie this old is dropped. The chat then counts as one with none. */
+const TIE_MAX_AGE_MS = 31536e6;
+function markOf(raw) {
+	if (typeof raw !== "object" || raw === null) return void 0;
+	const id = Reflect.get(raw, "id");
+	const from = Reflect.get(raw, "from");
+	const first = Reflect.get(raw, "first");
+	const at = Reflect.get(raw, "at");
+	const client = Reflect.get(raw, "client");
+	const pid = Reflect.get(raw, "pid");
+	const started = Reflect.get(raw, "started");
+	const sessions = Reflect.get(raw, "sessions");
+	if (typeof id !== "string" || id.length === 0) return void 0;
+	if (from !== void 0 && from !== "allow") return void 0;
+	if (first !== void 0 && first !== true) return void 0;
+	if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return void 0;
+	if (typeof client !== "string" || client.length === 0) return void 0;
+	if (!Array.isArray(sessions)) return void 0;
+	if (pid !== void 0 || started !== void 0) {
+		if (typeof pid !== "string" || typeof started !== "number") return void 0;
+	}
+	return {
+		id,
+		...from === void 0 ? {} : { from },
+		...first === void 0 ? {} : { first },
+		at,
+		client,
+		...typeof pid === "string" && typeof started === "number" ? {
+			pid,
+			started
+		} : {},
+		sessions: sessions.filter((each) => typeof each === "string")
+	};
+}
+function read(dataDir) {
+	const path = join(dataDir, SINCE_FILE);
+	try {
+		if (!lstatSync(path).isFile()) return "unreadable";
+		return markOf(JSON.parse(readFileSync(path, "utf8"))) ?? "unreadable";
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
+	}
+}
+const write = (dataDir, mark) => writeAtomic(join(dataDir, SINCE_FILE), JSON.stringify(mark));
+/** The mark's ID, undefined when no page signed anyone in here, or "unreadable". */
+function signInMark(dataDir) {
+	const mark = read(dataDir);
+	if (mark === "none") return void 0;
+	return mark === "unreadable" ? mark : mark.id;
+}
+/** Which page the sign-in kept now came from: setup's, for everything, or `allow`'s. */
+function markedBy(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark === "string" ? mark : mark.from ?? "setup";
+}
+/** The sign-in kept now: its mark's ID and its client. */
+function signInOf(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark === "string" ? mark : {
+		id: mark.id,
+		client: mark.client
+	};
+}
+/** Whether a grant of `client` may be used here: any may until setup has run, then its own alone. */
+function mayUseClient(dataDir, client) {
+	const now = signInOf(dataDir);
+	if (now === "unreadable") return now;
+	return now === "none" || now.client === client;
+}
+/** When the sign-in marked now was marked, undefined with no mark that can be read. */
+function markedAt(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark === "string" ? void 0 : mark.at;
+}
+/** The marks that noteNotKept noted. A note that can't be read names none, which keeps chats quiet. */
+function notKept(dataDir) {
+	const path = join(dataDir, NOT_KEPT_FILE);
+	try {
+		if (!lstatSync(path).isFile()) return /* @__PURE__ */ new Set();
+		return new Set(readFileSync(path, "utf8").split("\n"));
+	} catch {
+		return /* @__PURE__ */ new Set();
+	}
+}
+const tieFile = (dataDir, session) => join(dataDir, CHATS_DIR, createHash("sha256").update(session).digest("hex"));
+/**
+* The mark of the sign-in `session` is tied to, or "none", as where that sign-in was never kept. A tie
+* that can't be read is to no sign-in.
+*/
+function tieOf(dataDir, session) {
+	const path = tieFile(dataDir, session);
+	try {
+		if (!lstatSync(path).isFile()) return "unreadable";
+		const mark = readFileSync(path, "utf8");
+		return notKept(dataDir).has(mark) ? "none" : mark;
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
+	}
+}
+function tie(dataDir, session, mark) {
+	mkdirSync(join(dataDir, CHATS_DIR), {
+		recursive: true,
+		mode: 448
+	});
+	writeAtomic(tieFile(dataDir, session), mark);
+}
+/** The name of each tie's file, or "unreadable" where their folder can't be listed. */
+function tieNames(dataDir) {
+	try {
+		return readdirSync(join(dataDir, CHATS_DIR));
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? [] : "unreadable";
+	}
+}
+/**
+* Whether a tie is kept, which tells of a sign-in whose mark is gone. So does a folder that can't be
+* read. A tie to a sign-in that was never kept tells of none.
+*/
+const hasTies = (dataDir) => {
+	const names = tieNames(dataDir);
+	if (names === "unreadable") return true;
+	const failed = notKept(dataDir);
+	if (failed.size === 0) return names.length > 0;
+	return names.some((name) => {
+		try {
+			return !failed.has(readFileSync(join(dataDir, CHATS_DIR, name), "utf8"));
+		} catch {
+			return true;
+		}
+	});
+};
+/** Whether a sign-in is marked, other than one that was never kept. */
+const hasMark = (dataDir) => {
+	const mark = read(dataDir);
+	return mark !== "none" && (mark === "unreadable" || !notKept(dataDir).has(mark.id));
+};
+/** What stands where the ties' folder goes: that folder, nothing, or something else. */
+function tiesFolder(dataDir) {
+	const path = join(dataDir, CHATS_DIR);
+	if (lstatSync(path, { throwIfNoEntry: false }) === void 0) return "none";
+	return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true ? "folder" : "damaged";
+}
+/**
+* Makes room for a new sign-in's ties: takes away what stands in their folder's place, and what isn't
+* a file where `session`'s own goes. Every other tie that can't be read stays, and keeps its chat
+* quiet. A chat whose tie went with the folder has none, and is quiet too: this is never the first
+* sign-in here (hasTies).
+*/
+function mendTies(dataDir, session) {
+	if (tiesFolder(dataDir) === "damaged") rmSync(join(dataDir, CHATS_DIR), { force: true });
+	if (session === void 0) return;
+	const path = tieFile(dataDir, session);
+	if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true) rmSync(path, {
+		recursive: true,
+		force: true
+	});
+}
+/** What every sign-in leaves, also one made before there were marks and ended since. */
+const SETTINGS = [CONFIG_FILE, RECALL_CONFIG_FILE];
+/** Whether anything here tells that someone has signed in on this computer. */
+const signedInBefore = (dataDir) => hasMark(dataDir) || SETTINGS.some((name) => lstatSync(join(dataDir, name), { throwIfNoEntry: false }) !== void 0) || hasTies(dataDir);
+function pruneTies(dataDir, now) {
+	const names = tieNames(dataDir);
+	if (names === "unreadable") return;
+	for (const name of names) {
+		const path = join(dataDir, CHATS_DIR, name);
+		const found = lstatSync(path, { throwIfNoEntry: false });
+		if (found?.isFile() && now - found.mtimeMs > 31536e6) rmSync(path, { force: true });
+	}
+}
+/**
+* Marks a new sign-in, before any of it is kept. A first one too: nobody can tell here whether the
+* sessions already open are the same person's. `replaces` says that it takes the place of one kept.
+*/
+function markSignIn(dataDir, now, client, by, from, replaces = false) {
+	const id = randomUUID();
+	if (from === "allow") {
+		const first = !replaces && !signedInBefore(dataDir);
+		const { session } = by;
+		const was = session === void 0 ? void 0 : tieOf(dataDir, session);
+		mendTies(dataDir, session);
+		pruneTies(dataDir, now);
+		if (session !== void 0) tie(dataDir, session, id);
+		try {
+			write(dataDir, {
+				id,
+				from,
+				...first ? { first } : {},
+				at: now,
+				client,
+				sessions: []
+			});
+		} catch (error) {
+			if (session !== void 0 && was === "none") rmSync(tieFile(dataDir, session), { force: true });
+			else if (session !== void 0 && was !== void 0 && was !== "unreadable") tie(dataDir, session, was);
+			throw error;
+		}
+		return;
+	}
+	const pid = by.env?.CLAUDE_PID;
+	const started = by.env === void 0 ? void 0 : host().agentStarted?.(by.env);
+	write(dataDir, {
+		id,
+		at: now,
+		client,
+		...pid === void 0 || started === void 0 ? {} : {
+			pid,
+			started
+		},
+		sessions: by.session === void 0 ? [] : [by.session]
+	});
+}
+/**
+* Notes that the first sign-in, marked `id`, was never kept: no one has signed in here yet, so the next
+* sign-in is the first, and a chat tied to this one is free to use it. Any other mark is left out. Run
+* only once none of its grants is kept. It only adds a line, so it does no harm however late it runs.
+*/
+function noteNotKept(dataDir, id) {
+	const mark = read(dataDir);
+	if (typeof mark === "string" || mark.id !== id || mark.first !== true) return;
+	addLine(dataDir, NOT_KEPT_FILE, id);
+}
+/**
+* Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now.
+* `began` is when the chat was made, for an agent that says so, such as OpenCode.
+*/
+function mayUseSignIn(dataDir, session, env, began) {
+	const mark = read(dataDir);
+	if (mark === "none") return true;
+	if (mark === "unreadable") return false;
+	if (mark.from === "allow") return tieOf(dataDir, session) === mark.id || began !== void 0 && began > mark.at;
+	const started = host().agentStarted?.(env);
+	if (started === void 0) return mark.sessions.includes(session);
+	if (started >= mark.at) return true;
+	if (mark.started === void 0) return mark.sessions.includes(session);
+	return mark.pid === env.CLAUDE_PID && mark.started === started;
+}
+/**
+* Whether the agent `env` names may use the memory tools' sign-in kept now. Claude Code doesn't
+* tell the tools' helper which session asks, so where neither setup nor the helper can say when its
+* agent started (Windows) every agent is let in: kept out, the tools would never work there. Where
+* setup could, an agent whose start can't be read is kept out. Where only the helper can, setup's
+* own window can't be told from one open before it, and both are kept out.
+*
+* After `allow`, none is let in: its page signs in no tools here. With no mark, none either: only
+* setup keeps a tools sign-in, so its mark was deleted, as with the data folder of a plugin that was
+* removed, and the keychain can't say whose it is.
+*/
+function mayUseTools(dataDir, env) {
+	const mark = read(dataDir);
+	if (typeof mark === "string" || mark.from === "allow") return false;
+	const started = host().agentStarted?.(env);
+	if (started === void 0) return mark.started === void 0;
+	return started >= mark.at || mark.pid === env.CLAUDE_PID && mark.started === started;
+}
+/** Whether mayUseTools lets in every window whose start it can't tell, as setup couldn't its own. */
+function toolsServeAll(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark !== "string" && mark.from === void 0 && mark.started === void 0;
+}
+/**
+* Ties a chat to the sign-in `allow` keeps now, unless it is tied to one already. One that is `old`,
+* resumed or forked, is tied only to the first sign-in made here: after another, nobody can tell
+* under whose it began. `began` is when the hook that says so started: one that was running before
+* they signed in tells of a chat from before.
+*
+* An agent also resumes chats by itself, as after an update, and its hook doesn't say so: that can't
+* move a chat with a tie. Nor does it name the chat a fork was made from, so a fork has no tie.
+*/
+function tieChat(dataDir, session, began, old = false) {
+	const mark = read(dataDir);
+	if (typeof mark === "string" || mark.from !== "allow" || began <= mark.at) return;
+	if (old && mark.first !== true) return;
+	if (tieOf(dataDir, session) !== "none") return;
+	tie(dataDir, session, mark.id);
+}
+/**
+* Ties a chat with no tie to the sign-in marked `under`, as the person asks from it with `allow`. One
+* tied to another sign-in keeps that. Returns whether it did.
+*/
+function joinChat(dataDir, session, under) {
+	const mark = read(dataDir);
+	if (typeof mark === "string" || mark.from !== "allow" || mark.id !== under) return false;
+	if (tieOf(dataDir, session) !== "none") return false;
+	tie(dataDir, session, under);
+	return true;
+}
+/** When this process started: a hook's, just after what it tells of. */
+const processStart = () => Math.floor(performance.timeOrigin);
+/**
+* Whether a "startup" comes from an agent that was running as `allow` signed someone in. Claude Code
+* also runs this hook for a plugin it loads into an open session, so the chat may be from before. Where
+* no one can say when the agent started (Windows), it counts as a new chat.
+*/
+function joinedLate(dataDir, source, env) {
+	const mark = read(dataDir);
+	if (source !== "startup" || typeof mark === "string" || mark.from !== "allow") return false;
+	const started = host().agentStarted?.(env);
+	return started !== void 0 && started <= mark.at;
+}
+/**
+* What the start of a session, told by a hook that began at `began`, means for the sign-in kept now.
+* `kept` says whether one is kept, or on its way in (token-store.ts signInKept). A chat begun while
+* nobody is signed in is no one's: tied to the last sign-in, `allow` run in it later couldn't let it
+* in.
+*/
+function noteBegun(dataDir, start, env, began, kept) {
+	const { session, source } = start;
+	if (kept && source !== "compact" && source !== "other" && !joinedLate(dataDir, source, env)) tieChat(dataDir, session, began, source === "resume" || source === "fork");
+	if (source === "startup") noteNewSession(dataDir, session, env);
+}
+/**
+* Notes a session that starts as a new one after setup, where the agent's own start isn't known. Two
+* that start at once may lose one of the notes: that session stays quiet until it is started again.
+*/
+function noteNewSession(dataDir, session, env) {
+	const first = read(dataDir);
+	if (typeof first === "string" || first.from === "allow") return;
+	if (host().agentStarted?.(env) !== void 0) return;
+	const mark = read(dataDir);
+	if (typeof mark === "string" || mark.id !== first.id || mark.sessions.includes(session)) return;
+	write(dataDir, {
+		...mark,
+		sessions: [...mark.sessions, session].slice(-200)
+	});
+}
+
+// src/ledger.ts
+const LEDGER_DIR = "sessions";
+/** A ledger not written for this long is deleted. */
+const LEDGER_MAX_AGE_MS = 2592e6;
+/** One ledger stops growing here: about 17,000 turns. Keys past it can't be forgotten by session. */
+const MAX_LEDGER_BYTES = 3145728;
+/** Keys taken by a forget-session that has not finished. */
+const TAKING_SUFFIX = ".taking";
+const FILE_MODE = 384;
+const DIR_MODE = 448;
+function ledgerDir(dataDir) {
+	mkdirSync(dataDir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	const dir = join(dataDir, LEDGER_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	const stat = lstatSync(dir);
+	if (!stat.isDirectory()) throw new Error("The ledger is not a directory");
+	if ((stat.mode & 511) !== DIR_MODE) chmodSync(dir, DIR_MODE);
+	return dir;
+}
+const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+/** The end of the name of each ledger kept under the sign-in `under`, setup's mark. */
+const endOf = (under) => under === void 0 ? ".log" : `.${digest(under).slice(0, 16)}.log`;
+const hashOf = (session) => typeof session === "string" ? digest(session) : session.hash;
+/** Whether `kept` is the session `session`, by its ID or its hash. */
+function sameSession(session, kept) {
+	return digest(session) === hashOf(kept);
+}
+const fileOf = (session, under) => `${hashOf(session)}${endOf(under)}`;
+/** A ledger's name: its session's hash, then what endOf gives. */
+const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
+/** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
+function record(dataDir, session, key, under) {
+	append(dataDir, session, key, under);
+}
+const TOLD = "told ";
+/**
+* Notes that the person had been told before they sent the prompt `key`. False when it can't be
+* written: the turn then goes without the fields, and is still kept.
+*/
+function recordTold(dataDir, session, key) {
+	try {
+		append(dataDir, session, `${TOLD}${key}`, signInMark(dataDir));
+		return true;
+	} catch {
+		return false;
+	}
+}
+/** Whether recordTold noted `key`. False when it can't be read, or a forget took it. */
+function wasTold(dataDir, session, key) {
+	return linesOf(dataDir, session).includes(`${TOLD}${key}`);
+}
+const SAID = "said ";
+/**
+* Claims `key` for the prompt `words` names, under the sign-in `under`: `mine` for the first to ask,
+* `again` for that prompt's hook run once more, and `taken` once another prompt has it. The first
+* line in the file wins, so of two hooks at once one gets the key and the other sees it taken. `unknown`
+* when the ledger takes no line, full or not writable, and so can't say.
+*/
+function claimKey(dataDir, session, key, words, under) {
+	const start = `${SAID}${key} `;
+	const holderIn = (lines) => lines.find((line) => line.startsWith(start))?.slice(start.length);
+	const lines = linesOf(dataDir, session, under);
+	const taken = linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${TAKING_SUFFIX}`));
+	const before = holderIn([
+		...taken,
+		...askedOf(dataDir, session, under),
+		...lines
+	]);
+	if (before !== void 0) return before === words ? "again" : "taken";
+	if (lines.includes(key) || taken.includes(key)) return "taken";
+	try {
+		if (!append(dataDir, session, `${SAID}${key} ${words}`, under)) return "unknown";
+	} catch {
+		return "unknown";
+	}
+	const now = holderIn(linesOf(dataDir, session, under));
+	return now === void 0 || now === words ? "mine" : "taken";
+}
+/**
+* Beside a ledger: the prompts sent under its sign-in, those that had no turn kept too, and the
+* `said` lines of those forgotten.
+*/
+const ASKED_SUFFIX = ".asked";
+/** Notes that the prompt `key` was sent under the sign-in `under`. */
+function recordAsked(dataDir, session, key, under) {
+	append(dataDir, session, key, under, ASKED_SUFFIX);
+}
+/**
+* Whether the prompt `key` was sent under the sign-in `under`. Turning capture off and signing in
+* anew delete the notes, so with no setup mark they still tell one sign-in from the next. A forget
+* leaves them.
+*/
+function wasAsked(dataDir, session, key, under) {
+	return askedOf(dataDir, session, under).includes(key);
+}
+const askedOf = (dataDir, session, under) => linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${ASKED_SUFFIX}`));
+/** Holds a session's last prompts that the sign-in kept now may not have: their keys, and nothing more. */
+const EARLIER_SUFFIX = ".earlier";
+/** By then the turn is long over. */
+const EARLIER_MAX_AGE_MS = 864e5;
+/**
+* Whether the turn of the prompt `key` began under a sign-in other than `under`. A message sent into it
+* since shares its key (Claude Code), and its one reply answers both. A sign-in ends the notes of the
+* last one, but a hook that was running then can still write one after.
+*/
+function beganEarlier(dataDir, session, key, under) {
+	const dir = join(dataDir, LEDGER_DIR);
+	if (linesIn(join(dir, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key)) return true;
+	if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return false;
+	const own = `${fileOf(session, under)}${ASKED_SUFFIX}`;
+	return readdirSync(dir).some((name) => name.startsWith(digest(session)) && name.endsWith(ASKED_SUFFIX) && name !== own && linesIn(join(dir, name)).includes(key));
+}
+/**
+* Notes that the prompt `key` was typed where the sign-in kept now isn't for the chat: whoever signs in
+* from it next, or lets it in, may send a message into the same turn.
+*/
+function recordEarlier(dataDir, session, key) {
+	const dir = join(dataDir, LEDGER_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	if (!lstatSync(dir).isDirectory()) return;
+	keepEarlier(join(dir, `${digest(session)}${EARLIER_SUFFIX}`), [key]);
+}
+function keepEarlier(path, keys) {
+	const all = [.../* @__PURE__ */ new Set([...linesIn(path).filter(isTurnKey), ...keys])].slice(-20);
+	writeAtomic(path, all.map((key) => `${key}\n`).join(""));
+}
+/**
+* Ends every note of recordAsked, before someone signs in. Each session's last prompts are kept as an
+* earlier sign-in's: only their turns may still run, so only their replies could come later.
+*/
+function dropAsked(dataDir) {
+	const dir = join(dataDir, LEDGER_DIR);
+	if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return;
+	const last = /* @__PURE__ */ new Map();
+	const asked = readdirSync(dir).filter((name) => name.endsWith(ASKED_SUFFIX));
+	for (const name of asked) {
+		const keys = linesIn(join(dir, name)).filter(isTurnKey).slice(-20);
+		const hash = name.slice(0, name.indexOf("."));
+		if (keys.length > 0) last.set(hash, [...last.get(hash) ?? [], ...keys]);
+	}
+	for (const [hash, keys] of last) keepEarlier(join(dir, `${hash}${EARLIER_SUFFIX}`), keys);
+	for (const name of asked) rmSync(join(dir, name), { force: true });
+}
+const START = /^start (\d{1,16})$/;
+/** Notes that `session` was started or resumed at `at`. */
+function recordStart(dataDir, session, at) {
+	append(dataDir, session, `start ${at}`, signInMark(dataDir));
+}
+/** When `session` was last started, or undefined with no start that can be read. */
+function startedAt(dataDir, session) {
+	const last = linesOf(dataDir, session).flatMap((line) => START.exec(line)?.[1] ?? []).at(-1);
+	return last === void 0 ? void 0 : Number(last);
+}
+function linesOf(dataDir, session, under = signInMark(dataDir)) {
+	return linesIn(join(dataDir, LEDGER_DIR, fileOf(session, under)));
+}
+function linesIn(path) {
+	try {
+		return lstatSync(path).isFile() ? readFileSync(path, "utf8").split("\n") : [];
+	} catch {
+		return [];
+	}
+}
+/** Adds `line`, and says whether there was room for it. `suffix` names a file beside the ledger. */
+function append(dataDir, session, line, under, suffix = "") {
+	const path = join(ledgerDir(dataDir), `${fileOf(session, under)}${suffix}`);
+	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, FILE_MODE);
+	try {
+		const stat = fstatSync(fd);
+		if (!stat.isFile()) throw new Error("A ledger is not a file");
+		if (stat.size >= 3145728) return false;
+		writeSync(fd, `${line}\n`);
+		return true;
+	} finally {
+		closeSync(fd);
+	}
+}
+function keysIn(path) {
+	return [...new Set(linesIn(path).filter(isTurnKey))];
+}
+/** The lines of `lines` that say which prompt has a key of `keys`. */
+const saidOf = (lines, keys) => lines.filter((line) => line.startsWith(SAID) && keys.has(line.split(" ")[1] ?? ""));
+/** In a file of taken keys: when the ledger they came from was begun. */
+const BEGAN = /^began (\d{1,16})$/m;
+/**
+* Writes the keys a forget took, with when their ledger was begun, as this file is newer, and with
+* the lines of `lines` that say which prompt has each. Without those, a prompt whose hook runs again
+* before the forget is done would get a key the forget doesn't know, and be saved after it.
+*/
+function writeTaking(path, keys, lines, began) {
+	const all = [
+		...began === void 0 ? [] : [`began ${Math.floor(began)}`],
+		...new Set(saidOf(lines, keys)),
+		...keys
+	];
+	writeAtomic(path, all.map((line) => `${line}\n`).join(""));
+}
+/**
+* Takes `session`'s ledger for a forget, and returns its keys, each once. The ledger is moved
+* aside first, so a hook that spools meanwhile starts a new one and no key is lost. Keys taken by
+* a forget that never finished are taken again. Only the holder of the sender lock calls this.
+*/
+function takeKeys(dataDir, session, under) {
+	const dir = ledgerDir(dataDir);
+	const name = fileOf(session, under);
+	const taking = join(dir, `${name}${TAKING_SUFFIX}`);
+	const part = join(dir, `.${randomBytes(8).toString("hex")}.part`);
+	const began = ledgerBegan(dataDir, session, under);
+	try {
+		renameSync(join(dir, name), part);
+	} catch {}
+	const keys = /* @__PURE__ */ new Set([...keysIn(taking), ...keysIn(part)]);
+	if (keys.size === 0) {
+		rmSync(part, { force: true });
+		rmSync(taking, { force: true });
+		return [];
+	}
+	writeTaking(taking, keys, [...linesIn(taking), ...linesIn(part)], began);
+	rmSync(part, { force: true });
+	return [...keys];
+}
+/** Takes `forgotten` out of the keys taken for `session`'s forget; the file goes once empty. */
+function forgotten(dataDir, session, keys, under) {
+	const taking = join(ledgerDir(dataDir), `${fileOf(session, under)}${TAKING_SUFFIX}`);
+	const gone = new Set(keys);
+	const left = new Set(keysIn(taking).filter((key) => !gone.has(key)));
+	const began = beganAt(taking);
+	for (const line of saidOf(linesIn(taking), gone)) append(dataDir, session, line, under, ASKED_SUFFIX);
+	if (left.size === 0) rmSync(taking, { force: true });
+	else writeTaking(taking, left, linesIn(taking), began);
+}
+/** The keys `session` spooled under the sign-in `under`, taken by a forget or not. */
+function keysOf(dataDir, session, under) {
+	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
+	return /* @__PURE__ */ new Set([...keysIn(path), ...keysIn(`${path}${TAKING_SUFFIX}`)]);
+}
+/** How many keys `session` has to forget under the sign-in kept now, taken or not. */
+function countKeys(dataDir, session) {
+	return keysOf(dataDir, session, signInMark(dataDir)).size;
+}
+/** Marks a session forgotten from outside it. Holds nothing. */
+const FORGOTTEN_SUFFIX = ".forgotten";
+const forgottenMark = (dataDir, session) => join(dataDir, LEDGER_DIR, `${hashOf(session)}${FORGOTTEN_SUFFIX}`);
+/**
+* Marks `session` forgotten while a turn of it may still run, as when the forget comes from a
+* terminal: that turn's reply may repeat what was forgotten, so it isn't kept (capture.ts).
+*/
+function markForgotten(dataDir, session) {
+	ledgerDir(dataDir);
+	writeAtomic(forgottenMark(dataDir, session), "");
+}
+/** Whether `session` was forgotten since its last prompt. */
+function wasForgotten(dataDir, session) {
+	return existsSync(forgottenMark(dataDir, session));
+}
+/** Ends markForgotten: a prompt sent after the forget starts a turn of its own. */
+function clearForgotten(dataDir, session) {
+	if (wasForgotten(dataDir, session)) rmSync(forgottenMark(dataDir, session), { force: true });
+}
+/** When the ledger at `path` was begun, by what a forget noted or else by the file. */
+function beganAt(path) {
+	try {
+		const stat = lstatSync(path);
+		if (!stat.isFile()) return void 0;
+		const noted = path.endsWith(TAKING_SUFFIX) ? BEGAN.exec(readFileSync(path, "utf8")) : null;
+		if (noted?.[1] !== void 0) return Number(noted[1]);
+		return stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs;
+	} catch {
+		return;
+	}
+}
+/** When the ledger of `session` under the sign-in `under` was begun, or undefined with none. */
+function ledgerBegan(dataDir, session, under) {
+	const path = join(dataDir, LEDGER_DIR, fileOf(session, under));
+	const began = [path, `${path}${TAKING_SUFFIX}`].flatMap((file) => beganAt(file) ?? []);
+	return began.length === 0 ? void 0 : Math.min(...began);
+}
+/** How much of a session's hash a person types to name it. */
+const CODE_LENGTH = 12;
+/** Whether `word` could be a session's code, or more or less of its hash than that. */
+const isSessionCode = (word) => /^[0-9a-f]{8,64}$/i.test(word);
+/**
+* The sessions with keys to forget under the sign-in kept now, taken or not, or with a turn in
+* `held`, oldest first. Reads only, and follows no link.
+*/
+function sessionsToForget(dataDir, held = []) {
+	const kept = keptSessions(dataDir);
+	for (const { session, at } of held) {
+		const hash = digest(session);
+		const before = kept.get(hash);
+		kept.set(hash, {
+			turns: (before?.turns ?? 0) + 1,
+			at: Math.max(before?.at ?? 0, at)
+		});
+	}
+	return [...kept].map(([hash, { turns, at }]) => ({
+		hash,
+		code: hash.slice(0, CODE_LENGTH),
+		turns,
+		at
+	})).sort((a, b) => a.at - b.at);
+}
+/** Each session with keys to forget, by its hash. */
+function keptSessions(dataDir) {
+	const dir = join(dataDir, LEDGER_DIR);
+	const end = endOf(signInMark(dataDir));
+	let names;
+	try {
+		if (!lstatSync(dir).isDirectory()) return /* @__PURE__ */ new Map();
+		names = readdirSync(dir);
+	} catch {
+		return /* @__PURE__ */ new Map();
+	}
+	const found = /* @__PURE__ */ new Map();
+	for (const name of names) {
+		if (NAME.exec(name)?.[1] !== end) continue;
+		const path = join(dir, name);
+		const keys = keysIn(path);
+		if (keys.length === 0) continue;
+		let at;
+		try {
+			at = lstatSync(path).mtimeMs;
+		} catch {
+			continue;
+		}
+		const hash = name.slice(0, 64);
+		const before = found.get(hash);
+		found.set(hash, {
+			keys: /* @__PURE__ */ new Set([...before?.keys ?? [], ...keys]),
+			at: Math.max(before?.at ?? 0, at)
+		});
+	}
+	return new Map([...found].map(([hash, { keys, at }]) => [hash, {
+		turns: keys.size,
+		at
+	}]));
+}
+/**
+* The keys of every ledger under the sign-in `under` written in the last `maxAgeMs`, taken or not,
+* newest first: the ledgers by when they were last written, and each one's keys from its last line
+* back. At most `limit`, each once; `more` says keys were left out past it, or that the ledgers'
+* place is not a directory. Reads only, and follows no link.
+* Run when capture is turned off, under the sender lock, to take back the turns still waiting.
+*/
+function recentKeys(dataDir, now, maxAgeMs, limit, under) {
+	const dir = join(dataDir, LEDGER_DIR);
+	let names;
+	try {
+		if (!lstatSync(dir).isDirectory()) return {
+			keys: [],
+			more: true
+		};
+		names = readdirSync(dir);
+	} catch {
+		return {
+			keys: [],
+			more: false
+		};
+	}
+	const ledgers = [];
+	for (const name of names) {
+		if (NAME.exec(name)?.[1] !== endOf(under)) continue;
+		const path = join(dir, name);
+		try {
+			const stat = lstatSync(path);
+			if (stat.isFile() && now - stat.mtimeMs <= maxAgeMs) ledgers.push({
+				path,
+				at: stat.mtimeMs
+			});
+		} catch {}
+	}
+	ledgers.sort((a, b) => b.at - a.at);
+	const keys = /* @__PURE__ */ new Set();
+	for (const { path } of ledgers) for (const key of keysIn(path).reverse()) {
+		if (keys.has(key)) continue;
+		if (keys.size === limit) return {
+			keys: [...keys],
+			more: true
+		};
+		keys.add(key);
+	}
+	return {
+		keys: [...keys],
+		more: false
+	};
+}
+/** Deletes every ledger not written for LEDGER_MAX_AGE_MS. */
+function pruneLedgers(dataDir, now) {
+	let names;
+	try {
+		names = readdirSync(join(dataDir, LEDGER_DIR));
+	} catch {
+		return;
+	}
+	for (const name of names) {
+		const path = join(dataDir, LEDGER_DIR, name);
+		try {
+			const most = name.endsWith(EARLIER_SUFFIX) ? EARLIER_MAX_AGE_MS : LEDGER_MAX_AGE_MS;
+			if (now - lstatSync(path).mtimeMs > most) rmSync(path, { force: true });
+		} catch {}
+	}
+}
+/** Deletes every ledger, but for what dropAsked keeps. Run when the person turns capture off. */
+function deleteLedgers(dataDir) {
+	const dir = join(dataDir, LEDGER_DIR);
+	try {
+		dropAsked(dataDir);
+	} finally {
+		const names = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : [];
+		const kept = names.filter((name) => name.endsWith(EARLIER_SUFFIX));
+		if (kept.length === 0) rmSync(dir, {
+			recursive: true,
+			force: true
+		});
+		for (const name of names) if (!kept.includes(name)) rmSync(join(dir, name), {
+			recursive: true,
+			force: true
+		});
+	}
+}
+
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.13";
+const PLUGIN_VERSION = "0.1.14";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -2491,6 +2722,15 @@ function noteAsked(dataDir, session, key, mark) {
 		recordAsked(dataDir, session, key, mark);
 	} catch {}
 }
+/** Notes a prompt that no sign-in kept now may have, for its reply. */
+function noteEarlier(dataDir, input, now) {
+	if (input.kind !== "prompt" || input.turn === void 0) return;
+	if (host().promptsShareTurn !== true) return;
+	pruneLedgers(dataDir, now);
+	try {
+		recordEarlier(dataDir, input.session, turnKey(input.session, input.turn, "user"));
+	} catch {}
+}
 /** Whether the prompt `key`, typed under `mark`, still waits to be sent. */
 const waits = (dataDir, key, mark) => spooled(dataDir).some((turn) => turn.key === key && turn.under === mark);
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
@@ -2504,10 +2744,14 @@ function handle(input, at) {
 		if (isOff(dataDir, controls) || !signedIn(dataDir)) deleteSpool(dataDir);
 		else enforceCaps(dataDir, now);
 		pruneLedgers(dataDir, now);
+		if (signedInBefore(dataDir)) noteEarlier(dataDir, input, now);
 		return "done";
 	}
 	const mark = signInMark(dataDir);
-	if ("session" in input && !mayUseSignIn(dataDir, input.session, env)) return "done";
+	if ("session" in input && !mayUseSignIn(dataDir, input.session, env, at.sessionStarted)) {
+		noteEarlier(dataDir, input, now);
+		return "done";
+	}
 	switch (input.kind) {
 		case "subagent-reply":
 			count(dataDir, "skipped_subagent");
@@ -2529,6 +2773,7 @@ function handle(input, at) {
 			const verdict = decide(input, controls, env, home, now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
+				if (verdict.skip === "paused" || verdict.skip === "denied") noteEarlier(dataDir, input, now);
 				return "done";
 			}
 			if (input.turn === void 0) {
@@ -2541,7 +2786,7 @@ function handle(input, at) {
 			const running = role === "user" && wasAsked(dataDir, session, asked, mark);
 			if (role === "user") noteAsked(dataDir, session, asked, mark);
 			else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
-			else if (beganEarlier(dataDir, session, asked)) return "done";
+			else if (beganEarlier(dataDir, session, asked, mark)) return "done";
 			const cleaned = clean(input.text, role);
 			if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) clearForgotten(dataDir, session);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
@@ -3190,6 +3435,8 @@ const OLDER_RECALL_SIGNED_IN_FILE = "recall-signed-in";
 const RECALL_WARNED_FILE = "recall-grant-file-warned";
 const TOOLS_GRANT_FILE = "tools-grant.json";
 const TOOLS_SIGNED_IN_FILE = "tools-signed-in";
+/** Whether setup signed the memory tools in here, by its note. */
+const toolsSignedIn = (dataDir) => existsSync(join(dataDir, TOOLS_SIGNED_IN_FILE));
 const TOOLS_WARNED_FILE = "tools-grant-file-warned";
 const CAPTURE_LOST_FILE = "capture-lost";
 const RECALL_LOST_FILE = "recall-lost";
@@ -3230,6 +3477,8 @@ const SLOTS = {
 };
 /** Whether a recall grant is kept, without opening the keychain. */
 const recallSignedIn = (dataDir) => noted(dataDir, RECALL_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE, RECALL_GRANT_FILE);
+/** The lock the memory tools' grant is renewed and replaced under. A page's sign-in holds it too. */
+const TOOLS_LOCK = "tools.lock";
 /**
 * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
 * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
@@ -4147,9 +4396,9 @@ async function claimSpend(dataDir, token, now, kept) {
 const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 /**
 * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
-* holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
-* process has exited, is taken over through removeStale, by the one taker that claims it: the
-* claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
+* holding a random id, this process's pid and when it was taken. One not touched for LOCK_STALE_MS,
+* or whose process has exited, is taken over through removeStale, by the one taker that claims it:
+* the claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
 * takes a lock of another name in the same way, such as one another agent's plugin refreshes its
 * recall grant under.
 *
@@ -4163,7 +4412,8 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 	const id = randomBytes(16).toString("hex");
 	const record = JSON.stringify({
 		id,
-		pid: process.pid
+		pid: process.pid,
+		at: now
 	});
 	const lock = {
 		held: () => readLock(path)?.text === record,
@@ -4205,6 +4455,18 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 		} finally {
 			removeOwn(claimed, record);
 		}
+	}
+}
+/** When the lock `name` was taken, undefined where it is left over (stale), or doesn't say. */
+function lockTakenAt(dataDir, name) {
+	const lock = readLock(join(dataDir, name));
+	if (lock === void 0 || stale(lock, Date.now())) return void 0;
+	try {
+		const raw = JSON.parse(lock.text);
+		const at = typeof raw === "object" && raw !== null ? Reflect.get(raw, "at") : void 0;
+		return typeof at === "number" ? at : void 0;
+	} catch {
+		return;
 	}
 }
 function paused(exclusions, now) {
@@ -4354,6 +4616,7 @@ async function runSender(options) {
 	const lock = takeLock(dataDir, now());
 	if (lock === void 0) return "locked";
 	const started = now();
+	const limitMs = options.limitMs ?? 12e4;
 	/** A grant this run renewed that the keychain hasn't taken yet. */
 	let unkept;
 	try {
@@ -4388,12 +4651,13 @@ async function runSender(options) {
 			unkept = void 0;
 			return true;
 		};
+		if (options.passWait === true && readState(dataDir).notBefore > 0) writeState(dataDir, FRESH);
 		let sent = 0;
 		let requests = 0;
 		let withContext = true;
 		for (;;) {
 			const ran = now() - started;
-			if (ran < 0 || ran > 12e4) return "out-of-time";
+			if (ran < 0 || ran > limitMs) return "out-of-time";
 			if (!lock.held()) return "locked";
 			lock.touch(now());
 			const controls = readControls(dataDir);
@@ -4405,7 +4669,7 @@ async function runSender(options) {
 			const state = readState(dataDir);
 			const wait = state.notBefore - now();
 			if (wait > 0 && wait <= 2 * 36e5) {
-				if (now() - started + wait > 12e4) return "waiting";
+				if (now() - started + wait > limitMs) return "waiting";
 				await sleep(wait);
 				continue;
 			}
@@ -4549,6 +4813,32 @@ async function runSender(options) {
 	}
 }
 /**
+* How long a new sign-in goes on sending the turns of the last one. A request under way then still has
+* its own time (REQUEST_TIMEOUT_MS): cut off, a turn the server kept would be said to be deleted.
+*/
+const SEND_FIRST_MS = 1e4;
+const SEND_FIRST_POLL_MS = 250;
+/**
+* Sends what waits under the sign-in kept now, just before another replaces it. Returns whether turns
+* were deleted unsent: the server had ended the sign-in, or turned capture off. What else couldn't go
+* still waits. An earlier wait to try again is passed over: there is no later run to send these.
+*/
+async function sendBeforeReplaced(options) {
+	const { dataDir } = options;
+	const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+	if (!waitingHere(dataDir)) return false;
+	for (let waited = 0;; waited += SEND_FIRST_POLL_MS) {
+		const outcome = await runSender({
+			...options,
+			limitMs: SEND_FIRST_MS,
+			passWait: true
+		});
+		if (outcome === "signed-out" || outcome === "capture-off") return true;
+		if (outcome !== "locked" || waited >= 1e4) return false;
+		await sleep(SEND_FIRST_POLL_MS);
+	}
+}
+/**
 * Keeps `grant`, which a run renewed and couldn't keep at once. Left out, the next run would spend the
 * old refresh token again, and the server would end the sign-in. One turned off or replaced since is
 * ended. "unkept" leaves it to the caller, to use for a while and then end.
@@ -4571,5 +4861,5 @@ async function keepLate({ dataDir, store, fetch: fetchFn = fetch, sleep }, lock,
 	}
 }
 
-export { toldLine as $, answerIn as A, sessionsToForget as At, revoke as B, useHost as Bt, recallSignedIn as C, dropAsked as Ct, RECALL_SCOPE as D, markForgotten as Dt, RECALL_REQUESTED_SCOPE as E, ledgerBegan as Et, originOf as F, mayUseTools as Ft, dataDirOf as G, signIn as H, callerPid as Ht, pkcePair as I, noteNewSession as It, turnOff as J, handle as K, refresh as L, signInMark as Lt, discover as M, markSignIn as Mt, exchange as N, mayUseClient as Nt, REQUESTED_SCOPE as O, recentKeys as Ot, newState as P, mayUseSignIn as Pt, readTold as Q, register as R, toolsServeAll as Rt, keepRenewal as S, deleteLedgers as St, PRODUCTION_ORIGIN as T, isSessionCode as Tt, listenLoopback as U, clean as Ut, saidNo as V, mayBeRead as Vt, openBrowser as W, stripImagePlaceholders as Wt, forgetTold as X, canTell as Y, markTold as Z, GrantUnreadableError as _, remotesNeeded as _t, holdSpend as a, request as at, SHORT_KEEP_WAITS_MS as b, turnedOff as bt, readState as c, CONFIG_FILE as ct, runSender as d, RECALL_CONFIG_FILE as dt, isSmallTalk as et, takeLock as f, anyFile as ft, GrantStore as g, readRemotes as gt, GrantReplacedError as h, readControls as ht, claimSpend as i, CaptureError as it, authorizeUrl as j, takeKeys as jt, SIGN_IN_TIMEOUT_MS as k, sameSession as kt, renew as l, OFF_FILE as lt, GrantNotKeptError as m, excluded as mt, SERVER_OFF_FILE as n, retryAfterOf as nt, keepLate as o, PLUGIN_VERSION as ot, CAPTURE_LOST_FILE as p, captureEnvOff as pt, setCapture as q, STATE_FILE as r, startSend as rt, readGrant as s, CAPTURE_ENV as st, LOCK_FILE as t, heldKeys as tt, renewWhileOn as u, OLDER_SIGNED_IN_FILE as ut, OLDER_RECALL_SIGNED_IN_FILE as v, remotesRootOf as vt, CAPTURE_SCOPE as w, forgotten as wt, TOOLS_SIGNED_IN_FILE as x, countKeys as xt, RECALL_LOST_FILE as y, signedIn as yt, resourceOf as z, host as zt };
+export { canTell as $, callerPid as $t, RECALL_REQUESTED_SCOPE as A, noteBegun as At, pkcePair as B, RECALL_CONFIG_FILE as Bt, TOOLS_LOCK as C, joinChat as Ct, toolsSignedIn as D, mayUseClient as Dt, recallSignedIn as E, markedBy as Et, authorizeUrl as F, toolsServeAll as Ft, saidNo as G, readRemotes as Gt, register as H, captureEnvOff as Ht, discover as I, CAPTURE_ENV as It, openBrowser as J, signedIn as Jt, signIn as K, remotesNeeded as Kt, exchange as L, CONFIG_FILE as Lt, REQUESTED_SCOPE as M, processStart as Mt, SIGN_IN_TIMEOUT_MS as N, signInMark as Nt, CAPTURE_SCOPE as O, mayUseSignIn as Ot, answerIn as P, tiesFolder as Pt, turnOff as Q, mayBeRead as Qt, newState as R, OFF_FILE as Rt, SHORT_KEEP_WAITS_MS as S, CHATS_DIR as St, keepRenewal as T, markedAt as Tt, resourceOf as U, excluded as Ut, refresh as V, anyFile as Vt, revoke as W, readControls as Wt, handle as X, host as Xt, dataDirOf as Y, turnedOff as Yt, setCapture as Z, useHost as Zt, GrantReplacedError as _, markForgotten as _t, holdSpend as a, heldKeys as at, OLDER_RECALL_SIGNED_IN_FILE as b, sessionsToForget as bt, readGrant as c, CaptureError as ct, renewWhileOn as d, countKeys as dt, clean as en, forgetTold as et, runSender as f, deleteLedgers as ft, GrantNotKeptError as g, ledgerBegan as gt, CAPTURE_LOST_FILE as h, isSessionCode as ht, claimSpend as i, isSmallTalk as it, RECALL_SCOPE as j, noteNotKept as jt, PRODUCTION_ORIGIN as k, mayUseTools as kt, readState as l, request as lt, takeLock as m, forgotten as mt, SERVER_OFF_FILE as n, readTold as nt, keepLate as o, retryAfterOf as ot, sendBeforeReplaced as p, dropAsked as pt, listenLoopback as q, remotesRootOf as qt, STATE_FILE as r, toldLine as rt, lockTakenAt as s, startSend as st, LOCK_FILE as t, stripImagePlaceholders as tn, markTold as tt, renew as u, PLUGIN_VERSION as ut, GrantStore as v, recentKeys as vt, TOOLS_SIGNED_IN_FILE as w, markSignIn as wt, RECALL_LOST_FILE as x, takeKeys as xt, GrantUnreadableError as y, sameSession as yt, originOf as z, OLDER_SIGNED_IN_FILE as zt };
 //# sourceMappingURL=sender.mjs.map

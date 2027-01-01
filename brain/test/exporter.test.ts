@@ -18,8 +18,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { deflateSync, inflateSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportBrain, writeInside } from "../src/exporter.ts";
+import { FilesError, gitHash, hashesOf, moveNew, remove } from "../src/folder.ts";
 import { importBrain } from "../src/importer.ts";
 import { FakeClient } from "./fake-client.ts";
 
@@ -44,6 +46,31 @@ function put(root: string, path: string, text: string) {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
 }
+
+/** Where a test stops a run: after each of its first changes to the disk, one test for each. */
+const STOPS = Array.from({ length: 30 }, (_, n) => n);
+
+/** Stops every change to the disk after the first few, as a run that is killed. */
+const killed = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY, done: 0 }));
+vi.mock(import("node:fs/promises"), async (actual) => {
+  const real = await actual();
+  const counted = <T extends (...args: never[]) => unknown>(change: T): T =>
+    ((...args: never[]) => {
+      if (killed.done >= killed.after) return Promise.reject(new Error("Killed"));
+      killed.done++;
+      return change(...args);
+    }) as T;
+  return {
+    ...real,
+    link: counted(real.link),
+    mkdir: counted(real.mkdir),
+    open: counted(real.open),
+    rename: counted(real.rename),
+    rm: counted(real.rm),
+    rmdir: counted(real.rmdir),
+    unlink: counted(real.unlink),
+  };
+});
 
 /** Every file under a folder, by path, leaving out git's and the tools' own folders. */
 function filesOf(root: string): Map<string, string> {
@@ -78,6 +105,15 @@ function exportOf(client: FakeClient, extra: unknown[] = []): string {
   ]
     .map((line) => JSON.stringify(line))
     .join("\n");
+}
+
+/** Commits all of a folder as the person would. */
+function commit(dir: string) {
+  execFileSync("git", ["-C", dir, "add", "-A", "-f"]);
+  execFileSync("git", [
+    ...["-C", dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.com"],
+    ...["commit", "-q", "-m", "Mine"],
+  ]);
 }
 
 const log = (dir: string) =>
@@ -187,7 +223,7 @@ describe("exportBrain", () => {
     expect(existsSync(inside)).toBe(true);
   });
 
-  it("removes a link planted in the folder, and writes nothing through it", async () => {
+  it("stops at a link in the folder, and writes nothing through it", async () => {
     writeFileSync(file, exportOf(new FakeClient(), [planted("docs/a.md")]));
     await exportBrain({ file, folder: out });
     const elsewhere = join(scratch, "elsewhere");
@@ -195,6 +231,10 @@ describe("exportBrain", () => {
     rmSync(join(out, "docs"), { recursive: true });
     symlinkSync(elsewhere, join(out, "docs"));
 
+    await expect(exportBrain({ file, folder: out })).rejects.toThrow("\n  docs\n");
+    expect(readdirSync(elsewhere)).toEqual([]);
+    // In git, the link is kept, and goes like any file.
+    commit(out);
     await exportBrain({ file, folder: out });
 
     expect(readdirSync(elsewhere)).toEqual([]);
@@ -289,6 +329,7 @@ describe("exportBrain, against what an adversary sent", () => {
     [
       "attributes in .git/info",
       (git: string) => {
+        mkdirSync(join(git, "info"), { recursive: true });
         writeFileSync(join(git, "info/attributes"), "* filter=x\n");
       },
     ],
@@ -308,5 +349,297 @@ describe("exportBrain, against what an adversary sent", () => {
     await expect(exportBrain({ file, folder: out })).rejects.toThrow(/\.git/);
     expect(readFileSync(join(out, "memories/brain/2026-12.md"), "utf8")).toContain("One.");
     expect(existsSync(join(out, "PWNED"))).toBe(false);
+  });
+});
+
+describe("a file of the person's in an export's folder", () => {
+  const exports = () => exportBrain({ file, folder: out });
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", out, ...args], { encoding: "utf8" });
+  const write = (...paths: string[]) =>
+    writeFileSync(file, exportOf(new FakeClient(), paths.map(planted)));
+
+  beforeEach(async () => {
+    write("a.md", "b.md", "sub/c.md");
+    await exports();
+    write("a.md", "d.md");
+  });
+
+  it.each<[string, string, () => void]>([
+    ["new", "n.md", () => put(out, "n.md", "Mine\n")],
+    ["new, in a folder of its own", "sub/deep/n.md", () => put(out, "sub/deep/n.md", "Mine\n")],
+    ["new, and no markdown", "photo.png", () => put(out, "photo.png", "Mine\n")],
+    ["edited", "b.md", () => put(out, "b.md", "Mine\n")],
+    ["edited where the export has the file too", "a.md", () => put(out, "a.md", "Mine\n")],
+    ["made where the export has a file", "d.md", () => put(out, "d.md", "Mine\n")],
+    ["renamed", "z.md", () => renameSync(join(out, "b.md"), join(out, "z.md"))],
+    [
+      "staged",
+      "n.md",
+      () => {
+        put(out, "n.md", "Mine\n");
+        git("add", "n.md");
+      },
+    ],
+    [
+      "staged, and then put back in the folder",
+      "b.md",
+      () => {
+        const before = readFileSync(join(out, "b.md"), "utf8");
+        put(out, "b.md", "Mine\n");
+        git("add", "b.md");
+        put(out, "b.md", before);
+      },
+    ],
+    [
+      "ignored",
+      "n.md",
+      () => {
+        mkdirSync(join(out, ".git/info"), { recursive: true });
+        put(out, ".git/info/exclude", "n.md\n");
+        put(out, "n.md", "Mine\n");
+      },
+    ],
+    ["a link", "l.md", () => symlinkSync(join(out, "a.md"), join(out, "l.md"))],
+  ])("stops the export, and nothing changes: one that is %s", async (_, path, change) => {
+    change();
+    const before = filesOf(out);
+    for (let n = 0; n < 2; n++) {
+      await expect(exports()).rejects.toThrow(
+        `1 file is neither in the folder's last commit nor in this export:\n  ${path}\nNothing`,
+      );
+      expect(filesOf(out)).toEqual(before);
+      expect(log(out)).toHaveLength(1);
+    }
+    // Committed, git keeps it, and the export goes on.
+    commit(out);
+    await exports();
+    expect([...filesOf(out).keys()].sort()).toEqual(["a.md", "d.md"]);
+    expect(log(out)).toHaveLength(3);
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
+  it("stops where the folder has no commit, unless the export has the very words", async () => {
+    rmSync(join(out, ".git"), { recursive: true });
+    await expect(exports()).rejects.toThrow("2 files are neither");
+    expect([...filesOf(out).keys()].sort()).toEqual(["a.md", "b.md", "sub/c.md"]);
+    write("a.md", "b.md", "sub/c.md", "d.md");
+    await exports();
+    expect(log(out)).toHaveLength(1);
+  });
+
+  it("takes no commit of a repo around the folder for the folder's own", async () => {
+    rmSync(join(out, ".git"), { recursive: true });
+    execFileSync("git", ["-C", scratch, "init", "-q"]);
+    commit(scratch);
+    await expect(exports()).rejects.toThrow("2 files are neither");
+  });
+
+  it("passes over what Finder writes", async () => {
+    put(out, ".DS_Store", "x");
+    put(out, "sub/.DS_Store", "x");
+    await exports();
+    expect(existsSync(join(out, "sub"))).toBe(false);
+    expect((await exports()).commit).toBeNull();
+    expect(git("ls-files")).not.toContain("DS_Store");
+  });
+
+  it("names 20 at most, each on a line of its own", async () => {
+    for (let n = 10; n < 33; n++) put(out, `f${n}\n.md`, "x");
+    const error = await exports().catch((thrown: unknown) => thrown);
+    if (!(error instanceof FilesError)) throw new Error("It didn't stop for the files");
+    expect(error.lines).toHaveLength(23);
+    expect(error.lines[1]).toBe("  f10\\u000a.md");
+    expect(error.lines[21]).toBe("  and 3 more");
+  });
+
+  it("puts back a file that changed after the export looked", async () => {
+    put(out, "b.md", "Changed\n");
+    const last = hashesOf([["b.md", gitHash("Planted.\n")]]);
+    await expect(remove(out, "b.md", last)).rejects.toThrow("\n  b.md\n");
+    expect(readFileSync(join(out, "b.md"), "utf8")).toBe("Changed\n");
+  });
+
+  it("never moves a file onto another", async () => {
+    put(scratch, "from.md", "New.\n");
+    put(scratch, "to.md", "Mine.\n");
+    symlinkSync("from.md", join(scratch, "link.md"));
+    // A link is moved by a rename alone, which would take the place of the file.
+    for (const from of ["from.md", "link.md"]) {
+      await expect(moveNew(join(scratch, from), join(scratch, "to.md"))).rejects.toThrow(/taken/);
+      expect(readFileSync(join(scratch, "to.md"), "utf8")).toBe("Mine.\n");
+      expect(readFileSync(join(scratch, from), "utf8")).toBe("New.\n");
+    }
+  });
+
+  it("never writes a file onto another", async () => {
+    put(out, "docs/a.md", "Mine.\n");
+    await expect(writeInside(out, "docs/a.md", "New.\n")).rejects.toThrow(/already/);
+    expect(readFileSync(join(out, "docs/a.md"), "utf8")).toBe("Mine.\n");
+  });
+
+  it("keeps what a stopped export left aside, unless the last commit has it", async () => {
+    const left = join(out, ".metaphor/brain-export.leaving");
+    writeFileSync(left, "Mine\n");
+    await expect(exports()).rejects.toThrow("brain-export.leaving");
+    expect(readFileSync(left, "utf8")).toBe("Mine\n");
+    writeFileSync(left, "Planted.\n");
+    await exports();
+    expect(existsSync(left)).toBe(false);
+  });
+
+  it.each(STOPS)(
+    "is safe where an export stops after %i changes, and the next one finishes",
+    async (stop) => {
+      Object.assign(killed, { after: stop, done: 0 });
+      const ended = await exports().then(
+        () => true,
+        () => false,
+      );
+      killed.after = Number.POSITIVE_INFINITY;
+      if (stop === STOPS.at(-1)) expect(ended).toBe(true);
+      // Whatever is gone from the folder is in its last commit, or in the one before the export's.
+      const before = log(out).length === 1 ? "HEAD" : "HEAD~1";
+      expect(git("show", `${before}:b.md`)).toBe("Planted.\n");
+      expect(git("show", `${before}:sub/c.md`)).toBe("Planted.\n");
+      for (const text of filesOf(out).values()) expect(text).toBe("Planted.\n");
+      rmSync(join(out, ".metaphor/brain.lock"), { force: true });
+      await exports();
+      expect([...filesOf(out).keys()].sort()).toEqual(["a.md", "d.md"]);
+      expect(git("status", "--porcelain")).toBe("");
+      expect(
+        readdirSync(join(out, ".metaphor")).filter((name) => /leaving|part/.test(name)),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(STOPS)("finishes a first export that stopped after %i changes", async (stop) => {
+    const first = join(scratch, "first");
+    Object.assign(killed, { after: stop, done: 0 });
+    const ended = await exportBrain({ file, folder: first }).then(
+      () => true,
+      () => false,
+    );
+    killed.after = Number.POSITIVE_INFINITY;
+    if (stop === STOPS.at(-1)) expect(ended).toBe(true);
+    rmSync(join(first, ".metaphor/brain.lock"), { force: true });
+    await exportBrain({ file, folder: first });
+    expect([...filesOf(first).keys()].sort()).toEqual(["a.md", "d.md"]);
+  });
+
+  it("goes on where a file or a folder changed only its case", async () => {
+    write("README.md", "docs/a.md");
+    const client = new FakeClient();
+    await exports();
+    for (const [n, name] of ["Readme.md", "README.md", "readme.md"].entries()) {
+      const line = memoryLine(`File: ${name}\n\nVersion ${n}\n`);
+      writeFileSync(file, exportOf(client, [line, planted(n % 2 ? "docs/a.md" : "Docs/a.md")]));
+      await exports();
+      expect(readFileSync(join(out, name), "utf8")).toBe(`Version ${n}\n`);
+      expect(git("status", "--porcelain")).toBe("");
+      expect(git("ls-files")).toContain(name);
+    }
+  });
+
+  const half = (bytes: Buffer) => bytes.subarray(0, bytes.length >> 1);
+  it.each<[string, (bytes: Buffer) => Buffer | null]>([
+    ["gone", () => null],
+    ["empty", () => Buffer.alloc(0)],
+    ["cut in half", half],
+    // As long as it was, and read without an error.
+    ["other words", (bytes) => deflateSync(inflateSync(bytes).fill("x", 100, 120))],
+  ])("stops at a file whose copy in git is %s", async (_, damage) => {
+    const words = Array.from({ length: 2000 }, (_, n) => `Line ${n * n}\n`).join("");
+    put(out, "b.md", words);
+    // After it in git's answer, and whole.
+    put(out, "sub/z.md", `${words}Z\n`);
+    commit(out);
+    const hash = git("rev-parse", "HEAD:b.md").trim();
+    const object = join(out, ".git/objects", hash.slice(0, 2), hash.slice(2));
+    const left = damage(readFileSync(object));
+    rmSync(object);
+    if (left) writeFileSync(object, left);
+    await expect(exports()).rejects.toThrow("1 file is neither in the folder's last commit");
+    expect(readFileSync(join(out, "b.md"), "utf8")).toBe(words);
+    // Saved whole again, it goes.
+    rmSync(object, { force: true });
+    git("hash-object", "-w", "b.md");
+    await exports();
+    expect(existsSync(join(out, "sub/z.md"))).toBe(false);
+  });
+
+  it("passes over the files macOS keeps beside others on some disks", async () => {
+    const attributes = Buffer.from("0005160700020000", "hex");
+    for (const name of ["._a.md", "._.metaphor", "sub/._c.md"]) {
+      writeFileSync(join(out, name), attributes);
+    }
+    await exports();
+    expect(git("ls-files")).not.toContain("._");
+    expect(existsSync(join(out, "sub"))).toBe(false);
+    put(out, "._mine.md", "Mine\n");
+    await expect(exports()).rejects.toThrow("\n  ._mine.md\n");
+  });
+
+  it.each([".DS_Store", "docs/._a.md", "docs/\ud800.md"])(
+    "keeps a memory in the log whose path is %j",
+    async (path) => {
+      write(path, "docs/b.md");
+      for (let n = 0; n < 2; n++) expect(await exports()).toMatchObject({ rebuilt: 1, logged: 1 });
+    },
+  );
+
+  it("commits the words as they are, whatever the person's attributes say", async () => {
+    vi.stubEnv("XDG_CONFIG_HOME", scratch);
+    put(scratch, "git/attributes", "* text=auto\n");
+    for (const words of ["One\r\nTwo\r\n", "One\r\nThree\r\n"]) {
+      writeFileSync(file, exportOf(new FakeClient(), [memoryLine(`File: crlf.md\n\n${words}`)]));
+      await exports();
+      expect(git("cat-file", "blob", "HEAD:crlf.md")).toBe(words);
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it.each<[string, string, string]>([
+    ["git is at work", "index.lock", "delete .git/index.lock"],
+    ["a merge isn't finished", "MERGE_HEAD", "in the middle of a merge"],
+    ["a pick isn't finished", "CHERRY_PICK_HEAD", "in the middle of a merge"],
+  ])("stops before it changes a thing where %s", async (_, name, words) => {
+    const before = filesOf(out);
+    writeFileSync(join(out, ".git", name), "");
+    await expect(exports()).rejects.toThrow(words);
+    expect(filesOf(out)).toEqual(before);
+  });
+
+  it("makes its repo again where one was left half made", async () => {
+    const first = join(scratch, "first");
+    mkdirSync(join(first, ".metaphor"), { recursive: true });
+    writeFileSync(join(first, ".metaphor/brain-export.json"), '{"version":1}\n');
+    put(first, ".metaphor/brain-export.repo/.git/HEAD", "ref: ");
+    await exportBrain({ file, folder: first });
+    expect(log(first)).toHaveLength(1);
+    expect(readdirSync(join(first, ".metaphor")).sort()).toEqual([
+      ".gitignore",
+      "brain-export.json",
+    ]);
+  });
+
+  it("commits only what it wrote, though a file came meanwhile", async () => {
+    put(out, "sub/c.md", "Planted.\n");
+    const lock = join(out, ".metaphor/brain-export.part");
+    mkdirSync(lock);
+    await exports().catch(() => {});
+    rmSync(lock, { recursive: true, force: true });
+    git("update-index", "--assume-unchanged", "a.md");
+    await exports();
+    expect(git("ls-files").trim().split("\n")).toEqual([
+      ".metaphor/brain-export.json",
+      "a.md",
+      "d.md",
+    ]);
+  });
+
+  it("holds the folder, so an import never reads it half written", async () => {
+    writeFileSync(join(out, ".metaphor/brain.lock"), "");
+    await expect(exports()).rejects.toThrow("Another import or export is running");
   });
 });

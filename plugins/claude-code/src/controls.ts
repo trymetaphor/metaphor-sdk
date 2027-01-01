@@ -23,7 +23,8 @@ import { recallStanding, runRecallCommand } from "./recall-command.ts";
 import { clearedAround, forgotten } from "./recall-late.ts";
 import { type SetUpContext, setUp } from "./set-up.ts";
 import { setupOffered } from "./setup-line.ts";
-import { mayUseSignIn } from "./signed-in-since.ts";
+import { joinChat, markedBy, mayUseSignIn } from "./signed-in-since.ts";
+import { recallSignedIn, toolsSignedIn } from "./token-store.ts";
 import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
@@ -38,13 +39,13 @@ export interface ControlsContext {
   /** The clock; Date.now unless given. */
   readonly now?: () => number;
   readonly fetch?: Fetch;
-  /** Where each of the three sign-ins is kept, for the one sign-in (command.ts, signsInOnce). */
+  /** Where each of the three sign-ins is kept, for the one sign-in (set-up.ts). */
   readonly storeOf?: (slot: Slot) => GrantStore;
   /** The command's environment, which names the Claude Code it ran in. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly origin?: string;
   readonly open?: SetUpContext["open"];
-  /** Overrides whether setup is offered here. Where it is, `allow` always signs in once for all. */
+  /** Overrides whether setup is offered here. Where it isn't, `allow` leaves the memory tools out. */
   readonly setupOffered?: boolean;
 }
 
@@ -59,46 +60,63 @@ export async function runControls(
   const [verb = "", ...rest] = typed;
   const named = verb.toLowerCase();
   const { storeOf, origin, open } = context;
-  const once = (command: string) =>
-    storeOf === undefined
-      ? {}
-      : {
-          oneSignIn: {
-            always: context.setupOffered ?? setupOffered(),
-            // Asked as it is said: another setup may end while the command runs.
-            get leftOut() {
-              return (
-                context.session !== undefined &&
-                !mayUseSignIn(dataDir, context.session, context.env ?? process.env)
-              );
+  const once = (use: string) => {
+    if (storeOf === undefined) return {};
+    const command = `${use} allow`;
+    // Also where setup has run though it isn't offered now: it signed the memory tools in too.
+    // A mark that can't be read doesn't say, so the memory tools' own note does: left out, their
+    // sign-in would stay live with nothing here to use it.
+    const page = markedBy(dataDir);
+    const setup =
+      (context.setupOffered ?? setupOffered()) ||
+      page === "setup" ||
+      (page === "unreadable" && toolsSignedIn(dataDir));
+    return {
+      oneSignIn: {
+        setup,
+        change: setup ? "/metaphor:setup" : `${use} off, then ${command}`,
+        // Asked as it is said: another setup may end while the command runs.
+        get leftOut() {
+          return (
+            context.session !== undefined &&
+            !mayUseSignIn(dataDir, context.session, context.env ?? process.env)
+          );
+        },
+        get recalls() {
+          return recallOn(dataDir) && recallSignedIn(dataDir);
+        },
+        join: (under: string) =>
+          context.session !== undefined && joinChat(dataDir, context.session, under),
+        signIn: () =>
+          setUp({
+            dataDir,
+            session: context.session,
+            storeOf,
+            ...(setup ? {} : { tools: false }),
+            again: {
+              setUp: command,
+              recall: `${host().command} recall allow`,
+              capture: `${host().command} allow`,
             },
-            signIn: () =>
-              setUp({
-                dataDir,
-                session: context.session,
-                storeOf,
-                again: {
-                  setUp: command,
-                  recall: `${host().command} recall allow`,
-                  capture: `${host().command} allow`,
-                },
-                ...(context.env === undefined ? {} : { env: context.env }),
-                ...(origin === undefined ? {} : { origin }),
-                ...(open === undefined ? {} : { open }),
-                ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
-                ...(context.now === undefined ? {} : { now: context.now }),
-                ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
-              }),
-          },
-        };
+            ...(context.env === undefined ? {} : { env: context.env }),
+            ...(origin === undefined ? {} : { origin }),
+            ...(open === undefined ? {} : { open }),
+            ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
+            ...(context.now === undefined ? {} : { now: context.now }),
+            ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
+          }),
+      },
+    };
+  };
   const recall = (recallWords: readonly string[]) =>
     runRecallCommand(recallWords, {
       dataDir,
       store: context.recallStore,
-      ...once(`${host().command} recall allow`),
+      ...once(`${host().command} recall`),
       ...(origin === undefined ? {} : { origin }),
       ...(open === undefined ? {} : { open }),
       carriedAfterMs: PROMPT_DEADLINE_MS,
+      ...(context.env === undefined ? {} : { env: context.env }),
       ...(context.now === undefined ? {} : { now: context.now }),
       ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
     });
@@ -111,7 +129,7 @@ export async function runControls(
       session: context.session,
       store: context.store,
       env: context.env ?? process.env,
-      ...once(`${host().command} allow`),
+      ...once(host().command),
       ...(origin === undefined ? {} : { origin }),
       ...(open === undefined ? {} : { open }),
       ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),

@@ -1,20 +1,13 @@
 // Which files an import reads, and what git says of each.
 //
-// git lists the files in every case, so .gitignore is read exactly as git reads it. A folder
-// that is no repo is listed through an empty repo made in a temporary folder, with the folder as
-// its work tree, so nothing is written into the folder.
-//
-// git runs with no shell, and with the settings that would run a command of the repo's own
-// choosing turned off, since an import may read a repo someone else made.
+// git lists the files in every case, so .gitignore is read exactly as git reads it. It runs in a
+// repo of the import's own, in a temporary folder, with the folder as its work tree (git.ts). So
+// nothing is written into the folder.
 
-import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { type FileHandle, lstat, mkdtemp, open, realpath, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { type FileHandle, lstat, open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
-
-const run = promisify(execFile);
+import { type Reader, readerOf } from "./git.ts";
 
 /** The files a person names by `--file` may not be these, which hold credentials. */
 const CREDENTIALS =
@@ -23,81 +16,6 @@ const CREDENTIALS =
 const MARKDOWN = /\.(md|mdx)$/i;
 /** Folders an import never reads, whatever git says. */
 const NEVER = new Set([".git", ".metaphor", "node_modules"]);
-
-/**
- * Settings that would make git run a command, or read more than the folder, turned off for
- * every call. `core.fsmonitor` runs a command named in the repo's own config.
- */
-const SAFE = [
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.untrackedCache=false",
-  "-c",
-  "log.showSignature=false",
-  "-c",
-  "core.quotePath=false",
-];
-
-const ENV = {
-  // No prompt for credentials, no pager, and no editor: nothing here waits on a person.
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_PAGER: "cat",
-  GIT_OPTIONAL_LOCKS: "0",
-};
-
-interface Git {
-  args: string[];
-  env: NodeJS.ProcessEnv;
-  done: () => Promise<void>;
-}
-
-async function git(git: Git, args: string[]): Promise<string> {
-  const { stdout } = await run("git", [...SAFE, ...git.args, ...args], {
-    env: git.env,
-    maxBuffer: 512 * 1024 * 1024,
-    encoding: "utf8",
-  });
-  return stdout;
-}
-
-/** The parent environment without what points git at another repo or config. */
-function cleanEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (name.startsWith("GIT_")) continue;
-    env[name] = value;
-  }
-  return { ...env, ...ENV };
-}
-
-/** How to run git on the folder: in its own repo, or through a temporary empty one. */
-async function gitFor(root: string): Promise<{ git: Git; repo: boolean }> {
-  const env = cleanEnv();
-  try {
-    const { stdout } = await run(
-      "git",
-      [...SAFE, "-C", root, "rev-parse", "--is-inside-work-tree"],
-      { env, encoding: "utf8" },
-    );
-    if (stdout.trim() === "true") {
-      return { git: { args: ["-C", root], env, done: async () => {} }, repo: true };
-    }
-  } catch {
-    // Not a repo: list it through an empty one below.
-  }
-  const dir = await mkdtemp(join(tmpdir(), "metaphor-brain-"));
-  const gitDir = join(dir, "git");
-  await run("git", [...SAFE, "init", "-q", "--bare", gitDir], { env });
-  return {
-    git: {
-      args: [`--git-dir=${gitDir}`, `--work-tree=${root}`, "-C", root],
-      env,
-      done: () => rm(dir, { recursive: true, force: true }),
-    },
-    repo: false,
-  };
-}
 
 async function folderOf(root: string): Promise<string> {
   const path = resolve(root);
@@ -127,13 +45,13 @@ export async function listFiles(root: string, options: ListOptions = {}): Promis
   const folder = await folderOf(root);
   const named = await Promise.all((options.named ?? []).map((path) => namedFile(folder, path)));
 
-  const { git: runner } = await gitFor(folder);
+  const reader = await readerOf(folder);
   try {
     const ignore = join(folder, ".metaphorignore");
     const extra = (await stat(ignore).catch(() => null))?.isFile()
       ? [`--exclude-from=${ignore}`]
       : [];
-    const listed = await git(runner, [
+    const listed = await reader.git([
       "ls-files",
       "-z",
       "--cached",
@@ -148,7 +66,13 @@ export async function listFiles(root: string, options: ListOptions = {}): Promis
     const candidates = new Set([...listed.split("\0").filter(Boolean), ...named]);
     for (const path of candidates) {
       const parts = path.split("/");
+      // git names a repo inside the folder by its folder alone, and lists nothing in it.
+      if (path.endsWith("/")) continue;
       if (parts.some((part) => NEVER.has(part))) continue;
+      if (!isPlain(parts)) {
+        refused.push({ path, reason: "a path that isn't plain" });
+        continue;
+      }
       const name = parts.at(-1) ?? "";
       if (!named.includes(path) && (!MARKDOWN.test(name) || CREDENTIALS.test(name))) continue;
       // Ignored files that git tracks are listed by --cached: leave out what .metaphorignore
@@ -162,7 +86,7 @@ export async function listFiles(root: string, options: ListOptions = {}): Promis
       if (!found.isFile()) continue;
       files.add(path);
     }
-    const ignored = await ignoredOf(runner, named, extra);
+    const ignored = await ignoredOf(reader, named, extra);
     const ignoredNamed = named.find((path) => ignored.has(path));
     if (ignoredNamed !== undefined) {
       throw new Error(
@@ -174,7 +98,7 @@ export async function listFiles(root: string, options: ListOptions = {}): Promis
       refused: refused.sort((a, b) => byPath(a.path, b.path)),
     };
   } finally {
-    await runner.done();
+    await reader.done();
   }
 }
 
@@ -182,8 +106,8 @@ export async function listFiles(root: string, options: ListOptions = {}): Promis
  * Paths that .gitignore or .metaphorignore names: tracked files, which `ls-files --cached` lists
  * whatever the patterns say, and the named files, which are taken besides what git lists.
  */
-async function ignoredOf(runner: Git, named: string[], extra: string[]): Promise<Set<string>> {
-  const tracked = await git(runner, [
+async function ignoredOf(reader: Reader, named: string[], extra: string[]): Promise<Set<string>> {
+  const tracked = await reader.git([
     "ls-files",
     "-z",
     "--cached",
@@ -194,7 +118,7 @@ async function ignoredOf(runner: Git, named: string[], extra: string[]): Promise
   const others =
     named.length === 0
       ? ""
-      : await git(runner, [
+      : await reader.git([
           "ls-files",
           "-z",
           "--others",
@@ -206,6 +130,10 @@ async function ignoredOf(runner: Git, named: string[], extra: string[]): Promise
         ]);
   return new Set([...tracked.split("\0"), ...others.split("\0")].filter(Boolean));
 }
+
+/** Whether a path is plain: no part of it is empty, `.` or `..`. */
+const isPlain = (parts: readonly string[]) =>
+  parts.every((part) => part !== "" && part !== "." && part !== "..");
 
 /** Whether a folder on the way to a path inside the folder is a link, or not a folder. */
 async function linkOnTheWay(folder: string, path: string): Promise<boolean> {
@@ -225,7 +153,7 @@ async function linkOnTheWay(folder: string, path: string): Promise<boolean> {
  */
 export async function openInside(root: string, path: string): Promise<FileHandle | null> {
   const folder = await folderOf(root);
-  if (await linkOnTheWay(folder, path)) return null;
+  if (!isPlain(path.split("/")) || (await linkOnTheWay(folder, path))) return null;
   const handle = await open(join(folder, path), constants.O_RDONLY | constants.O_NOFOLLOW).catch(
     () => null,
   );
@@ -270,15 +198,12 @@ export interface History {
 /** What git says of each file in the folder's history, by path inside the folder. */
 export async function historyOf(root: string): Promise<Map<string, History>> {
   const folder = await folderOf(root);
-  const { git: runner, repo } = await gitFor(folder);
+  const reader = await readerOf(folder);
   const history = new Map<string, History>();
-  if (!repo) {
-    await runner.done();
-    return history;
-  }
   let log: string;
   try {
-    log = await git(runner, [
+    if (reader.head === null) return history;
+    log = await reader.git([
       "log",
       "-z",
       "--no-renames",
@@ -287,12 +212,16 @@ export async function historyOf(root: string): Promise<Map<string, History>> {
       "--relative",
       "--name-only",
       "--format=%x1e%cI%x1f%aN",
+      reader.head,
       "--",
       ".",
     ]);
   } catch {
-    // A repo with no commits yet has no history.
-    return history;
+    throw new Error(
+      "Can't read the folder's git history, so nothing was sent. Part of it may not be on this computer. Import a full clone, or a copy without .git.",
+    );
+  } finally {
+    await reader.done();
   }
   for (const record of log.split("\x1e")) {
     const end = record.indexOf("\0");

@@ -6,17 +6,17 @@
 //   ../claude-code/src/account.ts 9c3dfc998944749316c1476f7f45642686a6a496
 //   ../claude-code/src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
 //   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
-//   ../claude-code/src/capture.ts 17fe952d45ae10380e2b1e8bc14d308a3107891b
+//   ../claude-code/src/capture.ts 946f647b8753fa5592422d5117839d26b39a23bd
 //   ../claude-code/src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   ../claude-code/src/command.ts d9974120f16a88a686fe7f7207e2bad67f96eeeb
+//   ../claude-code/src/command.ts d702ed4ce56081f7635b59b79bef6c6745b8705a
 //   ../claude-code/src/core.ts 4cd7f76de9ab1c0064dbe9bdf5b3168b79dea3a2
 //   ../claude-code/src/forget.ts 08f64c473eeefade19e3d51da6dbe02b8769ad4f
-//   ../claude-code/src/grant-locks.ts 076742513cf6bef8f899a1920ba3ac6e648f9f87
-//   ../claude-code/src/host.ts d7ad9a01e2250920d9e960d0e983b735dbdbba2a
+//   ../claude-code/src/grant-locks.ts 323737eb9c053fc2ea75ca94f836c4399da22d6b
+//   ../claude-code/src/host.ts f0f877440a65e6f3c6f19d749446b377738e2dfd
 //   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
 //   ../claude-code/src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
 //   ../claude-code/src/keys.ts 0b5dccbb17c44d38e3e06e7ff28b33bb9034dbf7
-//   ../claude-code/src/ledger.ts ab558f4006f00efffeff53179cee6bb464a3fde1
+//   ../claude-code/src/ledger.ts 6ed77f68a0d67af96306ca3ff6867e0dcb87db74
 //   ../claude-code/src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
 //   ../claude-code/src/notice.ts 51d9b953b2b30c616858ae77f7fbba764804ed7f
 //   ../claude-code/src/oauth.ts 4098ed8cbdf1743b8d5edcf28f89922ee7adf192
@@ -27,15 +27,15 @@
 //   ../claude-code/src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
 //   ../claude-code/src/refused.ts 54204841a602c0cf68d77f8ac2f50de5a83a65f8
 //   ../claude-code/src/send.ts 99d0f28a01d5917e95471da2b42e9801797a9ec1
-//   ../claude-code/src/sender.ts 97af6a87698a6258765df52eabeb0a4a31d0b358
-//   ../claude-code/src/signed-in-since.ts c8a06ea3a0b8209e63be2ac89f38c5a5ff400ae9
+//   ../claude-code/src/sender.ts 6f6f4e071537809f945c5b5bf89b975437d046d8
+//   ../claude-code/src/signed-in-since.ts c8fa03938cd42ba985ecbe5c9ae54aa2339ea867
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   ../claude-code/src/spool.ts 52ec18cf001c543f4f5fb8319a23d4f30f2c81f8
-//   ../claude-code/src/token-store.ts 70e1d69d866141d8b9097565d65087031c7b2f31
+//   ../claude-code/src/spool.ts d5d863ceda9995cb66ca542b320e7c39d383b834
+//   ../claude-code/src/token-store.ts fc5c1699a3ba2b19bbecfbd3b2476147c82c0241
 //   ../claude-code/src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
 //   ../claude-code/src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
-//   ../claude-code/src/version.ts 3842a7d7e087b994fef9fe5ae28510502861d4f7
-//   src/host.ts 8cc188e6ed39b5a4a512ce87e2fc12f14d8fcb05
+//   ../claude-code/src/version.ts 4f48d43106c86915a1f3296ee60d2eee847d9c51
+//   src/host.ts 37f422d0abf43a643ee28c05294cada4b0c04dd1
 
 import { homedir } from "node:os";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -1087,6 +1087,7 @@ const CLAUDE_CODE = {
 	assistant: "Claude",
 	product: "Claude Code",
 	command: "/metaphor:capture",
+	newChat: "Type /clear or start a new chat",
 	attended,
 	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
 	marksPastes,
@@ -1146,6 +1147,387 @@ function turnKey(session, turn, role, nth = 0) {
 	const key = uuidV5(CAPTURE_NAMESPACE, name);
 	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
 	return key;
+}
+
+// ../claude-code/src/policy.ts
+/** The controls file, in the plugin's data directory. */
+const CONFIG_FILE = "capture.json";
+/** Recall's own setting: whether it is on. */
+const RECALL_CONFIG_FILE = "recall.json";
+/** A file that turns capture off for its directory and everything below it. */
+const REPO_OPT_OUT = join(".metaphor", "no-capture");
+const NO_EXCLUSIONS = {
+	pausedUntil: void 0,
+	pausedSession: void 0,
+	deny: [],
+	allow: []
+};
+/** No controls file: off, with nothing excluded. */
+const ABSENT = {
+	on: false,
+	exclusions: NO_EXCLUSIONS
+};
+/** A file that can't be read as controls: off, with everything excluded. */
+const UNREADABLE$1 = {
+	on: false,
+	exclusions: void 0
+};
+/** The most entries one list may hold, and the longest entry. Beyond them it can't be read. */
+const MAX_LIST = 500;
+const MAX_ENTRY = 1024;
+/** The latest time a pause may end: the latest a Date holds, so it can always be said. */
+const MAX_TIME = 864e13;
+const CONFIG_KEYS = /* @__PURE__ */ new Set([
+	"on",
+	"paused_until",
+	"paused_session",
+	"deny",
+	"allow"
+]);
+function list(value) {
+	if (value === void 0) return [];
+	if (!Array.isArray(value) || value.length > MAX_LIST) return void 0;
+	const entries = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || entry.length === 0 || entry.length > MAX_ENTRY) return;
+		entries.push(entry);
+	}
+	return entries;
+}
+/** The controls `text` holds, or UNREADABLE when it is not exactly a controls file. */
+function controlsOf(text) {
+	let raw;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		return UNREADABLE$1;
+	}
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return UNREADABLE$1;
+	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
+	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return UNREADABLE$1;
+	const on = read("on");
+	const pausedUntil = read("paused_until");
+	const pausedSession = read("paused_session");
+	const deny = list(read("deny"));
+	const allow = list(read("allow"));
+	if (on !== void 0 && typeof on !== "boolean") return UNREADABLE$1;
+	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0 && pausedUntil <= MAX_TIME)) return UNREADABLE$1;
+	if (pausedSession !== void 0 && typeof pausedSession !== "string") return UNREADABLE$1;
+	if (deny === void 0 || allow === void 0) return UNREADABLE$1;
+	return {
+		on: on === true,
+		exclusions: {
+			pausedUntil,
+			pausedSession,
+			deny,
+			allow
+		}
+	};
+}
+/**
+* Present once capture is turned off, until `allow` turns it on. Written before the controls
+* file, so an off holds when that file can't be written: hooks spool nothing, and a send
+* already running stops at its next turn, though the file may still say on.
+*/
+const OFF_FILE = "capture-off";
+/**
+* The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. Off, with
+* the file's pause and lists, while OFF_FILE is present.
+*/
+function readControls(dataDir) {
+	const path = join(dataDir, CONFIG_FILE);
+	let text;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
+	}
+	const controls = controlsOf(text);
+	return controls.on && turnedOff(dataDir) ? {
+		on: false,
+		exclusions: controls.exclusions
+	} : controls;
+}
+/**
+* Whether capture was turned off by an off, the server's included. A controls file that can't be read,
+* or is gone, stops capture too, but nobody asked for that: people edit the file by hand.
+*/
+function turnedOff(dataDir) {
+	return existsSync(join(dataDir, OFF_FILE));
+}
+/**
+* Whether what waits must be deleted: capture is off, and not only for a controls file that can't be
+* read just now, as one an editor has half saved. That stops capture and keeps what waits.
+*/
+const isOff = (dataDir, controls) => !controls.on && (controls.exclusions !== void 0 || turnedOff(dataDir));
+/** Whether `path` is a link. One whose target is missing is a file that can't be read. */
+function isLink(path) {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+/**
+* Present while a capture grant is kept. The grant store writes and deletes it with the grant,
+* so a hook can tell whether anyone is signed in without opening the keychain.
+*/
+const SIGNED_IN_FILE = "sign-in";
+/** The name earlier versions use. A new sign-in or an off removes it, and nothing here writes it. */
+const OLDER_SIGNED_IN_FILE = "signed-in";
+/** Capture's grant, where there is no keychain to keep it in. */
+const GRANT_FILE = "grant.json";
+/** Whether any of `names` is a file in `dataDir`. */
+const anyFile = (dataDir, names) => names.some((name) => {
+	try {
+		return lstatSync(join(dataDir, name)).isFile();
+	} catch {
+		return false;
+	}
+});
+/**
+* Whether a use is noted as signed in. An earlier version's note counts only beside the grant file it
+* kept in this folder: what it kept in the keychain is never used (GrantStore).
+*/
+const noted = (dataDir, note, older, grantFile) => anyFile(dataDir, [note]) || anyFile(dataDir, [older]) && anyFile(dataDir, [grantFile]);
+/** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
+const signedIn = (dataDir) => noted(dataDir, SIGNED_IN_FILE, OLDER_SIGNED_IN_FILE, GRANT_FILE);
+/** `path` with symlinks resolved by the system when it exists, so /tmp and /private/tmp match. */
+function real(path) {
+	try {
+		return realpathSync.native(path);
+	} catch {
+		return resolve(path);
+	}
+}
+/** `path` as compared: without letter case where the file systems usually ignore it. */
+function folded(path, platform) {
+	return platform === "darwin" || platform === "win32" ? path.toLowerCase() : path;
+}
+/** Whether `path` is `root` or inside it. */
+function within(path, root, platform) {
+	const p = folded(path, platform);
+	const r = folded(root, platform);
+	return p === r || p.startsWith(r.endsWith(sep) ? r : `${r}${sep}`);
+}
+/** The repo root holding `cwd`: the nearest directory with a `.git`, or undefined. */
+function repoRoot(cwd) {
+	let dir = cwd;
+	for (let depth = 0; depth < 4096; depth += 1) {
+		if (existsSync(join(dir, ".git"))) return dir;
+		const parent = dirname(dir);
+		if (parent === dir) return void 0;
+		dir = parent;
+	}
+}
+/**
+* A git remote URL as `host/path`, lowercase, without scheme, user, password, port or `.git`:
+* `git@github.com:Acme/App.git` and `https://github.com/acme/app` are both `github.com/acme/app`.
+*/
+function normalizeRemote(url) {
+	let rest = url.trim().toLowerCase();
+	const scheme = /^[a-z][a-z0-9+.-]*:\/\//.exec(rest);
+	if (scheme !== null) {
+		rest = rest.slice(scheme[0].length);
+		const slash = rest.indexOf("/");
+		const authority = slash === -1 ? rest : rest.slice(0, slash);
+		rest = `${authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "")}${slash === -1 ? "" : rest.slice(slash)}`;
+	} else {
+		const colon = rest.indexOf(":");
+		if (colon !== -1) {
+			const host = rest.slice(0, colon);
+			rest = `${host.slice(host.lastIndexOf("@") + 1)}/${rest.slice(colon + 1)}`;
+		}
+	}
+	return rest.replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+/g, "/");
+}
+/** How long one git command may take before the turn is skipped. */
+const GIT_TIMEOUT_MS = 1500;
+/** This process's environment with its GIT_* settings removed, so they can't redirect git. */
+function gitEnv() {
+	const env = {};
+	for (const [name, value] of Object.entries(process.env)) if (value !== void 0 && !name.startsWith("GIT_")) env[name] = value;
+	env.GIT_TERMINAL_PROMPT = "0";
+	return env;
+}
+/** Each fetch and push URL after insteadOf. No output is a repo with no remotes. */
+const LISTED = ["remote", "-v"];
+/** The URLs as written, which an entry may name instead. Exit 1 means there are none. */
+const WRITTEN = [
+	"config",
+	"--get-regexp",
+	"^remote\\..*\\.(url|pushurl)$"
+];
+/** Runs git in `root`. */
+function git(root, args) {
+	return execFileSync("git", [
+		"-C",
+		root,
+		...args
+	], {
+		encoding: "utf8",
+		env: gitEnv(),
+		stdio: [
+			"ignore",
+			"pipe",
+			"ignore"
+		],
+		timeout: GIT_TIMEOUT_MS,
+		maxBuffer: 1048576
+	});
+}
+/** Whether `error` is git exiting with `status`. */
+function exited(error, status) {
+	return error instanceof Error && Reflect.get(error, "status") === status;
+}
+/**
+* The remotes of the repo at `root`, normalized: every url and pushurl as written, and as git
+* rewrites them with insteadOf. Undefined when git fails or times out.
+*/
+function remotesOf(root) {
+	try {
+		const listed = git(root, LISTED);
+		let written = "";
+		try {
+			written = git(root, WRITTEN);
+		} catch (error) {
+			if (!exited(error, 1)) throw error;
+		}
+		return remotesIn(listed, written);
+	} catch {
+		return;
+	}
+}
+/** The remotes in git's two answers, normalized. */
+function remotesIn(listed, written) {
+	const urls = /* @__PURE__ */ new Set();
+	for (const line of listed.split("\n")) {
+		const url = /^\S+\t(\S+)/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
+	for (const line of written.split("\n")) {
+		const url = /^\S+\s+(.+)$/.exec(line)?.[1];
+		if (url !== void 0) urls.add(normalizeRemote(url));
+	}
+	return [...urls];
+}
+/** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
+function remotesNeeded(exclusions) {
+	if (exclusions === void 0) return false;
+	return [...exclusions.deny, ...exclusions.allow].some((entry) => !isPathEntry(entry));
+}
+/** Whether a list entry is a path rather than a remote. */
+function isPathEntry(entry) {
+	return isAbsolute(entry) || entry === "~" || entry.startsWith("~/");
+}
+function expand(entry, home) {
+	return entry === "~" ? home : entry.startsWith("~/") ? join(home, entry.slice(2)) : entry;
+}
+/**
+* Whether a `.metaphor/no-capture` file sits in `cwd` or any directory above it, up to the
+* file system's root. It covers everything below it, nested repos and submodules included.
+*/
+function optedOut(cwd) {
+	let dir = cwd;
+	for (let depth = 0; depth < 4096; depth += 1) {
+		if (existsSync(join(dir, REPO_OPT_OUT))) return true;
+		const parent = dirname(dir);
+		if (parent === dir) return false;
+		dir = parent;
+	}
+	return true;
+}
+/** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
+function denied(cwdPath, exclusions, homePath, platform = process.platform) {
+	const cwd = real(cwdPath);
+	const home = real(homePath);
+	if (folded(cwd, platform) === folded(home, platform)) return true;
+	for (const secret of [
+		".ssh",
+		".aws",
+		".config"
+	]) if (within(cwd, join(home, secret), platform)) return true;
+	if (optedOut(cwd)) return true;
+	let remotes = [];
+	if (remotesNeeded(exclusions)) {
+		const root = repoRoot(cwd);
+		if (root !== void 0) {
+			const found = (host().remotes ?? remotesOf)(root);
+			if (found === void 0) return true;
+			remotes = found;
+		}
+	}
+	const matches = (entry) => {
+		if (isPathEntry(entry)) return within(cwd, real(expand(entry, home)), platform);
+		const pattern = normalizeRemote(entry);
+		return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
+	};
+	if (exclusions.deny.some(matches)) return true;
+	if (exclusions.allow.length === 0) return false;
+	return !exclusions.allow.some(matches);
+}
+/**
+* The environment variable that keeps a session's turns out of capture: `METAPHOR_CAPTURE=off`.
+* Hooks inherit the session's environment, so a person or a script that starts Claude Code with
+* it set captures nothing from that session. Only capture reads it, here in decide(): recall and
+* the `remember` tool keep working. Any other value, or none, leaves capture as the controls say.
+*/
+const CAPTURE_ENV = "METAPHOR_CAPTURE";
+/** Whether the session's environment turns capture off (CAPTURE_ENV). */
+function captureEnvOff(env) {
+	return env[CAPTURE_ENV]?.trim().toLowerCase() === "off";
+}
+/**
+* Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
+* both ask this, whether capture is on or off.
+*/
+function excluded(exclusions, where, home, now, platform = process.platform) {
+	if (exclusions === void 0) return "denied";
+	if (exclusions.pausedUntil !== void 0 && now < exclusions.pausedUntil) return "paused";
+	if (exclusions.pausedSession !== void 0 && exclusions.pausedSession === where.session) return "paused";
+	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return "denied";
+	return denied(where.cwd, exclusions, home, platform) ? "denied" : void 0;
+}
+/**
+* Whether a turn spooled earlier may still be sent, under the pause and lists as they stand now.
+* A turn that doesn't say where it came from is held while any of them could apply to it. So is
+* one whose folder is gone: moved or renamed, its old path says nothing of what now covers it.
+*/
+function stillAllowed(exclusions, from, home, now) {
+	const { session, cwd } = from;
+	if (session === void 0 || cwd === void 0) {
+		const { pausedUntil, pausedSession, deny, allow } = exclusions;
+		return !(pausedUntil !== void 0 && now < pausedUntil || pausedSession !== void 0) && deny.length === 0 && allow.length === 0;
+	}
+	if (!existsSync(cwd)) return false;
+	return excluded(exclusions, {
+		session,
+		cwd
+	}, home, now) === void 0;
+}
+/** Whether to capture a turn at `where`, or why it is skipped. */
+function decide(where, controls, env, home, now, platform = process.platform) {
+	if (!controls.on) return {
+		capture: false,
+		skip: "off"
+	};
+	if (captureEnvOff(env)) return {
+		capture: false,
+		skip: "paused"
+	};
+	if (!host().attended(env)) return {
+		capture: false,
+		skip: "headless"
+	};
+	if (where.subagent) return {
+		capture: false,
+		skip: "subagent"
+	};
+	const skip = excluded(controls.exclusions, where, home, now, platform);
+	return skip === void 0 ? { capture: true } : {
+		capture: false,
+		skip
+	};
 }
 
 // ../claude-code/src/payload.ts
@@ -1668,15 +2050,23 @@ function deleteSpool(dataDir) {
 
 // ../claude-code/src/signed-in-since.ts
 const SINCE_FILE = "signed-in-since.json";
+/** Each chat's tie: a file named by a hash of the chat's ID, which holds its sign-in's mark. */
+const CHATS_DIR = "chats";
+/** The mark of each first sign-in that was never kept, one on a line. */
+const NOT_KEPT_FILE = "signed-in-not-kept";
 function markOf(raw) {
 	if (typeof raw !== "object" || raw === null) return void 0;
 	const id = Reflect.get(raw, "id");
+	const from = Reflect.get(raw, "from");
+	const first = Reflect.get(raw, "first");
 	const at = Reflect.get(raw, "at");
 	const client = Reflect.get(raw, "client");
 	const pid = Reflect.get(raw, "pid");
 	const started = Reflect.get(raw, "started");
 	const sessions = Reflect.get(raw, "sessions");
 	if (typeof id !== "string" || id.length === 0) return void 0;
+	if (from !== void 0 && from !== "allow") return void 0;
+	if (first !== void 0 && first !== true) return void 0;
 	if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) return void 0;
 	if (typeof client !== "string" || client.length === 0) return void 0;
 	if (!Array.isArray(sessions)) return void 0;
@@ -1685,6 +2075,8 @@ function markOf(raw) {
 	}
 	return {
 		id,
+		...from === void 0 ? {} : { from },
+		...first === void 0 ? {} : { first },
 		at,
 		client,
 		...typeof pid === "string" && typeof started === "number" ? {
@@ -1703,13 +2095,18 @@ function read(dataDir) {
 		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
 	}
 }
-/** The mark's ID, undefined when setup never ran here, or "unreadable". */
+/** The mark's ID, undefined when no page signed anyone in here, or "unreadable". */
 function signInMark(dataDir) {
 	const mark = read(dataDir);
 	if (mark === "none") return void 0;
 	return mark === "unreadable" ? mark : mark.id;
 }
-/** The sign-in setup made: its mark's ID and its client. */
+/** Which page the sign-in kept now came from: setup's, for everything, or `allow`'s. */
+function markedBy(dataDir) {
+	const mark = read(dataDir);
+	return typeof mark === "string" ? mark : mark.from ?? "setup";
+}
+/** The sign-in kept now: its mark's ID and its client. */
 function signInOf(dataDir) {
 	const mark = read(dataDir);
 	return typeof mark === "string" ? mark : {
@@ -1723,11 +2120,74 @@ function mayUseClient(dataDir, client) {
 	if (now === "unreadable") return now;
 	return now === "none" || now.client === client;
 }
-/** Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now. */
-function mayUseSignIn(dataDir, session, env) {
+/** The marks that noteNotKept noted. A note that can't be read names none, which keeps chats quiet. */
+function notKept(dataDir) {
+	const path = join(dataDir, NOT_KEPT_FILE);
+	try {
+		if (!lstatSync(path).isFile()) return /* @__PURE__ */ new Set();
+		return new Set(readFileSync(path, "utf8").split("\n"));
+	} catch {
+		return /* @__PURE__ */ new Set();
+	}
+}
+const tieFile = (dataDir, session) => join(dataDir, CHATS_DIR, createHash("sha256").update(session).digest("hex"));
+/**
+* The mark of the sign-in `session` is tied to, or "none", as where that sign-in was never kept. A tie
+* that can't be read is to no sign-in.
+*/
+function tieOf(dataDir, session) {
+	const path = tieFile(dataDir, session);
+	try {
+		if (!lstatSync(path).isFile()) return "unreadable";
+		const mark = readFileSync(path, "utf8");
+		return notKept(dataDir).has(mark) ? "none" : mark;
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? "none" : "unreadable";
+	}
+}
+/** The name of each tie's file, or "unreadable" where their folder can't be listed. */
+function tieNames(dataDir) {
+	try {
+		return readdirSync(join(dataDir, CHATS_DIR));
+	} catch (error) {
+		return (error instanceof Error ? Reflect.get(error, "code") : void 0) === "ENOENT" ? [] : "unreadable";
+	}
+}
+/**
+* Whether a tie is kept, which tells of a sign-in whose mark is gone. So does a folder that can't be
+* read. A tie to a sign-in that was never kept tells of none.
+*/
+const hasTies = (dataDir) => {
+	const names = tieNames(dataDir);
+	if (names === "unreadable") return true;
+	const failed = notKept(dataDir);
+	if (failed.size === 0) return names.length > 0;
+	return names.some((name) => {
+		try {
+			return !failed.has(readFileSync(join(dataDir, CHATS_DIR, name), "utf8"));
+		} catch {
+			return true;
+		}
+	});
+};
+/** Whether a sign-in is marked, other than one that was never kept. */
+const hasMark = (dataDir) => {
+	const mark = read(dataDir);
+	return mark !== "none" && (mark === "unreadable" || !notKept(dataDir).has(mark.id));
+};
+/** What every sign-in leaves, also one made before there were marks and ended since. */
+const SETTINGS = [CONFIG_FILE, RECALL_CONFIG_FILE];
+/** Whether anything here tells that someone has signed in on this computer. */
+const signedInBefore = (dataDir) => hasMark(dataDir) || SETTINGS.some((name) => lstatSync(join(dataDir, name), { throwIfNoEntry: false }) !== void 0) || hasTies(dataDir);
+/**
+* Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now.
+* `began` is when the chat was made, for an agent that says so, such as OpenCode.
+*/
+function mayUseSignIn(dataDir, session, env, began) {
 	const mark = read(dataDir);
 	if (mark === "none") return true;
 	if (mark === "unreadable") return false;
+	if (mark.from === "allow") return tieOf(dataDir, session) === mark.id || began !== void 0 && began > mark.at;
 	const started = host().agentStarted?.(env);
 	if (started === void 0) return mark.sessions.includes(session);
 	if (started >= mark.at) return true;
@@ -1837,20 +2297,42 @@ function wasAsked(dataDir, session, key, under) {
 	return askedOf(dataDir, session, under).includes(key);
 }
 const askedOf = (dataDir, session, under) => linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${ASKED_SUFFIX}`));
-/** Holds the last prompt of a session sent under a sign-in that is over: its key, and nothing more. */
+/** Holds a session's last prompts that the sign-in kept now may not have: their keys, and nothing more. */
 const EARLIER_SUFFIX = ".earlier";
 /** By then the turn is long over. */
 const EARLIER_MAX_AGE_MS = 864e5;
 /**
-* Whether the turn of the prompt `key` began under a sign-in that is over. A message sent into it
-* since shares its key (Claude Code), and its one reply answers both.
+* Whether the turn of the prompt `key` began under a sign-in other than `under`. A message sent into it
+* since shares its key (Claude Code), and its one reply answers both. A sign-in ends the notes of the
+* last one, but a hook that was running then can still write one after.
 */
-function beganEarlier(dataDir, session, key) {
-	return linesIn(join(dataDir, LEDGER_DIR, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key);
+function beganEarlier(dataDir, session, key, under) {
+	const dir = join(dataDir, LEDGER_DIR);
+	if (linesIn(join(dir, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key)) return true;
+	if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return false;
+	const own = `${fileOf(session, under)}${ASKED_SUFFIX}`;
+	return readdirSync(dir).some((name) => name.startsWith(digest(session)) && name.endsWith(ASKED_SUFFIX) && name !== own && linesIn(join(dir, name)).includes(key));
 }
 /**
-* Ends every note of recordAsked, before someone signs in. Each session's last prompt is kept as an
-* earlier sign-in's: only its turn may still run, so only its reply could come later.
+* Notes that the prompt `key` was typed where the sign-in kept now isn't for the chat: whoever signs in
+* from it next, or lets it in, may send a message into the same turn.
+*/
+function recordEarlier(dataDir, session, key) {
+	const dir = join(dataDir, LEDGER_DIR);
+	mkdirSync(dir, {
+		recursive: true,
+		mode: DIR_MODE
+	});
+	if (!lstatSync(dir).isDirectory()) return;
+	keepEarlier(join(dir, `${digest(session)}${EARLIER_SUFFIX}`), [key]);
+}
+function keepEarlier(path, keys) {
+	const all = [.../* @__PURE__ */ new Set([...linesIn(path).filter(isTurnKey), ...keys])].slice(-20);
+	writeAtomic(path, all.map((key) => `${key}\n`).join(""));
+}
+/**
+* Ends every note of recordAsked, before someone signs in. Each session's last prompts are kept as an
+* earlier sign-in's: only their turns may still run, so only their replies could come later.
 */
 function dropAsked(dataDir) {
 	const dir = join(dataDir, LEDGER_DIR);
@@ -1858,11 +2340,11 @@ function dropAsked(dataDir) {
 	const last = /* @__PURE__ */ new Map();
 	const asked = readdirSync(dir).filter((name) => name.endsWith(ASKED_SUFFIX));
 	for (const name of asked) {
-		const key = linesIn(join(dir, name)).filter(isTurnKey).at(-1);
+		const keys = linesIn(join(dir, name)).filter(isTurnKey).slice(-20);
 		const hash = name.slice(0, name.indexOf("."));
-		if (key !== void 0) last.set(hash, [...last.get(hash) ?? [], key]);
+		if (keys.length > 0) last.set(hash, [...last.get(hash) ?? [], ...keys]);
 	}
-	for (const [hash, keys] of last) writeAtomic(join(dir, `${hash}${EARLIER_SUFFIX}`), keys.map((key) => `${key}\n`).join(""));
+	for (const [hash, keys] of last) keepEarlier(join(dir, `${hash}${EARLIER_SUFFIX}`), keys);
 	for (const name of asked) rmSync(join(dir, name), { force: true });
 }
 const START = /^start (\d{1,16})$/;
@@ -2143,388 +2625,9 @@ function deleteLedgers(dataDir) {
 	}
 }
 
-// ../claude-code/src/policy.ts
-/** The controls file, in the plugin's data directory. */
-const CONFIG_FILE = "capture.json";
-/** A file that turns capture off for its directory and everything below it. */
-const REPO_OPT_OUT = join(".metaphor", "no-capture");
-const NO_EXCLUSIONS = {
-	pausedUntil: void 0,
-	pausedSession: void 0,
-	deny: [],
-	allow: []
-};
-/** No controls file: off, with nothing excluded. */
-const ABSENT = {
-	on: false,
-	exclusions: NO_EXCLUSIONS
-};
-/** A file that can't be read as controls: off, with everything excluded. */
-const UNREADABLE$1 = {
-	on: false,
-	exclusions: void 0
-};
-/** The most entries one list may hold, and the longest entry. Beyond them it can't be read. */
-const MAX_LIST = 500;
-const MAX_ENTRY = 1024;
-/** The latest time a pause may end: the latest a Date holds, so it can always be said. */
-const MAX_TIME = 864e13;
-const CONFIG_KEYS = /* @__PURE__ */ new Set([
-	"on",
-	"paused_until",
-	"paused_session",
-	"deny",
-	"allow"
-]);
-function list(value) {
-	if (value === void 0) return [];
-	if (!Array.isArray(value) || value.length > MAX_LIST) return void 0;
-	const entries = [];
-	for (const entry of value) {
-		if (typeof entry !== "string" || entry.length === 0 || entry.length > MAX_ENTRY) return;
-		entries.push(entry);
-	}
-	return entries;
-}
-/** The controls `text` holds, or UNREADABLE when it is not exactly a controls file. */
-function controlsOf(text) {
-	let raw;
-	try {
-		raw = JSON.parse(text);
-	} catch {
-		return UNREADABLE$1;
-	}
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return UNREADABLE$1;
-	const read = (name) => Object.hasOwn(raw, name) ? Reflect.get(raw, name) : void 0;
-	if (Object.keys(raw).some((key) => !CONFIG_KEYS.has(key))) return UNREADABLE$1;
-	const on = read("on");
-	const pausedUntil = read("paused_until");
-	const pausedSession = read("paused_session");
-	const deny = list(read("deny"));
-	const allow = list(read("allow"));
-	if (on !== void 0 && typeof on !== "boolean") return UNREADABLE$1;
-	if (pausedUntil !== void 0 && !(typeof pausedUntil === "number" && pausedUntil >= 0 && pausedUntil <= MAX_TIME)) return UNREADABLE$1;
-	if (pausedSession !== void 0 && typeof pausedSession !== "string") return UNREADABLE$1;
-	if (deny === void 0 || allow === void 0) return UNREADABLE$1;
-	return {
-		on: on === true,
-		exclusions: {
-			pausedUntil,
-			pausedSession,
-			deny,
-			allow
-		}
-	};
-}
-/**
-* Present once capture is turned off, until `allow` turns it on. Written before the controls
-* file, so an off holds when that file can't be written: hooks spool nothing, and a send
-* already running stops at its next turn, though the file may still say on.
-*/
-const OFF_FILE = "capture-off";
-/**
-* The controls in `dataDir`: ABSENT with no file, UNREADABLE when it can't be read. Off, with
-* the file's pause and lists, while OFF_FILE is present.
-*/
-function readControls(dataDir) {
-	const path = join(dataDir, CONFIG_FILE);
-	let text;
-	try {
-		text = readFileSync(path, "utf8");
-	} catch (error) {
-		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" && !isLink(path) ? ABSENT : UNREADABLE$1;
-	}
-	const controls = controlsOf(text);
-	return controls.on && turnedOff(dataDir) ? {
-		on: false,
-		exclusions: controls.exclusions
-	} : controls;
-}
-/**
-* Whether capture was turned off by an off, the server's included. A controls file that can't be read,
-* or is gone, stops capture too, but nobody asked for that: people edit the file by hand.
-*/
-function turnedOff(dataDir) {
-	return existsSync(join(dataDir, OFF_FILE));
-}
-/**
-* Whether what waits must be deleted: capture is off, and not only for a controls file that can't be
-* read just now, as one an editor has half saved. That stops capture and keeps what waits.
-*/
-const isOff = (dataDir, controls) => !controls.on && (controls.exclusions !== void 0 || turnedOff(dataDir));
-/** Whether `path` is a link. One whose target is missing is a file that can't be read. */
-function isLink(path) {
-	try {
-		return lstatSync(path).isSymbolicLink();
-	} catch {
-		return false;
-	}
-}
-/**
-* Present while a capture grant is kept. The grant store writes and deletes it with the grant,
-* so a hook can tell whether anyone is signed in without opening the keychain.
-*/
-const SIGNED_IN_FILE = "sign-in";
-/** The name earlier versions use. A new sign-in or an off removes it, and nothing here writes it. */
-const OLDER_SIGNED_IN_FILE = "signed-in";
-/** Capture's grant, where there is no keychain to keep it in. */
-const GRANT_FILE = "grant.json";
-/** Whether any of `names` is a file in `dataDir`. */
-const anyFile = (dataDir, names) => names.some((name) => {
-	try {
-		return lstatSync(join(dataDir, name)).isFile();
-	} catch {
-		return false;
-	}
-});
-/**
-* Whether a use is noted as signed in. An earlier version's note counts only beside the grant file it
-* kept in this folder: what it kept in the keychain is never used (GrantStore).
-*/
-const noted = (dataDir, note, older, grantFile) => anyFile(dataDir, [note]) || anyFile(dataDir, [older]) && anyFile(dataDir, [grantFile]);
-/** Whether a capture grant is kept. With none, nothing is spooled: no token, no capture. */
-const signedIn = (dataDir) => noted(dataDir, SIGNED_IN_FILE, OLDER_SIGNED_IN_FILE, GRANT_FILE);
-/** `path` with symlinks resolved by the system when it exists, so /tmp and /private/tmp match. */
-function real(path) {
-	try {
-		return realpathSync.native(path);
-	} catch {
-		return resolve(path);
-	}
-}
-/** `path` as compared: without letter case where the file systems usually ignore it. */
-function folded(path, platform) {
-	return platform === "darwin" || platform === "win32" ? path.toLowerCase() : path;
-}
-/** Whether `path` is `root` or inside it. */
-function within(path, root, platform) {
-	const p = folded(path, platform);
-	const r = folded(root, platform);
-	return p === r || p.startsWith(r.endsWith(sep) ? r : `${r}${sep}`);
-}
-/** The repo root holding `cwd`: the nearest directory with a `.git`, or undefined. */
-function repoRoot(cwd) {
-	let dir = cwd;
-	for (let depth = 0; depth < 4096; depth += 1) {
-		if (existsSync(join(dir, ".git"))) return dir;
-		const parent = dirname(dir);
-		if (parent === dir) return void 0;
-		dir = parent;
-	}
-}
-/**
-* A git remote URL as `host/path`, lowercase, without scheme, user, password, port or `.git`:
-* `git@github.com:Acme/App.git` and `https://github.com/acme/app` are both `github.com/acme/app`.
-*/
-function normalizeRemote(url) {
-	let rest = url.trim().toLowerCase();
-	const scheme = /^[a-z][a-z0-9+.-]*:\/\//.exec(rest);
-	if (scheme !== null) {
-		rest = rest.slice(scheme[0].length);
-		const slash = rest.indexOf("/");
-		const authority = slash === -1 ? rest : rest.slice(0, slash);
-		rest = `${authority.slice(authority.lastIndexOf("@") + 1).replace(/:\d*$/, "")}${slash === -1 ? "" : rest.slice(slash)}`;
-	} else {
-		const colon = rest.indexOf(":");
-		if (colon !== -1) {
-			const host = rest.slice(0, colon);
-			rest = `${host.slice(host.lastIndexOf("@") + 1)}/${rest.slice(colon + 1)}`;
-		}
-	}
-	return rest.replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+/g, "/");
-}
-/** How long one git command may take before the turn is skipped. */
-const GIT_TIMEOUT_MS = 1500;
-/** This process's environment with its GIT_* settings removed, so they can't redirect git. */
-function gitEnv() {
-	const env = {};
-	for (const [name, value] of Object.entries(process.env)) if (value !== void 0 && !name.startsWith("GIT_")) env[name] = value;
-	env.GIT_TERMINAL_PROMPT = "0";
-	return env;
-}
-/** Each fetch and push URL after insteadOf. No output is a repo with no remotes. */
-const LISTED = ["remote", "-v"];
-/** The URLs as written, which an entry may name instead. Exit 1 means there are none. */
-const WRITTEN = [
-	"config",
-	"--get-regexp",
-	"^remote\\..*\\.(url|pushurl)$"
-];
-/** Runs git in `root`. */
-function git(root, args) {
-	return execFileSync("git", [
-		"-C",
-		root,
-		...args
-	], {
-		encoding: "utf8",
-		env: gitEnv(),
-		stdio: [
-			"ignore",
-			"pipe",
-			"ignore"
-		],
-		timeout: GIT_TIMEOUT_MS,
-		maxBuffer: 1048576
-	});
-}
-/** Whether `error` is git exiting with `status`. */
-function exited(error, status) {
-	return error instanceof Error && Reflect.get(error, "status") === status;
-}
-/**
-* The remotes of the repo at `root`, normalized: every url and pushurl as written, and as git
-* rewrites them with insteadOf. Undefined when git fails or times out.
-*/
-function remotesOf(root) {
-	try {
-		const listed = git(root, LISTED);
-		let written = "";
-		try {
-			written = git(root, WRITTEN);
-		} catch (error) {
-			if (!exited(error, 1)) throw error;
-		}
-		return remotesIn(listed, written);
-	} catch {
-		return;
-	}
-}
-/** The remotes in git's two answers, normalized. */
-function remotesIn(listed, written) {
-	const urls = /* @__PURE__ */ new Set();
-	for (const line of listed.split("\n")) {
-		const url = /^\S+\t(\S+)/.exec(line)?.[1];
-		if (url !== void 0) urls.add(normalizeRemote(url));
-	}
-	for (const line of written.split("\n")) {
-		const url = /^\S+\s+(.+)$/.exec(line)?.[1];
-		if (url !== void 0) urls.add(normalizeRemote(url));
-	}
-	return [...urls];
-}
-/** Whether an entry names a remote, so a repo's remotes are read to decide a turn. */
-function remotesNeeded(exclusions) {
-	if (exclusions === void 0) return false;
-	return [...exclusions.deny, ...exclusions.allow].some((entry) => !isPathEntry(entry));
-}
-/** Whether a list entry is a path rather than a remote. */
-function isPathEntry(entry) {
-	return isAbsolute(entry) || entry === "~" || entry.startsWith("~/");
-}
-function expand(entry, home) {
-	return entry === "~" ? home : entry.startsWith("~/") ? join(home, entry.slice(2)) : entry;
-}
-/**
-* Whether a `.metaphor/no-capture` file sits in `cwd` or any directory above it, up to the
-* file system's root. It covers everything below it, nested repos and submodules included.
-*/
-function optedOut(cwd) {
-	let dir = cwd;
-	for (let depth = 0; depth < 4096; depth += 1) {
-		if (existsSync(join(dir, REPO_OPT_OUT))) return true;
-		const parent = dirname(dir);
-		if (parent === dir) return false;
-		dir = parent;
-	}
-	return true;
-}
-/** Whether the directory `cwd` is denied, by the built-in list, the person's or the repo's. */
-function denied(cwdPath, exclusions, homePath, platform = process.platform) {
-	const cwd = real(cwdPath);
-	const home = real(homePath);
-	if (folded(cwd, platform) === folded(home, platform)) return true;
-	for (const secret of [
-		".ssh",
-		".aws",
-		".config"
-	]) if (within(cwd, join(home, secret), platform)) return true;
-	if (optedOut(cwd)) return true;
-	let remotes = [];
-	if (remotesNeeded(exclusions)) {
-		const root = repoRoot(cwd);
-		if (root !== void 0) {
-			const found = (host().remotes ?? remotesOf)(root);
-			if (found === void 0) return true;
-			remotes = found;
-		}
-	}
-	const matches = (entry) => {
-		if (isPathEntry(entry)) return within(cwd, real(expand(entry, home)), platform);
-		const pattern = normalizeRemote(entry);
-		return remotes.some((remote) => remote === pattern || remote.startsWith(`${pattern}/`));
-	};
-	if (exclusions.deny.some(matches)) return true;
-	if (exclusions.allow.length === 0) return false;
-	return !exclusions.allow.some(matches);
-}
-/**
-* The environment variable that keeps a session's turns out of capture: `METAPHOR_CAPTURE=off`.
-* Hooks inherit the session's environment, so a person or a script that starts Claude Code with
-* it set captures nothing from that session. Only capture reads it, here in decide(): recall and
-* the `remember` tool keep working. Any other value, or none, leaves capture as the controls say.
-*/
-const CAPTURE_ENV = "METAPHOR_CAPTURE";
-/** Whether the session's environment turns capture off (CAPTURE_ENV). */
-function captureEnvOff(env) {
-	return env[CAPTURE_ENV]?.trim().toLowerCase() === "off";
-}
-/**
-* Why the person's exclusions keep `where` out, or undefined when they don't. Capture and recall
-* both ask this, whether capture is on or off.
-*/
-function excluded(exclusions, where, home, now, platform = process.platform) {
-	if (exclusions === void 0) return "denied";
-	if (exclusions.pausedUntil !== void 0 && now < exclusions.pausedUntil) return "paused";
-	if (exclusions.pausedSession !== void 0 && exclusions.pausedSession === where.session) return "paused";
-	if (where.cwd === void 0 || !isAbsolute(where.cwd)) return "denied";
-	return denied(where.cwd, exclusions, home, platform) ? "denied" : void 0;
-}
-/**
-* Whether a turn spooled earlier may still be sent, under the pause and lists as they stand now.
-* A turn that doesn't say where it came from is held while any of them could apply to it. So is
-* one whose folder is gone: moved or renamed, its old path says nothing of what now covers it.
-*/
-function stillAllowed(exclusions, from, home, now) {
-	const { session, cwd } = from;
-	if (session === void 0 || cwd === void 0) {
-		const { pausedUntil, pausedSession, deny, allow } = exclusions;
-		return !(pausedUntil !== void 0 && now < pausedUntil || pausedSession !== void 0) && deny.length === 0 && allow.length === 0;
-	}
-	if (!existsSync(cwd)) return false;
-	return excluded(exclusions, {
-		session,
-		cwd
-	}, home, now) === void 0;
-}
-/** Whether to capture a turn at `where`, or why it is skipped. */
-function decide(where, controls, env, home, now, platform = process.platform) {
-	if (!controls.on) return {
-		capture: false,
-		skip: "off"
-	};
-	if (captureEnvOff(env)) return {
-		capture: false,
-		skip: "paused"
-	};
-	if (!host().attended(env)) return {
-		capture: false,
-		skip: "headless"
-	};
-	if (where.subagent) return {
-		capture: false,
-		skip: "subagent"
-	};
-	const skip = excluded(controls.exclusions, where, home, now, platform);
-	return skip === void 0 ? { capture: true } : {
-		capture: false,
-		skip
-	};
-}
-
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.13";
+const PLUGIN_VERSION = "0.1.14";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -3038,6 +3141,15 @@ function noteAsked(dataDir, session, key, mark) {
 		recordAsked(dataDir, session, key, mark);
 	} catch {}
 }
+/** Notes a prompt that no sign-in kept now may have, for its reply. */
+function noteEarlier(dataDir, input, now) {
+	if (input.kind !== "prompt" || input.turn === void 0) return;
+	if (host().promptsShareTurn !== true) return;
+	pruneLedgers(dataDir, now);
+	try {
+		recordEarlier(dataDir, input.session, turnKey(input.session, input.turn, "user"));
+	} catch {}
+}
 /** Whether the prompt `key`, typed under `mark`, still waits to be sent. */
 const waits = (dataDir, key, mark) => spooled(dataDir).some((turn) => turn.key === key && turn.under === mark);
 /** Runs one hook. Throws only on a file error, which the entry point counts. */
@@ -3051,10 +3163,14 @@ function handle(input, at) {
 		if (isOff(dataDir, controls) || !signedIn(dataDir)) deleteSpool(dataDir);
 		else enforceCaps(dataDir, now);
 		pruneLedgers(dataDir, now);
+		if (signedInBefore(dataDir)) noteEarlier(dataDir, input, now);
 		return "done";
 	}
 	const mark = signInMark(dataDir);
-	if ("session" in input && !mayUseSignIn(dataDir, input.session, env)) return "done";
+	if ("session" in input && !mayUseSignIn(dataDir, input.session, env, at.sessionStarted)) {
+		noteEarlier(dataDir, input, now);
+		return "done";
+	}
 	switch (input.kind) {
 		case "subagent-reply":
 			count(dataDir, "skipped_subagent");
@@ -3076,6 +3192,7 @@ function handle(input, at) {
 			const verdict = decide(input, controls, env, home, now);
 			if (!verdict.capture) {
 				if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
+				if (verdict.skip === "paused" || verdict.skip === "denied") noteEarlier(dataDir, input, now);
 				return "done";
 			}
 			if (input.turn === void 0) {
@@ -3088,7 +3205,7 @@ function handle(input, at) {
 			const running = role === "user" && wasAsked(dataDir, session, asked, mark);
 			if (role === "user") noteAsked(dataDir, session, asked, mark);
 			else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
-			else if (beganEarlier(dataDir, session, asked)) return "done";
+			else if (beganEarlier(dataDir, session, asked, mark)) return "done";
 			const cleaned = clean(input.text, role);
 			if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) clearForgotten(dataDir, session);
 			if (cleaned.kind === "secret") count(dataDir, "skipped_secret");
@@ -3771,6 +3888,8 @@ const SLOTS = {
 		warning: () => "This machine has no system keychain, so the Metaphor sign-in is kept in files only your user can read, in the plugin's data directory."
 	}
 };
+/** The lock the memory tools' grant is renewed and replaced under. A page's sign-in holds it too. */
+const TOOLS_LOCK = "tools.lock";
 /**
 * The keychain item's service, and Claude Code's account. Each agent keeps its grant under its
 * own account (host.ts), a fixed name made of letters and `-`, safe to put in a command.
@@ -4688,9 +4807,9 @@ async function claimSpend(dataDir, token, now, kept) {
 const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 /**
 * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
-* holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
-* process has exited, is taken over through removeStale, by the one taker that claims it: the
-* claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
+* holding a random id, this process's pid and when it was taken. One not touched for LOCK_STALE_MS,
+* or whose process has exited, is taken over through removeStale, by the one taker that claims it:
+* the claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
 * takes a lock of another name in the same way, such as one another agent's plugin refreshes its
 * recall grant under.
 *
@@ -4704,7 +4823,8 @@ function takeLock(dataDir, now, name = LOCK_FILE) {
 	const id = randomBytes(16).toString("hex");
 	const record = JSON.stringify({
 		id,
-		pid: process.pid
+		pid: process.pid,
+		at: now
 	});
 	const lock = {
 		held: () => readLock(path)?.text === record,
@@ -4895,6 +5015,7 @@ async function runSender(options) {
 	const lock = takeLock(dataDir, now());
 	if (lock === void 0) return "locked";
 	const started = now();
+	const limitMs = options.limitMs ?? 12e4;
 	/** A grant this run renewed that the keychain hasn't taken yet. */
 	let unkept;
 	try {
@@ -4929,12 +5050,13 @@ async function runSender(options) {
 			unkept = void 0;
 			return true;
 		};
+		if (options.passWait === true && readState(dataDir).notBefore > 0) writeState(dataDir, FRESH);
 		let sent = 0;
 		let requests = 0;
 		let withContext = true;
 		for (;;) {
 			const ran = now() - started;
-			if (ran < 0 || ran > 12e4) return "out-of-time";
+			if (ran < 0 || ran > limitMs) return "out-of-time";
 			if (!lock.held()) return "locked";
 			lock.touch(now());
 			const controls = readControls(dataDir);
@@ -4946,7 +5068,7 @@ async function runSender(options) {
 			const state = readState(dataDir);
 			const wait = state.notBefore - now();
 			if (wait > 0 && wait <= 2 * 36e5) {
-				if (now() - started + wait > 12e4) return "waiting";
+				if (now() - started + wait > limitMs) return "waiting";
 				await sleep(wait);
 				continue;
 			}
@@ -5430,8 +5552,6 @@ async function forgetSession(options) {
 }
 
 // ../claude-code/src/grant-locks.ts
-/** The lock the memory tools' grant is renewed and replaced under. */
-const TOOLS_LOCK = "tools.lock";
 /** How long a sign-in waits for a renewal that is under way. */
 const KEEP_WAIT_MS = 2e4;
 const KEEP_POLL_MS = 100;
@@ -5498,8 +5618,8 @@ async function takeEndingLock(dataDir, name, options = {}) {
 	return lock === void 0 ? void 0 : locksOf([lock], now);
 }
 /** Writes and removes a file: throws where nothing can be written, as on a full disk. */
-function probe(dataDir) {
-	const path = join(dataDir, `.${randomBytes(8).toString("hex")}.probe`);
+function probe(folder) {
+	const path = join(folder, `.${randomBytes(8).toString("hex")}.probe`);
 	try {
 		writeFileSync(path, "x", {
 			flag: "wx",
@@ -5941,8 +6061,10 @@ const UNCONFIRMED = "Metaphor couldn't confirm the sign-in ended. End it in the 
 const setUpSinceText = (on, stands, again) => `Metaphor was set up in another session meanwhile. ${stands}${on ? ` To turn it off, run ${again} again.` : ""}`;
 /** Said by an off once `allow` has signed in since it began, which it leaves alone. */
 const signedInSinceText = (use, on, stands, again) => on ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.` : `Someone signed in here while this ran. ${stands}`;
+/** Why a chat is quiet, where each is tied to one sign-in. A fork of one begun since may be quiet too. */
+const LEFT_OUT_CHAT = "This chat isn't linked to your sign-in. Start a new chat.";
 /** Said when a use is on, but not in the window the command runs in. */
-const leftOutText = (once) => once?.leftOut === true ? ["Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to."] : [];
+const leftOutText = (once) => once?.leftOut === true ? [once.setup ? "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to." : LEFT_OUT_CHAT] : [];
 /** The line someone with capture on hasn't been told yet. */
 function untold(context) {
 	if (context.onNotice === void 0 || !signedIn(context.dataDir)) return [];
@@ -5963,7 +6085,8 @@ function status(context, origin) {
 	const { dataDir } = context;
 	const { on } = readControls(dataDir);
 	const lines = [standing(dataDir)];
-	if (on && signedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
+	const recalls = context.oneSignIn?.setup === false && context.oneSignIn.recalls;
+	if (on && signedIn(dataDir) || recalls) lines.push(...leftOutText(context.oneSignIn));
 	const held = captureHeldText(context, (context.now ?? Date.now)());
 	if (held !== void 0) lines.push(held);
 	lines.push(signedIn(dataDir) ? `Signed in to ${origin.host}, kept ${WHERE[context.store.kind]}.` : "This machine is not signed in to capture.");
@@ -5988,8 +6111,9 @@ function status(context, origin) {
 const SAME_PAGE = "This computer was set up with one sign-in, so its page asks about everything again: the memory tools, auto recall and auto capture. You choose recall and capture on the page. The sign-in kept here now ends when you allow it.";
 /** The same where setup hasn't run yet. */
 const FIRST_PAGE = "One page signs you in for everything: the memory tools, auto recall and auto capture. You choose recall and capture on the page. Any sign-in kept here now ends when you allow it.";
-const pageText = (dataDir) => signInMark(dataDir) === void 0 ? FIRST_PAGE : SAME_PAGE;
-const CHANGE_ACCOUNT = "To change the account, run /metaphor:setup.";
+/** The same where setup isn't offered: what `allow` signs in. */
+const ALLOW_PAGE = "One page turns on auto recall and auto capture. You choose each one. Your sign-in for the memory tools stays as it is. Any older sign-in kept here for recall or capture ends when you allow it.";
+const pageText = (dataDir, once) => !once.setup ? ALLOW_PAGE : markedBy(dataDir) === "none" ? FIRST_PAGE : SAME_PAGE;
 /** What `allow` says of `use`, already signed in, where each use signs in on its own. */
 const alreadyOnAloneText = (use, command) => `${use} is on, for the account already signed in here. To change it, run ${command} off, then ${command} allow.`;
 /**
@@ -5998,8 +6122,20 @@ const alreadyOnAloneText = (use, command) => `${use} is on, for the account alre
 */
 function alreadyOnText(use, goes, once, held) {
 	const on = `${use} is on for the account this computer is signed in to`;
+	const change = `To change the account, run ${once.change}.`;
+	if (once.leftOut && !once.setup) return `${on}. ${LEFT_OUT_CHAT}${held === void 0 ? "" : ` ${held}`} ${change}`;
 	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === void 0 ? "" : ` ${held}`}`;
-	return held === void 0 ? `${use} is on. ${goes} ${CHANGE_ACCOUNT}` : `${on}. ${held} ${CHANGE_ACCOUNT}`;
+	return held === void 0 ? `${use} is on. ${goes} ${change}` : `${on}. ${held} ${change}`;
+}
+/** Said beside a sign-in that is on for one use, of the other. */
+const recallOffText = (command) => `Auto recall is off. Run ${command} to turn it on.`;
+/** What `allow` does from here: opens a page, or uses the sign-in still kept, as after Metaphor's own off. */
+function allowText({ dataDir, store, oneSignIn: once }) {
+	const { command } = host();
+	const mark = once === void 0 ? void 0 : signInMark(dataDir);
+	const usable = !store.ended() && Boolean(store.notedFor());
+	if (once !== void 0 && usable && mark !== void 0 && mark !== "unreadable") return [`To turn it on again, run ${command} allow. It uses the account this computer is signed in to.`];
+	return [`To allow it, run ${command} allow. Your browser opens to sign in.`, ...once === void 0 ? [] : [pageText(dataDir, once)]];
 }
 function notice(context, origin) {
 	const { on, exclusions } = readControls(context.dataDir);
@@ -6025,12 +6161,9 @@ function notice(context, origin) {
 		`${host().command} off turns it off, deletes anything waiting here and signs this machine out.`,
 		`${host().command} forget-session forgets what a session captured.`,
 		"",
-		`To allow it, run ${host().command} allow. Your browser opens to sign in.`,
-		...signsInOnce(context) ? [pageText(context.dataDir)] : []
+		...allowText(context)
 	].join("\n");
 }
-/** Whether a sign-in here is the one for everything: always, or once setup has run. */
-const signsInOnce = (context) => context.oneSignIn !== void 0 && (context.oneSignIn.always || signInMark(context.dataDir) !== void 0);
 /**
 * Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
 * file can't be read as controls, so it was left as it is.
@@ -6065,10 +6198,12 @@ async function allow(context, origin) {
 	const wasOff = serverOff(dataDir);
 	let kept = await readGrant(store, now());
 	if (kept !== "unreadable" && (store.ended() || !store.notedFor())) kept = void 0;
-	if (context.oneSignIn !== void 0 && signsInOnce(context)) {
+	let under;
+	if (context.oneSignIn !== void 0) {
 		const mark = signInMark(dataDir);
 		const usable = kept !== void 0 && kept !== "unreadable" && kept.origin === origin.origin;
 		if (mark === "unreadable" || kept !== "unreadable" && (!usable || mark === void 0)) return context.oneSignIn.signIn();
+		under = mark;
 	}
 	if (kept === "unreadable") return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
 	if (!readControls(dataDir).on || kept === void 0 || kept.origin !== origin.origin) {
@@ -6096,11 +6231,14 @@ async function allow(context, origin) {
 		lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
 	}
 	if (!turnCaptureOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+	const joined = under !== void 0 && context.oneSignIn?.join(under) === true;
 	const held = captureHeldText(context, now());
-	const once = signsInOnce(context) ? context.oneSignIn : void 0;
+	const once = context.oneSignIn;
 	if (once !== void 0) {
 		const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
 		lines.push(alreadyOnText("Automatic capture", goes, once, held));
+		if (joined && once.recalls) lines.push("Auto recall is on in this chat too.");
+		if (!once.recalls) lines.push(recallOffText(`${host().command} recall allow`));
 	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText("Automatic capture", host().command) : held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `Automatic capture is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	const stands = () => sameSignIn && readTold(dataDir);
@@ -6150,11 +6288,11 @@ async function off(context) {
 	lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
 	return lines.join("\n");
 }
-function forgetText(result, setUp, which) {
+function forgetText(result, setUp, elsewhere, which) {
 	const session = `${which.toLowerCase()} session`;
 	const { forgotten, taken, dropped, left } = result;
 	const lines = [];
-	if (forgotten === 0 && taken === 0 && left === 0 && result.stop === void 0) return dropped > 0 ? `Deleted ${turns(dropped)} of ${session} that had not been sent.` : setUp ? `${which} session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}` : `${which} session has no captured turns to forget.`;
+	if (forgotten === 0 && taken === 0 && left === 0 && result.stop === void 0) return dropped > 0 ? `Deleted ${turns(dropped)} of ${session} that had not been sent.` : setUp ? `${which} session has no captured turns to forget under the sign-in kept here now. ${elsewhere}` : `${which} session has no captured turns to forget.`;
 	if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} ${session} captured.`);
 	if (taken > 0) lines.push(`${turns(taken)} ${taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (dropped > 0) lines.push(`${turns(dropped)} had not been sent yet, and ${dropped === 1 ? "was" : "were"} deleted here.`);
@@ -6169,7 +6307,7 @@ function forgetText(result, setUp, which) {
 			lines.push(setUp ? `${rest}, but this machine isn't signed in. Whoever captured them can do that with Forget captured, in the console's Agents & MCP page.` : `${rest}, but this machine isn't signed in. Run ${host().command} allow, then try again, or forget them in the console.`);
 			break;
 		case "replaced":
-			lines.push(`Metaphor was set up again while this ran. ${FORGET_ELSEWHERE}`);
+			lines.push(`Metaphor was set up again while this ran. ${elsewhere}`);
 			break;
 		case "unreadable":
 			lines.push(`${rest}. Your keychain is locked: unlock it, then try again.`);
@@ -6200,7 +6338,7 @@ function namedSession(context, named) {
 */
 function pickText({ dataDir, held }) {
 	const sessions = sessionsToForget(dataDir, held?.list());
-	if (sessions.length === 0) return signInMark(dataDir) === void 0 ? "No session here has captured turns to forget." : `No session here has captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`;
+	if (sessions.length === 0) return signInMark(dataDir) === void 0 ? "No session here has captured turns to forget." : `No session here has captured turns to forget under the sign-in kept here now. ${forgetElsewhere(dataDir)}`;
 	const when = new Intl.DateTimeFormat(void 0, {
 		dateStyle: "medium",
 		timeStyle: "short"
@@ -6232,13 +6370,13 @@ async function forget(context, origin, named) {
 	return forgetText({
 		...result,
 		dropped: result.dropped + held
-	}, signInMark(context.dataDir) !== void 0, named === void 0 ? "This" : "That");
+	}, signInMark(context.dataDir) !== void 0, forgetElsewhere(context.dataDir), named === void 0 ? "This" : "That");
 }
 /**
-* Said once setup has run: nothing here can forget what went out under a sign-in it ended, or from a
-* window open since before it.
+* Said once a page has signed someone in: nothing here can forget what went out under a sign-in it
+* ended, or from a window or a chat open since before it.
 */
-const FORGET_ELSEWHERE = "What went out under another sign-in, or from a window open since before the last setup, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.";
+const forgetElsewhere = (dataDir) => `What went out under another sign-in, or from a ${markedBy(dataDir) === "allow" ? "chat begun before the last sign-in" : "window open since before the last setup"}, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.`;
 /** Said where a host has no setup, so nothing here says which account an older sign-in was. */
 const FORGET_EARLIER = "This session began before the last sign-in here. If that was another account, what went to it is still there: that account can forget it in the console's Agents & MCP page.";
 /** Whether `words` are too long for the controls to read, counted in characters (code points). */
@@ -6539,8 +6677,9 @@ const CODEX = {
 	assistant: "Codex",
 	product: "Codex",
 	command: "node <plugin>/dist/command.mjs --data <plugin data folder>",
+	newChat: "Start a new chat",
 	attended: () => false
 };
 
-export { promptText as _, noDataText as a, GrantStore as c, processStarted as d, readControls as f, promptIdOf as g, MAX_HOOK_TEXT as h, failedText as i, dataDirOf as l, count as m, printAnswer as n, runCommand as o, signedIn as p, argsOf as r, runSender as s, CODEX as t, handle as u, sessionIdOf as v, useHost as y };
+export { readControls as _, noDataText as a, GrantStore as c, processStarted as d, count as f, sessionIdOf as g, promptText as h, failedText as i, dataDirOf as l, promptIdOf as m, printAnswer as n, runCommand as o, MAX_HOOK_TEXT as p, argsOf as r, runSender as s, CODEX as t, handle as u, signedIn as v, useHost as y };
 //# sourceMappingURL=host.mjs.map

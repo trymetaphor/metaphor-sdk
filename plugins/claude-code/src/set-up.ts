@@ -8,7 +8,13 @@
 import { disconnectCapture } from "./account.ts";
 import { refreshBrief } from "./brief.ts";
 import { turnOff } from "./capture.ts";
-import { captureHeldText, heldText, turnCaptureOn, unreadableText } from "./command.ts";
+import {
+  captureHeldText,
+  heldText,
+  recallOffText,
+  turnCaptureOn,
+  unreadableText,
+} from "./command.ts";
 import {
   CaptureError,
   type Fetch,
@@ -21,15 +27,18 @@ import {
   signedIn,
 } from "./core.ts";
 import type { Off } from "./grant-locks.ts";
+import { host } from "./host.ts";
 import type { Notice } from "./notice.ts";
 import { connectAll, type Grants, SignedOutError } from "./one-allow.ts";
 import { readControls } from "./policy.ts";
 import { recallOn, type StartRefresh, setRecall } from "./recall.ts";
 import { ALLOW_BRIEF_MS, endRecall } from "./recall-command.ts";
 import { withoutNothingChanged } from "./refused.ts";
+import { sendBeforeReplaced } from "./sender.ts";
 import { captureOn } from "./session-context.ts";
-import { noteSetUp } from "./setup-line.ts";
+import { noteSetUp, noteSignedIn } from "./setup-line.ts";
 import { mayUseTools, toolsServeAll } from "./signed-in-since.ts";
+import { waitingHere } from "./spool.ts";
 import { markTold, toldLine } from "./told.ts";
 import { ownTools, toolsOwner } from "./tools-owner.ts";
 
@@ -43,6 +52,8 @@ export interface SetUpContext {
   readonly dataDir: string;
   readonly session: SessionId | undefined;
   readonly storeOf: (slot: Slot) => GrantStore;
+  /** False for `allow` where setup isn't offered: its page signs in recall and capture alone. */
+  readonly tools?: false;
   /** The commands its answers name: the one to run again, and those that turn a use on. */
   readonly again: { readonly setUp: string; readonly recall: string; readonly capture: string };
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -69,6 +80,8 @@ const failedTexts = (command: string): Readonly<Record<string, string>> => ({
   "keychain-refused": "Your keychain didn't keep the sign-in, so nothing has changed.",
   "signed-out": `Your last sign-in was ended, but your keychain didn't keep the new one. You are signed out. Run ${command} again.`,
   "unsent-not-deleted": `Some messages typed before this sign-in couldn't be deleted, so nothing has changed. Run ${command} again.`,
+  "recalled-not-deleted": `Some recalled lines from the last sign-in couldn't be deleted, so nothing has changed. Run ${command} again.`,
+  "chats-not-writable": `Metaphor couldn't write to its folder on this computer, so nothing has changed. Run ${command} again.`,
   network: "Metaphor couldn't be reached. Nothing has changed. Try again later.",
   "metadata-unavailable": "Metaphor couldn't be reached. Nothing has changed. Try again later.",
 });
@@ -82,8 +95,16 @@ export const RESTART_OTHERS =
 /** The same where the memory tools can't tell which windows started after setup. */
 export const RESTART_OTHERS_FIRST =
   "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+/** What `allow` says of the chats open since before it, which its sign-in isn't for. */
+export const OTHER_CHATS =
+  "Any other chat that is open recalls and saves nothing. Type /clear there, or start a new chat.";
+/** The same where it can't tell which chat it runs in, as in a terminal. */
+export const startNewChat = (): string => `${host().newChat} to use it.`;
 /** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
 export const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
+
+/** Said when turns typed under the last sign-in couldn't be sent before it ended, or weren't to be. */
+export const UNSENT_DELETED = "Messages still waiting here were deleted. They won't be sent again.";
 
 /** How to use the memory tools in the window setup ran in. */
 const hereText = ({ dataDir, env }: SetUpContext): string =>
@@ -126,7 +147,9 @@ export async function setUp(context: SetUpContext): Promise<string> {
   // Before signing in: a sign-in would be left with capture and recall that can't run.
   if (readControls(dataDir).exclusions === undefined) return unreadableText(dataDir);
   // Before the sign-in, which makes the tools the plugin's.
-  const claudes = toolsOwner(dataDir, context.env?.CLAUDE_PLUGIN_ROOT ?? "") === "claude";
+  const withTools = context.tools !== false;
+  const claudes =
+    withTools && toolsOwner(dataDir, context.env?.CLAUDE_PLUGIN_ROOT ?? "") === "claude";
   let fileNotice: string | undefined;
   let grants: Awaited<ReturnType<typeof connectAll>>;
   let allowed: Grants | undefined;
@@ -145,14 +168,19 @@ export async function setUp(context: SetUpContext): Promise<string> {
   const unconfirmed = (rest: readonly Slot[]): string[] =>
     unconfirmedText(SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot)));
   let turningOff = false;
+  let unsentDeleted = false;
   try {
     grants = await connectAll(dataDir, {
       storeOf,
+      ...(withTools ? {} : { tools: false }),
       by: { session: context.session, env: context.env ?? process.env },
       // The tools are the plugin's from here, whatever stops this next: Claude Code's own sign-in may
       // be the last person's.
       onMarked: () => {
-        ownTools(dataDir);
+        if (withTools) ownTools(dataDir);
+      },
+      onUnsent: () => {
+        unsentDeleted = true;
       },
       onKept: () => {
         if (allowed?.recall !== undefined) setRecall(dataDir, true);
@@ -170,8 +198,19 @@ export async function setUp(context: SetUpContext): Promise<string> {
         }
         if (allowed.capture === undefined && (captureOn(dataDir) || signedIn(dataDir))) {
           turningOff = true;
+          if (waitingHere(dataDir)) unsentDeleted = true;
           note("capture", await captureOff(context));
           leftOff.push("Auto capture");
+        } else if (allowed.capture !== undefined) {
+          // They belong to the last sign-in, which ends next.
+          unsentDeleted = await sendBeforeReplaced({
+            dataDir,
+            store: storeOf("capture"),
+            ...(context.origin === undefined ? {} : { origin: context.origin }),
+            ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
+            ...(context.now === undefined ? {} : { now: context.now }),
+            ...(context.sleep === undefined ? {} : { sleep: context.sleep }),
+          });
         }
       },
       timeoutMs: SET_UP_TIMEOUT_MS,
@@ -189,22 +228,29 @@ export async function setUp(context: SetUpContext): Promise<string> {
     const failed =
       (error instanceof CaptureError ? failedTexts(again.setUp)[error.code] : undefined) ??
       FAILED_OTHERWISE;
-    const lines = [turningOff ? withoutNothingChanged(failed) : failed];
+    const lines = [turningOff || unsentDeleted ? withoutNothingChanged(failed) : failed];
+    if (unsentDeleted) lines.push(UNSENT_DELETED);
     if (leftOff.length > 0) {
       const are = leftOff.length === 1 ? "is" : "are";
       lines.push(`${listed(leftOff)} ${are} off, as you chose on the page.`);
     }
     if (notDeleted.length > 0) {
+      // Each use has an off of its own where setup isn't offered.
+      const offs = withTools
+        ? ["/metaphor:setup off"]
+        : notDeleted.map((slot) => `${host().command} ${slot === "recall" ? "recall off" : "off"}`);
       lines.push(
-        `The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. /metaphor:setup off ends it.`,
+        `The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. ${listed(offs)} ${offs.length === 1 ? "ends" : "end"} it.`,
       );
     }
     lines.push(...unconfirmed(error instanceof SignedOutError ? error.unconfirmed : []));
     return lines.join("\n");
   }
-  noteSetUp(dataDir);
+  if (withTools) noteSetUp(dataDir);
+  else noteSignedIn(dataDir);
   // An off typed in another session, or another setup, can end any of them from here on.
-  const { clientId } = grants.tools;
+  // One client holds them all, and at least one was allowed.
+  const clientId = (grants.tools ?? grants.recall ?? grants.capture)?.clientId;
   const holds = async (slot: Slot): Promise<boolean> => {
     try {
       return (await storeOf(slot).read(now()))?.clientId === clientId;
@@ -215,7 +261,7 @@ export async function setUp(context: SetUpContext): Promise<string> {
   };
   if (grants.recall !== undefined && (await holds("recall"))) await fetchBrief(context);
 
-  const toolsHeld = await holds("tools");
+  const toolsHeld = withTools && (await holds("tools"));
   const recallHeld = grants.recall !== undefined && (await holds("recall"));
   const captureHeld = grants.capture !== undefined && (await holds("capture"));
   // Last, and with no wait between them, so the answer says what is on now: an off typed during
@@ -233,13 +279,26 @@ export async function setUp(context: SetUpContext): Promise<string> {
   ];
   const lines = [`Metaphor is on: ${listed(names)}.${tools ? ` ${hereText(context)}` : ""}`];
   lines.push(
-    toolsServeAll(dataDir) ? RESTART_OTHERS_FIRST : RESTART_OTHERS,
+    !withTools
+      ? context.session === undefined
+        ? startNewChat()
+        : OTHER_CHATS
+      : toolsServeAll(dataDir)
+        ? RESTART_OTHERS_FIRST
+        : RESTART_OTHERS,
     ...unconfirmed(grants.unconfirmed),
     ...(claudes ? [OLD_TOOLS_SIGN_IN] : []),
   );
-  if (!tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
-  if (!recall) lines.push(`Auto recall is off. Run ${again.recall} to turn it on.`);
-  if (!capture) lines.push(`Auto capture is off. Run ${again.capture} to turn it on.`);
+  if (withTools && !tools)
+    lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
+  if (unsentDeleted) lines.push(UNSENT_DELETED);
+  if (!recall) lines.push(recallOffText(again.recall));
+  if (!capture) {
+    // Its switch starts off, so the same page answered the same way would leave it off again.
+    lines.push(
+      `Auto capture is off. To turn it on, run ${again.capture} and use its switch on the page.`,
+    );
+  }
   const held = capture
     ? captureHeldText({ dataDir, session: context.session, env: context.env ?? process.env }, now())
     : recall

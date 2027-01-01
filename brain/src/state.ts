@@ -8,7 +8,9 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-const DIR = ".metaphor";
+/** The folder an import or export keeps its own files in, inside the brain's. */
+export const EXPORT_DIR = ".metaphor";
+const DIR = EXPORT_DIR;
 const FILE = "brain.json";
 const LOCK = "brain.lock";
 
@@ -32,6 +34,11 @@ export interface TargetRecord {
   files: Record<string, FileRecord>;
   /** Source IDs still to forget. */
   forget: string[];
+  /**
+   * Random, and part of every source ID this folder makes, so no other folder makes the same one.
+   * A record without one keeps the IDs it names.
+   */
+  tag?: string;
 }
 
 export interface State {
@@ -68,7 +75,8 @@ function isTarget(value: unknown): value is TargetRecord {
     isObject(value) &&
     isObject(value.files) &&
     Object.values(value.files).every(isFileRecord) &&
-    isStrings(value.forget)
+    isStrings(value.forget) &&
+    (value.tag === undefined || (typeof value.tag === "string" && /^[0-9a-f]{32}$/.test(value.tag)))
   );
 }
 
@@ -160,7 +168,7 @@ export async function writeState(root: string, state: State): Promise<void> {
 }
 
 /**
- * Holds the folder for one run, so two runs never write over each other's record. Returns
+ * Holds the folder for one import or export, so neither works on what the other is changing. Returns
  * what lets it go. A run that was killed leaves its lock, which the error says how to clear.
  */
 export async function lockState(root: string): Promise<() => Promise<void>> {
@@ -172,7 +180,7 @@ export async function lockState(root: string): Promise<() => Promise<void>> {
   } catch (error) {
     if (errnoOf(error) === "EEXIST") {
       throw new Error(
-        `Another import is running in this folder. If none is, delete ${join(DIR, LOCK)}.`,
+        `Another import or export is running in this folder. If none is, delete ${join(DIR, LOCK)}.`,
       );
     }
     throw error;

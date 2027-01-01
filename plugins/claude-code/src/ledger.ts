@@ -200,23 +200,56 @@ const askedOf = (
   under: string | undefined,
 ): string[] => linesIn(join(dataDir, LEDGER_DIR, `${fileOf(session, under)}${ASKED_SUFFIX}`));
 
-/** Holds the last prompt of a session sent under a sign-in that is over: its key, and nothing more. */
+/** Holds a session's last prompts that the sign-in kept now may not have: their keys, and nothing more. */
 const EARLIER_SUFFIX = ".earlier";
+/** How many: a chat open in several windows has a turn running in each. */
+const EARLIER_KEPT = 20;
 /** By then the turn is long over. */
 export const EARLIER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Whether the turn of the prompt `key` began under a sign-in that is over. A message sent into it
- * since shares its key (Claude Code), and its one reply answers both.
+ * Whether the turn of the prompt `key` began under a sign-in other than `under`. A message sent into it
+ * since shares its key (Claude Code), and its one reply answers both. A sign-in ends the notes of the
+ * last one, but a hook that was running then can still write one after.
  */
-export function beganEarlier(dataDir: string, session: SessionId, key: TurnKey): boolean {
-  const path = join(dataDir, LEDGER_DIR, `${digest(session)}${EARLIER_SUFFIX}`);
-  return linesIn(path).includes(key);
+export function beganEarlier(
+  dataDir: string,
+  session: SessionId,
+  key: TurnKey,
+  under: string | undefined,
+): boolean {
+  const dir = join(dataDir, LEDGER_DIR);
+  if (linesIn(join(dir, `${digest(session)}${EARLIER_SUFFIX}`)).includes(key)) return true;
+  if (!(lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false)) return false;
+  const own = `${fileOf(session, under)}${ASKED_SUFFIX}`;
+  return readdirSync(dir).some(
+    (name) =>
+      name.startsWith(digest(session)) &&
+      name.endsWith(ASKED_SUFFIX) &&
+      name !== own &&
+      linesIn(join(dir, name)).includes(key),
+  );
 }
 
 /**
- * Ends every note of recordAsked, before someone signs in. Each session's last prompt is kept as an
- * earlier sign-in's: only its turn may still run, so only its reply could come later.
+ * Notes that the prompt `key` was typed where the sign-in kept now isn't for the chat: whoever signs in
+ * from it next, or lets it in, may send a message into the same turn.
+ */
+export function recordEarlier(dataDir: string, session: SessionId, key: TurnKey): void {
+  const dir = join(dataDir, LEDGER_DIR);
+  mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+  if (!lstatSync(dir).isDirectory()) return;
+  keepEarlier(join(dir, `${digest(session)}${EARLIER_SUFFIX}`), [key]);
+}
+
+function keepEarlier(path: string, keys: readonly TurnKey[]): void {
+  const all = [...new Set([...linesIn(path).filter(isTurnKey), ...keys])].slice(-EARLIER_KEPT);
+  writeAtomic(path, all.map((key) => `${key}\n`).join(""));
+}
+
+/**
+ * Ends every note of recordAsked, before someone signs in. Each session's last prompts are kept as an
+ * earlier sign-in's: only their turns may still run, so only their replies could come later.
  */
 export function dropAsked(dataDir: string): void {
   const dir = join(dataDir, LEDGER_DIR);
@@ -224,12 +257,12 @@ export function dropAsked(dataDir: string): void {
   const last = new Map<string, TurnKey[]>();
   const asked = readdirSync(dir).filter((name) => name.endsWith(ASKED_SUFFIX));
   for (const name of asked) {
-    const key = linesIn(join(dir, name)).filter(isTurnKey).at(-1);
+    const keys = linesIn(join(dir, name)).filter(isTurnKey).slice(-EARLIER_KEPT);
     const hash = name.slice(0, name.indexOf("."));
-    if (key !== undefined) last.set(hash, [...(last.get(hash) ?? []), key]);
+    if (keys.length > 0) last.set(hash, [...(last.get(hash) ?? []), ...keys]);
   }
   for (const [hash, keys] of last) {
-    writeAtomic(join(dir, `${hash}${EARLIER_SUFFIX}`), keys.map((key) => `${key}\n`).join(""));
+    keepEarlier(join(dir, `${hash}${EARLIER_SUFFIX}`), keys);
   }
   for (const name of asked) rmSync(join(dir, name), { force: true });
 }

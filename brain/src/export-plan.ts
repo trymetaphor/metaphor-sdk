@@ -41,6 +41,8 @@ export const LOG_FOLDER = "memories";
 
 /** Names a path may never hold, in any case: they would change what git does with the folder. */
 const RESERVED = /^(\.git.*|\.metaphor)$/i;
+/** Names macOS gives files of its own, which an export passes over where it finds them. */
+const FROM_MACOS = /^(\.DS_Store|\._.*)$/i;
 /** A source name the API takes. Any other goes in a folder no source can be named. */
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** The longest a file or folder's name may be, in bytes, on the file systems people use. */
@@ -180,12 +182,14 @@ export function exportPathRefusal(path: string, room = PATH_BYTES_MAX): string |
   if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return "an absolute path";
   if (path.includes("\\")) return "a path with a backslash";
   const parts = path.split("/");
-  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+  // Half of a character has no bytes of its own, so the name on the disk would be another.
+  if (parts.some((part) => part === "" || part === "." || part === "..") || /\p{Cs}/u.test(path)) {
     return "a path that isn't plain";
   }
   if (parts.some((part) => RESERVED.test(part) || RESERVED.test(foldOf(part)))) {
     return "a path git or the export keeps";
   }
+  if (parts.some((part) => FROM_MACOS.test(part))) return "a name macOS keeps";
   if (foldOf(parts[0] ?? "") === LOG_FOLDER) return "a path in the log's folder";
   if (parts.some((part) => Buffer.byteLength(part) > NAME_BYTES_MAX)) {
     return "a name over 255 bytes";

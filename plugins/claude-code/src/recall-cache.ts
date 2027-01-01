@@ -235,6 +235,16 @@ export function clearRecallContent(dataDir: string, keepSignIn = false): void {
   discard(join(root, HOOKS_DIR));
 }
 
+/** Whether no line, carried or brief, and no note of whose they are is kept, as after a clear. */
+export function recallContentGone(dataDir: string): boolean {
+  const root = cacheDir(dataDir);
+  // A folder that fails its checks is never read either.
+  if (root === undefined) return true;
+  return [CARRY_DIR, BRIEF_DIR, GRANT_ID_FILE].every(
+    (name) => lstatSync(join(root, name), { throwIfNoEntry: false }) === undefined,
+  );
+}
+
 // --- Forgetting -----------------------------------------------------------------------------
 //
 // Each forget or erase leaves a new mark. Whatever asks the server for lines, or takes kept ones

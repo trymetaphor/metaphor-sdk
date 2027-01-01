@@ -5,11 +5,11 @@
 //   ../claude-code/src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
 //   ../claude-code/src/line-room.ts c8a531d2812899472e2555cbff0840e189658051
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   ../claude-code/src/recall-cache.ts 15ed2575834d87750d45b6e13326de8cd8c7760f
-//   ../claude-code/src/recall-late.ts 74aac2f38795fc2a448c939ab3c6da101124be32
-//   ../claude-code/src/recall.ts c0ccd2bcd5f31d1f092b70bab1436de284fe1813
+//   ../claude-code/src/recall-cache.ts e0e1bb4f8782b72a0e2bf4bd1b13690236c52339
+//   ../claude-code/src/recall-late.ts 7c337cf25ea4c52c4c7799970675ae9d120b07ee
+//   ../claude-code/src/recall.ts b94bdbf8d786e68574b8698facd22946d66936bc
 
-import { $ as request, H as recallSignedIn, U as PRODUCTION_ORIGIN, at as mayUseClient, et as RECALL_CONFIG_FILE, gt as stripImagePlaceholders, ht as clean, nt as excluded, ot as mayUseSignIn, pt as host, rt as readControls, z as GrantStore } from "./host.mjs";
+import { $ as request, H as recallSignedIn, U as PRODUCTION_ORIGIN, ct as RECALL_CONFIG_FILE, dt as readControls, et as mayUseClient, gt as stripImagePlaceholders, ht as clean, pt as host, tt as mayUseSignIn, ut as excluded, z as GrantStore } from "./host.mjs";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -655,7 +655,7 @@ async function recallWith(prompt, context) {
 		lines: 0
 	});
 	try {
-		const mayAsk = () => recallAllowed(context, prompt.session, prompt.cwd);
+		const mayAsk = () => context.signedInSince?.() !== true && recallAllowed(context, prompt.session, prompt.cwd);
 		if (!mayAsk()) return nothing("off");
 		marked(context.trace, "allowed");
 		const cache = readCache(context.dataDir, prompt.session);

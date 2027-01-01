@@ -2,22 +2,31 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts b78bf36dad59bf18e6f87609836a7a5e68715fee
-//   src/recall-hook.ts c43b9f201736634b189db1bec86423682cd624e4
-//   src/run.ts 2fc888997b6ca42aaea52357dae834c62061fcb6
+//   src/recall-hook.ts a7faa7aaab4762d7b54fa4c7ee355b00323d1108
+//   src/run.ts c93ac21d7624a801f6f5e000d438c03c24ccbd85
 
-import { Bt as useHost, G as dataDirOf, It as noteNewSession, K as handle, _t as remotesNeeded, et as isSmallTalk, gt as readRemotes, ht as readControls, ot as PLUGIN_VERSION, vt as remotesRootOf, zt as host } from "./sender.mjs";
-import { Dt as claimDroppedDaily, Ot as claimNotice, a as addedBefore, bt as discardCached, h as pick, m as noteAdded, p as marked, s as blockOf, u as dropCache, v as recallAllowed, x as recallWith, y as recallOn } from "./recall.mjs";
-import { C as otherAgentRan, S as hookInputOf, T as sessionIdOf, c as count, w as recallHookInputOf } from "./spool.mjs";
+import { At as noteBegun, Gt as readRemotes, Kt as remotesNeeded, Mt as processStart, Nt as signInMark, Wt as readControls, X as handle, Xt as host, Y as dataDirOf, Zt as useHost, it as isSmallTalk, qt as remotesRootOf, ut as PLUGIN_VERSION } from "./sender.mjs";
+import { St as claimNotice, a as addedBefore, h as pick, kt as signInKept, m as noteAdded, mt as discardCached, p as marked, s as blockOf, u as dropCache, v as recallAllowed, x as recallWith, xt as claimDroppedDaily, y as recallOn } from "./recall.mjs";
+import { D as sessionIdOf, E as recallHookInputOf, T as otherAgentRan, l as count, w as hookInputOf } from "./spool.mjs";
 import { n as BRIEF_NOTE } from "./brief.mjs";
 import { n as takeHookStats, r as wholeOf, t as recordHookRun } from "./hook-stats.mjs";
-import { T as readBrief, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, i as dropLate, k as takeCarry, l as noteTurn, n as claimLate, p as briefFailedAt, s as forgotten } from "./recall-late.mjs";
+import { A as takeCarry, T as readBrief, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, h as currentGrantId, i as dropLate, l as noteTurn, n as claimLate, p as briefFailedAt, s as forgotten } from "./recall-late.mjs";
 import { n as sessionContextOf } from "./session-context.mjs";
-import { a as setupOffered, i as setupLine } from "./setup-line.mjs";
+import { a as setupLine, o as setupOffered } from "./setup-line.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
 // src/recall-hook.ts
+/**
+* Says whether anyone has signed in since this call. A prompt's hook calls it first: someone who signs
+* in from the prompt's chat while the hook sleeps didn't type the prompt, so it isn't asked as them.
+*/
+function watchSignIn(dataDir) {
+	const mark = signInMark(dataDir);
+	const served = currentGrantId(dataDir);
+	return () => signInMark(dataDir) !== mark || served !== void 0 && currentGrantId(dataDir) !== served;
+}
 /**
 * What a session starts with: which of capture and recall run in it, and the cached brief. Undefined
 * when recall may not run here. Reads local files only.
@@ -82,6 +91,7 @@ function countRun(context, hook, outcome, lines, text) {
 async function promptRecall(prompt, context) {
 	const { dataDir, env, now } = context;
 	const { turn } = prompt;
+	const signedInSince = context.signedInSince ?? watchSignIn(dataDir);
 	const key = turn === void 0 ? void 0 : newLateToken();
 	let token;
 	let refresh = false;
@@ -100,9 +110,11 @@ async function promptRecall(prompt, context) {
 		deadlineMs: context.deadlineMs ?? 0,
 		carried,
 		skip: isSmallTalk,
+		signedInSince,
 		onLate: () => {
 			if (key === void 0) return false;
 			token = claimLate(dataDir, prompt.session, key);
+			if (signedInSince()) token = void 0;
 			return token !== void 0;
 		},
 		onErased: checks.onErased,
@@ -287,7 +299,7 @@ async function answerHook(stdin, env, options = {}) {
 				forgotten(dataDir);
 				return NOTHING;
 			}
-			if (recallInput.source === "startup") noteNewSession(dataDir, recallInput.session, env);
+			noteBegun(dataDir, recallInput, env, options.now ?? processStart(), signInKept(dataDir));
 			const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);
 			try {
 				const said = sessionStart(recallInput, context(dataDir));
@@ -308,6 +320,7 @@ async function answerHook(stdin, env, options = {}) {
 			if (dataDir !== void 0 && hook.kind === "session-end") endSession(dataDir, hook.session);
 			return NOTHING;
 		}
+		const signedInSince = dataDir === void 0 ? void 0 : watchSignIn(dataDir);
 		const clock = options.clock ?? (() => performance.now());
 		const left = 240 - (clock() - (options.startedAt ?? 0));
 		const restore = await readRemotesAhead(dataDir, hook.cwd, left);
@@ -320,7 +333,10 @@ async function answerHook(stdin, env, options = {}) {
 				turn: hook.turn,
 				cwd: hook.cwd,
 				text: hook.text
-			}, context(dataDir));
+			}, {
+				...context(dataDir),
+				...signedInSince === void 0 ? {} : { signedInSince }
+			});
 			const notice = handled === "kept" ? noticeWith(dataDir, env) : void 0;
 			const out = added("UserPromptSubmit", result.block, notice?.line);
 			return notice === void 0 ? { out } : {

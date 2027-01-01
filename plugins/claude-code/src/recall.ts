@@ -370,6 +370,8 @@ export interface RecallContext {
    * Unset, or false, a late recall is dropped.
    */
   readonly onLate?: (question: string) => boolean;
+  /** Whether someone has signed in since the prompt was typed: it isn't asked as them. */
+  readonly signedInSince?: () => boolean;
   /**
    * Called with the sign-in when the server says the person was erased, so the host clears what
    * it kept for them (recall-late.ts, erased). Recall then adds nothing, carried lines included.
@@ -835,7 +837,8 @@ export async function recallWith(prompt: Prompt, context: RecallContext): Promis
   try {
     // The folder checks run git and read files, and capture's work comes before them, so the
     // deadline counts from the hook's start, and whatever is left bounds the rest.
-    const mayAsk = (): boolean => recallAllowed(context, prompt.session, prompt.cwd);
+    const mayAsk = (): boolean =>
+      context.signedInSince?.() !== true && recallAllowed(context, prompt.session, prompt.cwd);
     if (!mayAsk()) return nothing("off");
     marked(context.trace, "allowed");
     const cache = readCache(context.dataDir, prompt.session);

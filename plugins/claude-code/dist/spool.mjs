@@ -4,7 +4,7 @@
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   src/keys.ts 0b5dccbb17c44d38e3e06e7ff28b33bb9034dbf7
 //   src/payload.ts 3bf27c49e20c7c1ac8028035fca5c126237abed0
-//   src/spool.ts 52ec18cf001c543f4f5fb8319a23d4f30f2c81f8
+//   src/spool.ts d5d863ceda9995cb66ca542b320e7c39d383b834
 
 import { dirname, join } from "node:path";
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
@@ -763,6 +763,8 @@ function openUp(dir) {
 		return false;
 	}
 }
+/** Whether any turn waits here. Only reads: spooled() would make the folder. */
+const waitingHere = (dataDir) => lstatSync(join(dataDir, "spool"), { throwIfNoEntry: false })?.isDirectory() === true && spooled(dataDir).length > 0;
 /**
 * Deletes the spool and every count. Run when capture is turned off or the server says off. A
 * spool this user made read-only is opened back up and deleted; one that still can't be deleted
@@ -792,5 +794,5 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
-export { MAX_CAPTURE_COUNT as A, otherAgentRan as C, isTurnKey as D, conversationId as E, captureVersionOf as M, turnKey as O, hookInputOf as S, sessionIdOf as T, spoolPrompt as _, SPOOL_DIR as a, unspoolSent as b, count as c, dropKeys as d, dropOthers as f, spool as g, readDropped as h, SENT_COUNTS as i, captureClientOf as j, CAPTURE_ANCHOR as k, countDropped as l, forgetDropped as m, MAX_SPOOL_BYTES as n, answeredCounts as o, enforceCaps as p, MAX_SPOOL_TURNS as r, clearDropped as s, MAX_SPOOL_AGE_MS as t, deleteSpool as u, spooled as v, recallHookInputOf as w, writeAtomic as x, takeCounts as y };
+export { turnKey as A, writeAtomic as C, sessionIdOf as D, recallHookInputOf as E, MAX_CAPTURE_COUNT as M, captureClientOf as N, conversationId as O, captureVersionOf as P, waitingHere as S, otherAgentRan as T, spool as _, SPOOL_DIR as a, takeCounts as b, clearDropped as c, deleteSpool as d, dropKeys as f, readDropped as g, forgetDropped as h, SENT_COUNTS as i, CAPTURE_ANCHOR as j, isTurnKey as k, count as l, enforceCaps as m, MAX_SPOOL_BYTES as n, addLine as o, dropOthers as p, MAX_SPOOL_TURNS as r, answeredCounts as s, MAX_SPOOL_AGE_MS as t, countDropped as u, spoolPrompt as v, hookInputOf as w, unspoolSent as x, spooled as y };
 //# sourceMappingURL=spool.mjs.map

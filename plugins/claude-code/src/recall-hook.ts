@@ -35,6 +35,7 @@ import {
 import {
   type Brief,
   briefFailedAt,
+  currentGrantId,
   dropCarry,
   LATE_DIR,
   readBrief,
@@ -42,6 +43,7 @@ import {
 } from "./recall-cache.ts";
 import { claimLate, dropLate, eraseChecks, newLateToken, noteTurn } from "./recall-late.ts";
 import { sessionContextOf } from "./session-context.ts";
+import { signInMark } from "./signed-in-since.ts";
 import { isSmallTalk } from "./small-talk.ts";
 import { PLUGIN_VERSION } from "./version.ts";
 
@@ -71,6 +73,19 @@ export interface HookContext {
   readonly origin?: string;
   readonly startRefresh?: StartRefresh;
   readonly trace?: Trace;
+  /** What watchSignIn gave as the hook began. */
+  readonly signedInSince?: () => boolean;
+}
+
+/**
+ * Says whether anyone has signed in since this call. A prompt's hook calls it first: someone who signs
+ * in from the prompt's chat while the hook sleeps didn't type the prompt, so it isn't asked as them.
+ */
+export function watchSignIn(dataDir: string): () => boolean {
+  const mark = signInMark(dataDir);
+  const served = currentGrantId(dataDir);
+  return () =>
+    signInMark(dataDir) !== mark || (served !== undefined && currentGrantId(dataDir) !== served);
 }
 
 /**
@@ -180,6 +195,7 @@ export async function promptRecall(
 ): Promise<RecallResult> {
   const { dataDir, env, now } = context;
   const { turn } = prompt;
+  const signedInSince = context.signedInSince ?? watchSignIn(dataDir);
   // One key for the prompt's recall and the late recall that may finish it.
   const key = turn === undefined ? undefined : newLateToken();
   let token: string | undefined;
@@ -202,9 +218,13 @@ export async function promptRecall(
     deadlineMs: context.deadlineMs ?? PROMPT_DEADLINE_MS,
     carried,
     skip: isSmallTalk,
+    signedInSince,
     onLate: () => {
       if (key === undefined) return false;
       token = claimLate(dataDir, prompt.session, key);
+      // Looked at once the token is there: a sign-in before now had none to drop, and one from here
+      // on drops it (dropLate). Not named to the background hook, it asks nothing.
+      if (signedInSince()) token = undefined;
       return token !== undefined;
     },
     onErased: checks.onErased,

@@ -4,10 +4,10 @@
 //   src/headers-main.ts 617e6ab5f3ea67487a94f91e7b8fccab3cc97836
 //   src/headers.ts d9c2c89f5ed5e2d046d3cba2086174c324bb005c
 
-import { Ft as mayUseTools, Ht as callerPid, g as GrantStore, rt as startSend } from "./sender.mjs";
+import { $t as callerPid, kt as mayUseTools, st as startSend, v as GrantStore } from "./sender.mjs";
 import { I as argsOf } from "./recall.mjs";
 import { n as toolsToken } from "./tools.mjs";
-import { a as setupOffered, s as toolsOwner } from "./setup-line.mjs";
+import { c as toolsOwner, o as setupOffered } from "./setup-line.mjs";
 import { fileURLToPath } from "node:url";
 
 // src/headers.ts

@@ -635,12 +635,22 @@ describe("an off typed elsewhere as setup ends", () => {
   const recallOff = () => runRecallCommand(["off"], { dataDir, store: storeOf(dataDir, "recall") });
 
   it.each([
-    { name: "capture", off: captureOff, on: "memory tools and auto recall", says: "Auto capture" },
-    { name: "recall", off: recallOff, on: "memory tools and auto capture", says: "Auto recall" },
+    {
+      name: "capture",
+      off: captureOff,
+      on: "memory tools and auto recall",
+      says: "Auto capture is off. To turn it on, run /metaphor:setup and use its switch on the page.",
+    },
+    {
+      name: "recall",
+      off: recallOff,
+      on: "memory tools and auto capture",
+      says: "Auto recall is off. Run /metaphor:setup to turn it on.",
+    },
   ])("setup says $name is off", async ({ name, off, on, says }) => {
     const text = await during(off);
     expect(text.split("\n")[0]).toContain(`Metaphor is on: ${on}. `);
-    expect(text).toContain(`${says} is off. Run /metaphor:setup to turn it on.`);
+    expect(text).toContain(says);
     expect(await kept()).toEqual(SLOTS.filter((slot) => slot !== name));
     expect({ capture: readControls(dataDir).on, recall: recallOn(dataDir) }).toEqual({
       capture: name !== "capture",
@@ -802,20 +812,30 @@ describe("`allow`, once setup is offered", () => {
     },
   );
 
-  it("keeps to its own sign-in until then", async () => {
-    expect(await allow("allow", { setupOffered: false })).toContain("Automatic capture is on.");
-    expect(pages()).toEqual(["capture offline_access"]);
-    expect(await kept()).toEqual(["capture"]);
+  it("asks for no memory tools until then", async () => {
+    expect(await allow("allow", { setupOffered: false })).toContain(
+      "Metaphor is on: auto recall and auto capture.",
+    );
+    expect(pages()).toHaveLength(1);
+    expect(await kept()).toEqual(["recall", "capture"]);
   });
 
   it.each([
-    { words: "allow", had: "recall allow", slot: "recall" },
-    { words: "recall allow", had: "allow", slot: "capture" },
+    { words: "allow", slot: "recall" },
+    { words: "recall allow", slot: "capture" },
   ] as const)(
     "$words changes nothing on a server from before the recall scope",
-    async ({ words, had, slot }) => {
+    async ({ words, slot }) => {
       // Signed in as the release before did, for one use.
-      await allow(had, { setupOffered: false });
+      const part = {
+        dataDir,
+        store: storeOf(dataDir, slot),
+        origin: server.origin,
+        open: browser(),
+      };
+      await (slot === "recall"
+        ? runRecallCommand(["allow"], part)
+        : runCommand(["allow"], { ...part, session: SESSION as SessionId }));
       const before = live();
       if (slot === "capture") spool(dataDir, turn);
       const waiting = spooled(dataDir);

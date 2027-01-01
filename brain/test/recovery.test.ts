@@ -26,8 +26,12 @@ class Failing extends FakeClient {
 
   constructor() {
     super();
-    const wait = this.memories.waitUntilWritten;
+    const { list, waitUntilWritten: wait } = this.memories;
     this.memories = {
+      list: async (query) => {
+        this.tick();
+        return list(query);
+      },
       waitUntilWritten: async (id: string) => {
         this.tick();
         return wait(id);
@@ -120,57 +124,66 @@ function put(path: string, text: string) {
 }
 
 describe("a run that stops part way", () => {
-  it("is put right by the next run, wherever it stopped", async () => {
-    const failures: string[] = [];
-    for (const scenario of SCENARIOS) {
-      for (const kind of ["throw", "500"] as const) {
-        // The last step fails at call n; the steps before it run whole.
-        for (let failAt = 0; ; failAt++) {
-          const folder = mkdtempSync(join(tmpdir(), "brain-stop-"));
-          const fake = new Failing();
-          fake.kind = kind;
-          const current: Record<string, string> = {};
-          let failed = false;
-          for (const [n, step] of scenario.steps.entries()) {
-            apply(folder, step, current);
-            if (n === scenario.steps.length - 1) {
-              fake.count = 0;
-              fake.failAt = failAt;
-            }
-            await importBrain({ root: folder, client: fake, target: "t" }).catch(() => {
-              failed = true;
-            });
-            fake.failAt = -1;
+  it.each(
+    SCENARIOS.flatMap(({ name, steps }) =>
+      (["throw", "500"] as const).flatMap((kind) =>
+        // Every fourth call from each of the first four, so no test holds too many imports.
+        [0, 1, 2, 3].map((from) => ({ name, steps, kind, from })),
+      ),
+    ),
+  )(
+    "is put right by the next run, wherever it stopped: $name, $kind, from call $from",
+    async ({ steps, kind, from }) => {
+      const failures: string[] = [];
+      // The last step fails at call n; the steps before it run whole.
+      for (let failAt = from; ; failAt += 4) {
+        const folder = mkdtempSync(join(tmpdir(), "brain-stop-"));
+        const fake = new Failing();
+        fake.kind = kind;
+        const current: Record<string, string> = {};
+        let failed = false;
+        for (const [n, step] of steps.entries()) {
+          apply(folder, step, current);
+          if (n === steps.length - 1) {
+            fake.count = 0;
+            fake.failAt = failAt;
           }
-          await importBrain({ root: folder, client: fake, target: "t" });
-          await importBrain({ root: folder, client: fake, target: "t" });
-          if (JSON.stringify(live(fake)) !== JSON.stringify(wanted(current))) {
-            failures.push(`${scenario.name}, ${kind} at call ${failAt}`);
-          }
-          rmSync(folder, { recursive: true, force: true });
-          if (!failed) break;
+          await importBrain({ root: folder, client: fake, target: "t" }).catch(() => {
+            failed = true;
+          });
+          fake.failAt = -1;
         }
+        await importBrain({ root: folder, client: fake, target: "t" });
+        await importBrain({ root: folder, client: fake, target: "t" });
+        if (JSON.stringify(live(fake)) !== JSON.stringify(wanted(current))) {
+          failures.push(`at call ${failAt}`);
+        }
+        rmSync(folder, { recursive: true, force: true });
+        if (!failed) break;
       }
-    }
-    expect(failures).toEqual([]);
-  }, 120_000);
+      expect(failures).toEqual([]);
+    },
+    60_000,
+  );
 
-  it("writes a file that changed back while its change was unproven", async () => {
-    for (const code of ["not-ready", "not-saved"]) {
+  it.each(["not-ready", "not-saved"])(
+    "writes a file that changed back while its change was unproven: %s",
+    async (code) => {
       const fake = new FakeClient();
       const folder = mkdtempSync(join(tmpdir(), "brain-unproven-"));
       const runIn = () => importBrain({ root: folder, client: fake, target: "t" });
       writeFileSync(join(folder, "a.md"), "A\n");
       await runIn();
       writeFileSync(join(folder, "a.md"), "B\n");
-      const wait = fake.memories.waitUntilWritten;
+      const { memories } = fake;
       fake.memories = {
+        ...memories,
         waitUntilWritten: async () => {
           throw refusal(code === "not-ready" ? 408 : 404, code);
         },
       };
       await runIn();
-      fake.memories = { waitUntilWritten: wait };
+      fake.memories = memories;
       writeFileSync(join(folder, "a.md"), "A\n");
       await runIn();
       writeFileSync(join(folder, "a.md"), "C\n");
@@ -178,7 +191,67 @@ describe("a run that stops part way", () => {
       await runIn();
       expect(live(fake)).toEqual(["File: a.md\n\nC\n"]);
       rmSync(folder, { recursive: true, force: true });
+    },
+  );
+});
+
+describe("a file put back after a run that stopped", () => {
+  const failed = refusal(500, "internal");
+  const parts = (...words: string[]) =>
+    words.map((word) => `# ${word}\n\n${`${word} `.repeat(4000)}\n`).join("");
+
+  /** Runs once with every read failing, after the API took what was sent. */
+  async function stopped() {
+    const { memories } = client;
+    client.memories = {
+      ...memories,
+      waitUntilWritten: async () => {
+        throw failed;
+      },
+    };
+    await expect(run()).rejects.toThrow(failed);
+    client.memories = memories;
+  }
+
+  it.each([true, false])("keeps its words, where the API replaces: %s", async (replaces) => {
+    client.replaces = replaces;
+    put("a.md", "Tabs.\n");
+    await run();
+    put("a.md", "Spaces.\n");
+    await stopped();
+    put("a.md", "Tabs.\n");
+    await run();
+    await run();
+    expect(live(client)).toEqual(["File: a.md\n\nTabs.\n"]);
+  });
+
+  it.each([true, false])("keeps each part it had, where the API replaces: %s", async (replaces) => {
+    client.replaces = replaces;
+    const long = parts("one", "two");
+    for (const text of ["Short.\n", long]) {
+      put("a.md", text);
+      await run();
     }
+    put("a.md", "Short again.\n");
+    await stopped();
+    put("a.md", long);
+    await run();
+    await run();
+    expect(live(client)).toEqual(wanted({ "a.md": long }));
+  });
+
+  it("keeps each part it had after a run the month's allowance ended", async () => {
+    const long = parts("one", "two");
+    put("a.md", long);
+    await run();
+    put("a.md", parts("three", "four"));
+    client.failWhen = (id) => (id.includes("#2") ? refusal(429, "allowance-reached") : null);
+    await run();
+    client.failWhen = null;
+    put("a.md", long);
+    await run();
+    await run();
+    expect(live(client)).toEqual(wanted({ "a.md": long }));
   });
 });
 
@@ -213,12 +286,13 @@ describe("a file that comes back", () => {
     await run();
     put("a.md", "Alpha.\n");
     client.forgetsLeft = Number.POSITIVE_INFINITY;
-    await run();
-    await run();
-    expect(live(client)).toEqual(["File: a.md\n\nAlpha.\n", "File: b.md\n\nBeta.\n"]);
+    for (let again = 0; again < 2; again++) {
+      await run();
+      expect(live(client)).toEqual(["File: a.md\n\nAlpha.\n", "File: b.md\n\nBeta.\n"]);
+    }
   });
 
-  it("keeps each file once when the record was moved away after it changed back", async () => {
+  it("leaves a deleted file's memory when the record was moved away before", async () => {
     put("a.md", "Alpha.\n");
     await run();
     put("a.md", "Beta.\n");
@@ -226,11 +300,12 @@ describe("a file that comes back", () => {
     put("a.md", "Alpha.\n");
     await run();
     rmSync(join(root, ".metaphor", "brain.json"));
-    expect((await run()).refused).toEqual([]);
+    expect(await run()).toMatchObject({ refused: [], written: 0, unchanged: 1 });
+    expect(live(client)).toEqual(["File: a.md\n\nAlpha.\n"]);
     unlinkSync(join(root, "a.md"));
     put("z.md", "Other.\n");
-    await run();
-    expect(live(client)).toEqual(["File: z.md\n\nOther.\n"]);
+    expect(await run()).toMatchObject({ written: 1, forgotten: 0, beside: 0 });
+    expect(live(client)).toEqual(["File: a.md\n\nAlpha.\n", "File: z.md\n\nOther.\n"]);
   });
 
   it("keeps two files with the same text apart", async () => {

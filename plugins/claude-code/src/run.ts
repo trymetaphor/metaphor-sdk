@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { dataDirOf, type Handled, handle } from "./capture.ts";
 import type { Fetch, GrantStore, HookInput } from "./core.ts";
+import { signInKept } from "./grant-locks.ts";
 import { host, useHost } from "./host.ts";
 import { claimDroppedDaily, claimNotice, type Notice } from "./notice.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf, sessionIdOf } from "./payload.ts";
@@ -25,10 +26,11 @@ import {
   PROMPT_REMOTES_MS,
   promptRecall,
   sessionStart,
+  watchSignIn,
 } from "./recall-hook.ts";
 import { forgotten } from "./recall-late.ts";
 import { type SetupLine, setupLine, setupOffered } from "./setup-line.ts";
-import { noteNewSession } from "./signed-in-since.ts";
+import { noteBegun, processStart } from "./signed-in-since.ts";
 import { count } from "./spool.ts";
 import { parsed, readStdin } from "./stdin.ts";
 import { dropTyped, pruneStale } from "./typed.ts";
@@ -238,7 +240,7 @@ export async function answerHook(
         forgotten(dataDir);
         return NOTHING;
       }
-      if (recallInput.source === "startup") noteNewSession(dataDir, recallInput.session, env);
+      noteBegun(dataDir, recallInput, env, options.now ?? processStart(), signInKept(dataDir));
       const restore = await readRemotesAhead(dataDir, recallInput.cwd, SESSION_REMOTES_MS);
       try {
         const said = sessionStart(recallInput, context(dataDir));
@@ -260,6 +262,7 @@ export async function answerHook(
       if (dataDir !== undefined && hook.kind === "session-end") endSession(dataDir, hook.session);
       return NOTHING;
     }
+    const signedInSince = dataDir === undefined ? undefined : watchSignIn(dataDir);
     const clock = options.clock ?? (() => performance.now());
     // Git has a bound of its own: recall waits for nothing, but a list that names a remote can't
     // be checked without one.
@@ -271,7 +274,7 @@ export async function answerHook(
       if (dataDir === undefined || hook.subagent) return NOTHING;
       const result = await promptRecall(
         { session: hook.session, turn: hook.turn, cwd: hook.cwd, text: hook.text },
-        context(dataDir),
+        { ...context(dataDir), ...(signedInSince === undefined ? {} : { signedInSince }) },
       );
       // After recall, so it takes none of recall's time.
       const notice = handled === "kept" ? noticeWith(dataDir, env) : undefined;

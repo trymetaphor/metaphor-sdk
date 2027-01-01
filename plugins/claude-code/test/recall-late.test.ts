@@ -22,6 +22,7 @@ import { PROMPT_BUDGET_MS } from "../src/recall-hook.ts";
 import {
   awaitVerdict,
   claimLate,
+  dropLate,
   forgotten,
   type LateContext,
   type LateRequest,
@@ -377,6 +378,16 @@ describe("the person's pause and lists, read again", () => {
     const answer = context(() => recallAnswer(LINE), { allowed: () => false });
     expect(await runLate(claim(), answer)).toBe("off");
     expect(reads()).toBe(0);
+  });
+
+  it("asks nothing when someone else signs in as the sign-in is read", async () => {
+    // Their sign-in drops every late recall, and lets this chat in.
+    const reads = readsOf(store, () => dropLate(dataDir));
+    // Before the timer could tell.
+    const answer = context(() => recallAnswer(LINE), { checkMs: 60_000 });
+    expect(await runLate(claim(), answer)).toBe("replaced");
+    expect(reads()).toBe(1);
+    expect(sent).toEqual([]);
   });
 
   it("asks nothing when the person pauses as the sign-in is read", async () => {

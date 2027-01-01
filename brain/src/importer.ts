@@ -4,11 +4,11 @@
 // The record of what was sent stays in the folder (state.ts), so a run sends only what changed.
 // It is saved as the run goes, so a run that stops part way loses nothing it did.
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Client } from "@metaphorlabs/sdk";
 import { MetaphorApiError, MetaphorConnectionError } from "@metaphorlabs/sdk";
 import { historyOf, listFiles, openInside } from "./files.ts";
-import { attemptOf, baseIdOf, idsOf, memoriesOf, pathRefusal } from "./memories.ts";
+import { attemptOf, baseIdOf, fileOf, idsOf, memoriesOf, pathRefusal } from "./memories.ts";
 import {
   emptyTarget,
   type FileRecord,
@@ -22,8 +22,11 @@ import {
 export interface BrainClient {
   remember: Client["remember"];
   forget: Client["forget"];
-  memories: Pick<Client["memories"], "waitUntilWritten">;
+  memories: Pick<Client["memories"], "list" | "waitUntilWritten">;
 }
+
+/** The most memories one page of a list holds. */
+const PAGE = 100;
 
 /** The largest file an import reads. */
 const FILE_MAX = 1024 * 1024;
@@ -52,7 +55,7 @@ export interface ImportOptions {
   source?: string;
   /** Files to take besides markdown, by path inside the folder. */
   named?: readonly string[];
-  /** Says what a run would do, and sends nothing. */
+  /** Says what a run would do, and sends none of the files. */
   dryRun?: boolean;
   /** The most writes left waiting to be proven at once. The API keeps at most 1,000 waiting. */
   waitingMax?: number;
@@ -70,7 +73,7 @@ export interface ImportReport {
   files: number;
   /** Files written and read back, or on a dry run, to write. */
   written: number;
-  /** Files sent before and not changed since. */
+  /** Files whose words the space already has. */
   unchanged: number;
   /** Files sent but not yet read back written; the next run checks them again. */
   waiting: number;
@@ -89,6 +92,13 @@ export interface ImportReport {
   forgotten: number;
   /** Memories still to forget, on a later run. */
   forgetsLeft: number;
+  /**
+   * Files to write or written beside memories that this folder's record doesn't name, such as
+   * another folder's for the same path. Those stay.
+   */
+  beside: number;
+  /** On a dry run that couldn't read what the space holds, the files it couldn't check. */
+  unchecked: number;
   /** Why the run stopped short, or null. */
   stopped: string | null;
 }
@@ -198,6 +208,8 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       replaced: 0,
       forgotten: 0,
       forgetsLeft: 0,
+      beside: 0,
+      unchecked: 0,
       stopped: null,
     };
 
@@ -249,11 +261,37 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       if (!dryRun) delete record.files[file.key];
     }
 
-    const toWrite = planned.filter((file) => {
+    const changed = planned.filter((file) => {
       const before = record.files[file.key];
       const same = before !== undefined && before.content === file.hash && before.written;
       if (same || file.memories.length === 0) report.unchanged++;
       return !same && file.memories.length > 0;
+    });
+
+    // The space may already have memories for a file the record doesn't name: another folder's,
+    // or this one's from a record that is gone. The two can't be told apart, so an import never
+    // takes them for its own. It sends nothing where the words are the same, as after an export,
+    // and looks again on each run. Else it writes beside them.
+    const unknown = changed.filter((file) => !record.files[file.key]);
+    let there: Held = new Map();
+    if (unknown.length > 0) {
+      try {
+        there = await heldNow(client, source, new Set(forget), call);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!dryRun) throw new UnreadError(error);
+        report.unchecked = unknown.length;
+      }
+    }
+    const toWrite = changed.filter((file) => {
+      const held = there.get(file.key);
+      if (record.files[file.key] || held === undefined) return true;
+      if (file.memories.every((words) => held.has(wordsOf(words)))) {
+        report.unchanged++;
+        return false;
+      }
+      report.beside++;
+      return true;
     });
 
     if (dryRun) {
@@ -269,6 +307,10 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
     }
 
     record.forget = unique(forget);
+    record.tag ??= randomBytes(16).toString("hex");
+    const { tag } = record;
+    // What a file's new IDs are made from: no other folder makes the same.
+    const seedOf = (file: Planned) => sha256(`${tag}\0${file.hash}`);
     state.targets[target] = record;
     const save = () => writeState(root, state);
     await save();
@@ -313,8 +355,10 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
         throw error;
       }
       entry.written = true;
-      // The new version is in the space: only now is the old one forgotten.
-      record.forget = unique([...record.forget, ...entry.replaces]);
+      // The new version is in the space: only now is the old one forgotten. Words put back after
+      // a run that stopped can be under an ID they had before, which then stays.
+      const old = entry.replaces.filter((id) => !entry.ids.includes(id));
+      record.forget = unique([...record.forget, ...old]);
       entry.replaces = [];
       report.written++;
       if (replacingNow.delete(file.key)) report.replaced++;
@@ -347,11 +391,12 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
      */
     const freshIds = (file: Planned, before: readonly string[]): string[] => {
       const queued = new Set([...record.forget, ...before]);
-      let attempt = Math.max(0, ...before.map((id) => attemptOf(id, file.hash) + 1));
-      let ids = idsOf(file.path, file.hash, file.memories.length, attempt);
+      const seed = seedOf(file);
+      let attempt = Math.max(0, ...before.map((id) => attemptOf(id, seed) + 1));
+      let ids = idsOf(file.path, seed, file.memories.length, attempt);
       while (ids.some((id) => queued.has(id)) && attempt < ATTEMPTS_MAX) {
         attempt++;
-        ids = idsOf(file.path, file.hash, file.memories.length, attempt);
+        ids = idsOf(file.path, seed, file.memories.length, attempt);
       }
       return ids;
     };
@@ -372,18 +417,16 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
       let ids: string[];
       let replaces: string[];
       if (!before) {
-        ids = file.memories.map((_, n) => baseIdOf(file.path, n + 1));
         // A file deleted and added again may still have its old memories waiting to be
-        // forgotten: never write under an ID a waiting forget would take.
-        const queued = new Set(record.forget);
-        if (ids.some((id) => queued.has(id))) ids = freshIds(file, ids);
+        // forgotten: freshIds never gives an ID a waiting forget would take.
+        ids = freshIds(file, []);
         replaces = [];
       } else if (before.content === file.hash) {
         // Sent before and never proven: send the same memories again.
         ids = before.ids;
         replaces = before.replaces;
       } else {
-        const kept = replacing(file, before, new Set(record.forget));
+        const kept = replacing(file, before, new Set(record.forget), seedOf(file));
         ids = kept.ids ?? freshIds(file, before.ids);
         replaces = kept.replaces;
         if (kept.ids) replacingNow.add(file.key);
@@ -511,7 +554,7 @@ export async function importBrain(options: ImportOptions): Promise<ImportReport>
 
 /**
  * The IDs a changed file is sent under, and those to forget once it is in. Each part keeps the
- * ID it was sent under, and a new part takes its base ID: sent with `replace`, the API writes the
+ * ID it was sent under, and a new part takes a new one: sent with `replace`, the API writes the
  * new text as that ID's next version and forgets the old one itself. Parts the file no longer has
  * are forgotten here, as a deleted file's are. A forget waiting on one of those IDs would take the
  * new version with the old, so then `ids` is undefined and the file takes new IDs: its old ones
@@ -521,13 +564,59 @@ function replacing(
   file: Planned,
   before: FileRecord,
   queued: ReadonlySet<string>,
+  seed: string,
 ): { ids: string[] | undefined; replaces: string[] } {
-  const ids = file.memories.map((_, n) => before.ids[n] ?? baseIdOf(file.path, n + 1));
+  const ids = idsOf(file.path, seed, file.memories.length).map((id, n) => before.ids[n] ?? id);
   const waiting = new Set([...queued, ...before.replaces]);
   if (ids.some((id) => waiting.has(id)) || new Set(ids).size !== ids.length) {
     return { ids: undefined, replaces: unique([...before.replaces, ...before.ids]) };
   }
   return { ids, replaces: unique([...before.replaces, ...before.ids.slice(ids.length)]) };
+}
+
+/** An import that couldn't read what the space holds, and so changed nothing. */
+export class UnreadError extends Error {
+  constructor(cause: unknown) {
+    const why = cause instanceof Error ? cause.message : String(cause);
+    const needs =
+      cause instanceof MetaphorApiError && cause.status === 403
+        ? "The key needs memories:read. "
+        : "";
+    super(
+      `Couldn't read which memories the space already has, so nothing was sent or forgotten. ${needs}${why}`,
+      { cause },
+    );
+  }
+}
+
+/** A file's memory without the line that names its authors, which an export's commit changes. */
+const wordsOf = (content: string) => content.replace(/^(File: [^\n]*\n)Written by [^\n]*\n/, "$1");
+
+/** What a space holds under a source: by a file's base ID, what its memories say. */
+type Held = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** What the space holds now but for what is `going`, read to its last page or not at all. */
+async function heldNow(
+  client: BrainClient,
+  source: string,
+  going: ReadonlySet<string>,
+  call: { signal?: AbortSignal },
+): Promise<Held> {
+  const held = new Map<string, Set<string>>();
+  let after: string | null = null;
+  do {
+    const page: Awaited<ReturnType<BrainClient["memories"]["list"]>> = await client.memories.list(
+      { limit: PAGE, ...(after === null ? {} : { after }) },
+      call,
+    );
+    for (const { content, source: from } of page.data) {
+      if (from.name !== source || from.id === null || going.has(from.id)) continue;
+      const key = fileOf(from.id);
+      held.set(key, (held.get(key) ?? new Set<string>()).add(wordsOf(content)));
+    }
+    after = page.next;
+  } while (after !== null);
+  return held;
 }
 
 function unique(ids: readonly string[]): string[] {

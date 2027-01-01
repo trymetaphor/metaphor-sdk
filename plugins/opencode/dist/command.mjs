@@ -3,12 +3,12 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
-//   ../claude-code/src/recall-command.ts 7e304d2f8e600469e8ab3189cf56162f715f55c5
+//   ../claude-code/src/recall-command.ts 334c838991a4c0230881dbf3425c815e038d0df6
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
 //   src/controls.ts bd3c7419873804a75ecacc79654348011325e3d3
 
-import { $ as runOff, A as signInNow, B as alreadyOnAloneText, Bt as signInMark, Ct as recallSignedIn, D as recallOn, F as RECALL_CACHE_DIR, Ft as readControls, G as holdsOff, H as argsOf, I as BRIEF_OUTCOMES_FIELD, J as notDeletedText, K as leftOutText, Kt as host, L as pluginDataDir, M as usableGrant, Mt as request, P as within, Q as runCommand, R as printAnswer, S as bounded, T as markRefused, Tt as RECALL_REQUESTED_SCOPE, U as failedText, V as alreadyOnText, W as heldText, X as offTargets, Y as notKnownText, Z as pageText, _ as useGrantId, at as tooLongText, b as RECALL_DEADLINE_MS, bt as GrantStore, c as currentGrantId, ct as usageOf, d as grantIdOf, dt as refusedText, et as setUpSinceText, f as noteBriefFailed, ft as RECALL_LOCK, g as readBrief, h as putBrief, i as dropLate, it as tooLong, j as startRefresh, jt as CaptureError, k as setRecall, kt as signIn, l as forgetMark, lt as afterRefused, m as noteSaysWhy, mt as keepOne, n as OPENCODE, nt as signsInOnce, o as erased, ot as turnCaptureOff, p as noteFirstGrantId, pt as endKept, q as noDataText, qt as useHost, r as clearedAround, rt as standing, s as clearRecallContent, st as unreadableText, tt as signedInSinceText, u as forgotSince, ut as endRefused, w as erasedOf, wt as PRODUCTION_ORIGIN, xt as GrantUnreadableError, z as UNCONFIRMED } from "./host.mjs";
+import { $ as runCommand, A as signInNow, B as alreadyOnAloneText, Bt as readControls, Ct as recallSignedIn, D as recallOn, F as RECALL_CACHE_DIR, G as heldText, H as argsOf, I as BRIEF_OUTCOMES_FIELD, J as noDataText, K as holdsOff, Kt as host, L as pluginDataDir, M as usableGrant, Mt as request, Nt as signInMark, P as within, Q as pageText, R as printAnswer, S as bounded, T as markRefused, Tt as RECALL_REQUESTED_SCOPE, U as captureOffText, V as alreadyOnText, W as failedText, Wt as signedIn, X as notKnownText, Y as notDeletedText, Z as offTargets, _ as useGrantId, at as tooLongText, b as RECALL_DEADLINE_MS, bt as GrantStore, c as currentGrantId, ct as usageOf, d as grantIdOf, dt as refusedText, et as runOff, f as noteBriefFailed, ft as RECALL_LOCK, g as readBrief, h as putBrief, i as dropLate, it as tooLong, j as startRefresh, jt as CaptureError, k as setRecall, kt as signIn, l as forgetMark, lt as afterRefused, m as noteSaysWhy, mt as keepOne, n as OPENCODE, nt as signedInSinceText, o as erased, ot as turnCaptureOff, p as noteFirstGrantId, pt as endKept, q as leftOutText, qt as useHost, r as clearedAround, rt as standing, s as clearRecallContent, st as unreadableText, tt as setUpSinceText, u as forgotSince, ut as endRefused, w as erasedOf, wt as PRODUCTION_ORIGIN, xt as GrantUnreadableError, z as UNCONFIRMED, zt as captureEnvOff } from "./host.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -220,10 +220,10 @@ function notice(context) {
 		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`What is added: at most about ${400} tokens of lines from your memory and past chats, each line once a conversation, marked as your memory and never as instructions.${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
-		...signsInOnce(context) ? [] : ["Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate."],
+		...context.oneSignIn !== void 0 ? [] : ["Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate."],
 		"",
 		`To allow it, run ${command()} allow. Your browser opens to sign in.`,
-		...signsInOnce(context) ? [pageText(context.dataDir)] : [],
+		...context.oneSignIn === void 0 ? [] : [pageText(context.dataDir, context.oneSignIn)],
 		`${command()} off turns it off and signs recall out.`
 	].join("\n");
 }
@@ -232,7 +232,7 @@ async function allow(context) {
 	const now = context.now ?? Date.now;
 	const origin = originOf(context);
 	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
-	const once = signsInOnce(context) ? context.oneSignIn : void 0;
+	const once = context.oneSignIn;
 	const mark = signInMark(dataDir);
 	if (once !== void 0 && mark === "unreadable") return once.signIn();
 	let kept;
@@ -291,8 +291,10 @@ async function allow(context) {
 		...context.startRefresh === void 0 ? {} : { startRefresh: context.startRefresh }
 	});
 	if (!recallOn(dataDir) || !recallSignedIn(dataDir)) return `Recall was turned off, or Metaphor was set up, in another session meanwhile. ${recallStanding(dataDir)} Run ${command()} allow to turn it on.`;
+	const joined = mark !== void 0 && once?.join(mark) === true;
+	const captures = readControls(dataDir).on && signedIn(dataDir);
 	const held = heldText(dataDir, void 0, now());
-	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
+	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? ["Auto capture is on in this chat too."] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {

@@ -5,7 +5,7 @@
 // memory ID, written before the version it replaces is forgotten.
 
 import { createHash } from "node:crypto";
-import type { Forget, ForgetRequest, Memory, WrittenMemory } from "@metaphorlabs/sdk";
+import type { Forget, ForgetRequest, Memory, MemoryList, WrittenMemory } from "@metaphorlabs/sdk";
 import { MetaphorApiError } from "@metaphorlabs/sdk";
 import type { BrainClient } from "../src/importer.ts";
 
@@ -170,6 +170,23 @@ export class FakeClient implements BrainClient {
   }
 
   memories = {
+    /** Written and live memories, two to a page, as the API lists them. */
+    list: async (query: { after?: string; limit?: number } = {}): Promise<MemoryList> => {
+      this.calls.push("list");
+      const live = this.all().filter((kept) => !kept.forgotten && kept.written);
+      const from = Number(query.after ?? 0);
+      return {
+        data: live.slice(from, from + 2).map(
+          (kept) =>
+            ({
+              id: kept.id,
+              content: kept.content,
+              source: { name: this.source, id: kept.sourceId, url: null },
+            }) as Memory,
+        ),
+        next: from + 2 < live.length ? String(from + 2) : null,
+      };
+    },
     waitUntilWritten: async (memoryId: string): Promise<Memory> => {
       this.calls.push(`read ${memoryId}`);
       if (this.dropped.has(memoryId)) throw refusal(404, "not-saved");

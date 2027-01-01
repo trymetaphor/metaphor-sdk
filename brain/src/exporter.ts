@@ -2,51 +2,46 @@
 // export is a diff against the last.
 //
 // The folder is the export's own: new, empty, or made by an earlier export, which leaves a mark
-// in `.metaphor/brain-export.json`. Each export clears it, all but `.git` and `.metaphor`, and
-// writes it again, so a memory forgotten since the last export leaves the folder too. Files are
-// made new, never opened through a link, in folders the export makes itself.
+// in `.metaphor/brain-export.json`. Each export takes the place of all it holds but `.git` and
+// `.metaphor`, so a memory forgotten since the last export leaves the folder too. It deletes only
+// what the folder's last commit has, and stops first if there is anything else (folder.ts). Files
+// are made new, never opened through a link, in folders the export makes itself.
 
-import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
 import {
   type ExportFile,
   ExportFileError,
+  foldOf,
   PATH_BYTES_MAX,
   planExport,
   readExport,
 } from "./export-plan.ts";
+import {
+  dropEmpty,
+  gitHash,
+  type Hashes,
+  hashesOf,
+  isFromMacos,
+  isThere,
+  lookAt,
+  moveNew,
+  remove,
+} from "./folder.ts";
+import { runGit, settingsOf, wholeBlobs } from "./git.ts";
+import { EXPORT_DIR, lockState } from "./state.ts";
 
-const run = promisify(execFile);
-
-const MARK_DIR = ".metaphor";
+const MARK_DIR = EXPORT_DIR;
 const MARK = "brain-export.json";
-/** What the export leaves when it clears the folder. */
-const KEEP = new Set([".git", MARK_DIR]);
-
-/**
- * git's settings for every call, on a `.git` already checked by `gitIsPlain`: nothing runs a
- * command of the repo's choosing, a file is
- * committed byte for byte, and the commit is the tool's own, so no person's email is written.
- */
-const SAFE = [
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.hooksPath=/dev/null",
-  "-c",
-  "core.autocrlf=false",
-  "-c",
-  "core.safecrlf=false",
-  "-c",
-  "commit.gpgSign=false",
-  "-c",
-  "user.name=metaphor-brain",
-  "-c",
-  "user.email=metaphor-brain@localhost",
-];
+/** A file being written, before it takes its path whole. */
+const PART = "brain-export.part";
+/** A new repo being made, before it takes its place whole. */
+const NEW_REPO = "brain-export.repo";
+/** What an export or import makes before a mark. A folder with no more than this is still empty. */
+const isBegun = (name: string) => /^(\.gitignore|brain\.lock|.*\.tmp|\._.*)$/.test(name);
+/** The commit is the tool's own, so no person's email is written. */
+const AUTHOR = ["-c", "user.name=metaphor-brain", "-c", "user.email=metaphor-brain@localhost"];
 
 export interface ExportOptions {
   /** The export file, as the console downloads it. */
@@ -100,15 +95,33 @@ export async function exportBrain(options: ExportOptions): Promise<ExportReport>
   if (isInside(folder, await realpath(file))) {
     throw new Error("Keep the export file outside the folder, which each export clears.");
   }
-  // A path is refused before the folder is cleared, not when it fails to be made after.
-  const plan = planExport(exported.memories, PATH_BYTES_MAX - Buffer.byteLength(`${folder}/`));
+  const unlock = await lockState(folder);
+  try {
+    return await writeExport(folder, exported);
+  } finally {
+    await unlock();
+  }
+}
 
-  await clear(folder);
+async function writeExport(folder: string, exported: ExportFile): Promise<ExportReport> {
+  // A path is refused before anything changes, not when it fails to be made after.
+  const plan = planExport(exported.memories, PATH_BYTES_MAX - Buffer.byteLength(`${folder}/`));
+  const planned = new Map([...plan.files].map(([path, text]) => [path, gitHash(text)]));
+  await refuseBusy(folder);
+  const last = await committed(folder);
+  const { going, staying } = await lookAt(folder, planned, last, await staged(folder));
+
   await writeMark(folder);
+  // A stopped export may have left one.
+  await rm(join(folder, MARK_DIR, PART), { force: true });
+  for (const path of going) await remove(folder, path, last);
+  await dropEmpty(folder);
+  const stays = new Set(staying.map(foldOf));
   for (const [path, text] of [...plan.files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (stays.has(foldOf(path)) && (await isThere(join(folder, path)))) continue;
     await writeInside(folder, path, text);
   }
-  const commit = await commitAll(folder, exported, plan.files.size);
+  const commit = await commitAll(folder, exported, [...plan.files.keys()]);
   return {
     rebuilt: plan.rebuilt,
     logged: plan.logged,
@@ -131,10 +144,17 @@ async function folderFor(target: string): Promise<string> {
     throw new Error(`${target} is not a folder, or is a link to one.`);
   }
   const folder = await realpath(target);
-  const entries = await readdir(folder);
+  const entries: string[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (!(await isFromMacos(folder, entry))) entries.push(entry.name);
+  }
   if (entries.length === 0) return folder;
   const mark = await lstat(join(folder, MARK_DIR, MARK)).catch(() => null);
   const markDir = await lstat(join(folder, MARK_DIR)).catch(() => null);
+  // An export was stopped before it wrote a file.
+  if (entries.join() === MARK_DIR && !mark && markDir?.isDirectory()) {
+    if ((await readdir(join(folder, MARK_DIR))).every(isBegun)) return folder;
+  }
   if (!mark?.isFile() || !markDir?.isDirectory() || markDir.isSymbolicLink()) {
     throw new Error(
       `${target} holds files an export didn't write. Give a new or empty folder, or one an earlier export wrote.`,
@@ -152,52 +172,41 @@ async function folderFor(target: string): Promise<string> {
   return folder;
 }
 
-/** The settings `git init` writes, and no others: another could run a command, as a filter does. */
-const GIT_SETTINGS = new Set([
-  "core.repositoryformatversion",
-  "core.filemode",
-  "core.bare",
-  "core.logallrefupdates",
-  "core.ignorecase",
-  "core.precomposeunicode",
+/** The settings `git init` writes, and what each may say. Another could run a command. */
+const YES_OR_NO = /^(true|false)$/;
+const GIT_SETTINGS = new Map([
+  ["core.repositoryformatversion", /^0$/],
+  ["core.bare", /^false$/],
+  ["core.filemode", YES_OR_NO],
+  ["core.logallrefupdates", YES_OR_NO],
+  ["core.ignorecase", YES_OR_NO],
+  ["core.precomposeunicode", YES_OR_NO],
 ]);
 
 /**
  * Whether a `.git` is as `git init` and commits leave it: no link anywhere in it, which git
- * would write through, no attributes file, and no setting `git init` doesn't write.
+ * would write through, no attributes file, nothing that names another repo, and no setting
+ * `git init` doesn't write.
  */
 async function gitIsPlain(folder: string): Promise<boolean> {
   const dir = join(folder, ".git");
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isSymbolicLink()) return false;
+    if (!entry.isFile() && !entry.isDirectory()) return false;
   }
-  if (await lstat(join(dir, "info", "attributes")).catch(() => null)) return false;
-  const settings = await git(folder, [
-    "config",
-    "--local",
-    "--no-includes",
-    "--name-only",
-    "--list",
-  ]);
-  return settings
-    .split("\n")
-    .filter((name) => name !== "")
-    .every((name) => GIT_SETTINGS.has(name));
+  for (const path of ["info/attributes", "commondir", "objects/info/alternates"]) {
+    if (await lstat(join(dir, path)).catch(() => null)) return false;
+  }
+  const config = await readFile(join(dir, "config")).catch(() => null);
+  if (config === null) return false;
+  const settings = await settingsOf(config).catch(() => null);
+  return settings?.every(([name, value]) => GIT_SETTINGS.get(name)?.test(value)) ?? false;
 }
 
-/** Removes all but `.git` and `.metaphor`. A link is removed, never followed. */
-async function clear(folder: string): Promise<void> {
-  for (const entry of await readdir(folder)) {
-    if (KEEP.has(entry)) continue;
-    await rm(join(folder, entry), { recursive: true, force: true });
-  }
-}
-
+/** Marks the folder as an export's own. A mark that is there stays, so it is never without one. */
 async function writeMark(folder: string): Promise<void> {
-  const dir = join(folder, MARK_DIR);
-  if (!(await lstat(dir).catch(() => null))) await mkdir(dir, { mode: 0o700 });
-  await rm(join(dir, MARK), { force: true });
-  await writeNew(join(dir, MARK), `${JSON.stringify({ version: 1 })}\n`);
+  const mark = join(folder, MARK_DIR, MARK);
+  if ((await lstat(mark).catch(() => null))?.isFile()) return;
+  await writeNew(mark, `${JSON.stringify({ version: 1 })}\n`);
 }
 
 /**
@@ -232,7 +241,15 @@ export async function writeInside(folder: string, path: string, text: string): P
   if (dirname(full) !== at || !isInside(folder, full)) {
     throw new Error("A path left the folder. Nothing more is written.");
   }
-  await writeNew(full, text);
+  // Whole or not at all, so a run stopped here leaves no half of a file.
+  const part = join(folder, MARK_DIR, PART);
+  await rm(part, { force: true });
+  await writeNew(part, text);
+  await moveNew(part, full).catch(() => {
+    throw new Error(
+      "Can't make a file in the folder: something is there already. Nothing more is written.",
+    );
+  });
 }
 
 /** Makes a file that doesn't exist yet. O_EXCL refuses a link or a file already there. */
@@ -253,43 +270,107 @@ async function writeNew(full: string, text: string): Promise<void> {
   }
 }
 
-/** The environment for git, without what points it at another repo or config. */
-function gitEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (name.startsWith("GIT_")) continue;
-    env[name] = value;
+/** Has git work in the folder's own `.git`, already checked by `gitIsPlain`, and in no other. */
+const inFolder = (folder: string) => [
+  ...AUTHOR,
+  ...["-C", folder, `--git-dir=${join(folder, ".git")}`, "--work-tree=."],
+];
+const git = (folder: string, args: string[], input = "") =>
+  runGit([...inFolder(folder), ...args], { input });
+
+const hasGit = async (folder: string) =>
+  (await lstat(join(folder, ".git")).catch(() => null)) !== null;
+
+/** What git leaves in `.git` while it works, or while a person has yet to finish something. */
+const BUSY = ["index.lock", "HEAD.lock"];
+const UNFINISHED = [
+  ...["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"],
+  ...["rebase-merge", "rebase-apply"],
+];
+
+/** Stops before anything changes where git could not commit, or would commit more than this. */
+async function refuseBusy(folder: string): Promise<void> {
+  const inGit = (name: string) => isThere(join(folder, ".git", name));
+  for (const name of BUSY) {
+    if (!(await inGit(name))) continue;
+    throw new Error(
+      `git is at work in the folder, or was stopped there. Nothing was changed. If it isn't running, delete .git/${name}, then run the export again.`,
+    );
   }
-  return { ...env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_CONFIG_NOSYSTEM: "1" };
+  for (const name of UNFINISHED) {
+    if (!(await inGit(name))) continue;
+    throw new Error(
+      "The folder's git is in the middle of a merge, a rebase or a pick. Nothing was changed. Finish or abort it, then run the export again.",
+    );
+  }
 }
 
-async function git(folder: string, args: string[]): Promise<string> {
-  const { stdout } = await run("git", [...SAFE, "-C", folder, ...args], {
-    env: gitEnv(),
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+/** The files the folder's last commit holds, and git can give back. None where there is no commit. */
+async function committed(folder: string): Promise<Hashes> {
+  if (!(await hasGit(folder))) return new Map();
+  const isCommit = await git(folder, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]).then(
+    () => true,
+    () => false,
+  );
+  if (!isCommit) return new Map();
+  const tree = await git(folder, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]);
+  const files = tree.split("\0").flatMap((line): Array<[string, string]> => {
+    const [, hash, path] = /^[0-7]+ blob ([0-9a-f]+)\t(.+)$/s.exec(line) ?? [];
+    return hash === undefined || path === undefined ? [] : [[path, hash]];
   });
-  return stdout;
+  // A commit can name what a bad copy of the repo lost or damaged.
+  const whole = await wholeBlobs(
+    inFolder(folder),
+    files.map(([, hash]) => hash),
+  );
+  return hashesOf(files.filter(([, hash]) => whole.has(hash)));
 }
 
-/** Commits the folder as it now is, or answers null when nothing changed. */
+/** What `git add` holds for the next commit, which may be kept nowhere else. */
+async function staged(folder: string): Promise<Array<[path: string, hash: string]>> {
+  if (!(await hasGit(folder))) return [];
+  const listed = await git(folder, ["ls-files", "-z", "--stage"]);
+  return listed.split("\0").flatMap((line): Array<[string, string]> => {
+    const [, hash, path] = /^[0-7]+ ([0-9a-f]+) [0-3]\t(.+)$/s.exec(line) ?? [];
+    return hash === undefined || path === undefined ? [] : [[path, hash]];
+  });
+}
+
+/** Makes the folder's repo, whole or not at all. */
+async function makeRepo(folder: string): Promise<void> {
+  const made = join(folder, MARK_DIR, NEW_REPO);
+  await rm(made, { recursive: true, force: true });
+  await runGit(["init", "-q", "--initial-branch=main", "--template=", made]);
+  await rename(join(made, ".git"), join(folder, ".git"));
+  await rm(made, { recursive: true, force: true });
+}
+
+/**
+ * Commits the export's files and its mark, and nothing else that is or came into the folder.
+ * Answers null when nothing changed.
+ */
 async function commitAll(
   folder: string,
   exported: ExportFile,
-  files: number,
+  written: readonly string[],
 ): Promise<string | null> {
-  if (!(await lstat(join(folder, ".git")).catch(() => null))) {
-    await git(folder, ["init", "-q", "--initial-branch=main"]);
-  }
-  // -f: what a global or the repo's own ignore names is still the brain's, so it is committed.
-  await git(folder, ["add", "-A", "-f", "--", "."]);
-  const status = await git(folder, ["status", "--porcelain", "-z"]);
-  if (status === "") return null;
+  if (!(await hasGit(folder))) await makeRepo(folder);
+  // Of `.metaphor`, only the mark: the importer's record is its owner's. git on a Mac keeps a path
+  // in one Unicode form, and would take another for a second file.
+  const paths = [...written, `${MARK_DIR}/${MARK}`]
+    .map((path) => (process.platform === "darwin" ? path.normalize("NFC") : path))
+    .map((path) => `${path}\0`);
+  await git(folder, ["read-tree", "--empty"]);
+  await git(folder, ["update-index", "--add", "-z", "--stdin"], paths.join(""));
+  const changed = await git(folder, ["diff", "--cached", "--no-ext-diff", "--name-only", "-z"]);
+  if (changed === "") return null;
   const when = Number.isFinite(Date.parse(exported.exportedAt))
     ? new Date(Date.parse(exported.exportedAt)).toISOString()
     : "an unknown time";
   const subject = `Export from Metaphor at ${when}`;
-  const body = exported.complete ? `${files} files.` : `${files} files, from part of an export.`;
+  const body = exported.complete
+    ? `${written.length} files.`
+    : `${written.length} files, from part of an export.`;
   await git(folder, ["commit", "-q", "--no-verify", "-m", subject, "-m", body]);
   return (await git(folder, ["rev-parse", "--short", "HEAD"])).trim();
 }

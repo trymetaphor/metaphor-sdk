@@ -15,7 +15,9 @@ import {
   MetaphorApiError,
 } from "@metaphorlabs/sdk";
 import { type ExportReport, exportBrain } from "./exporter.ts";
-import { type BrainClient, type ImportReport, importBrain } from "./importer.ts";
+import { FilesError } from "./folder.ts";
+import { type BrainClient, type ImportReport, importBrain, UnreadError } from "./importer.ts";
+import { printable } from "./printable.ts";
 
 const USAGE = `Usage: metaphor-brain import <folder> [options]
        metaphor-brain export <export.jsonl> <folder> [--partial]
@@ -36,13 +38,14 @@ Options:
   --user <id>         The user to act for, for a key of your own server. Those
                       keys come later.
   --base-url <url>    The API's address. Defaults to ${DEFAULT_BASE_URL}.
-  --dry-run           Say what an import would do, and send nothing.
+  --dry-run           Say what an import would do, and send none of your files.
   -h, --help          Show this.
 
 Export writes a project's or your account's export, downloaded from the console, as a
 folder of markdown, and commits it to git. Each file an import wrote goes back to its path;
 every other memory goes in memories/<source>/<month>.md. The folder must be new, empty, or
-one an earlier export wrote: each export clears it and writes it again.
+one an earlier export wrote. Each export replaces what the last one wrote, and stops first
+if a file there is neither committed nor in the export.
 
   --partial           Write an export that holds part of the project. Files it lacks
                       leave the folder.`;
@@ -80,13 +83,6 @@ export interface CliDeps {
 }
 
 class UsageError extends Error {}
-
-/** Text from the folder or the API, made safe to print: no control or format characters. */
-const printable = (text: string) =>
-  text.replace(
-    /[\p{Cc}\p{Cf}\u2028\u2029]/gu,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
 
 const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString("en")} ${count === 1 ? one : many}`;
@@ -136,6 +132,17 @@ function reportLines(report: ImportReport, dryRun: boolean): string[] {
       );
     }
   }
+  if (report.beside > 0) {
+    const one = report.beside === 1;
+    lines.push(
+      `The space already has other words for ${one ? "1 of those files" : `${report.beside.toLocaleString("en")} of those files`}, from another folder or from before this record. They stay. To keep folders apart, import each with a --source of its own.`,
+    );
+  }
+  if (report.unchecked > 0) {
+    lines.push(
+      `Couldn't check what is already there for ${plural(report.unchecked, "new file", "new files")}. An import checks first, and stops if it can't.`,
+    );
+  }
   if (report.refused.length > 0) {
     lines.push(`${plural(report.refused.length, "file", "files")} left out:`);
     for (const { path, reason } of report.refused) lines.push(`  ${printable(path)}: ${reason}`);
@@ -156,7 +163,7 @@ function reportLines(report: ImportReport, dryRun: boolean): string[] {
   return lines;
 }
 
-/** Runs the command, and answers the exit code: 0 done, 1 failed, 2 used wrongly. */
+/** Runs the command, and answers the exit code: 0 done, 1 failed, 2 used wrongly, 3 not all checked. */
 export async function main(argv: readonly string[], deps: CliDeps): Promise<number> {
   let parsed: ReturnType<typeof parse>;
   try {
@@ -229,13 +236,14 @@ export async function main(argv: readonly string[], deps: CliDeps): Promise<numb
       dryRun,
     });
     for (const line of reportLines(report, dryRun)) deps.stdout(line);
-    return 0;
+    return report.unchecked > 0 ? 3 : 0;
   } catch (error) {
+    const cause = error instanceof UnreadError ? error.cause : error;
     if (
       values.project &&
-      error instanceof MetaphorApiError &&
-      error.status === 404 &&
-      error.code === "not-found"
+      cause instanceof MetaphorApiError &&
+      cause.status === 404 &&
+      cause.code === "not-found"
     ) {
       deps.stderr(NO_SHARED_SPACE);
       return 1;
@@ -280,6 +288,10 @@ async function exportCommand(parsed: ReturnType<typeof parse>, deps: CliDeps): P
     return 0;
   } catch (error) {
     // Messages name paths and line numbers, never what a memory holds.
+    if (error instanceof FilesError) {
+      for (const line of error.lines) deps.stderr(printable(line));
+      return 1;
+    }
     deps.stderr(printable(error instanceof Error ? error.message : String(error)));
     return 1;
   }

@@ -13,6 +13,7 @@ export const CODEX: Host = {
   product: "Codex",
   // Codex has no command a person alone can run, so the controls run in a terminal.
   command: "node <plugin>/dist/command.mjs --data <plugin data folder>",
+  newChat: "Start a new chat",
   // Codex gives a hook no sign of a person at the terminal: `codex exec`, which runs with no one
   // there, hands hooks the same fields and environment as an interactive session
   // (codex-rs/exec/src/lib.rs at 902eb4c0). Until a logged hook input shows a way to tell them

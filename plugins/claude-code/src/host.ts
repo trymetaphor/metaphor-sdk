@@ -28,6 +28,8 @@ export interface Host {
   readonly product: string;
   /** What the person types to run capture's controls, named in what the plugin prints. */
   readonly command: string;
+  /** How the person begins another chat, as a sentence starts: "Start a new chat". */
+  readonly newChat: string;
   /** Whether a person is at this run. Unknown is false: a turn is captured only when it holds. */
   readonly attended: (env: Readonly<Record<string, string | undefined>>) => boolean;
   /**
@@ -68,6 +70,7 @@ export const CLAUDE_CODE: Host = {
   assistant: "Claude",
   product: "Claude Code",
   command: "/metaphor:capture",
+  newChat: "Type /clear or start a new chat",
   attended,
   agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
   marksPastes,

@@ -1,11 +1,11 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/setup-line.ts 49dfcb2b6f9cfa0271acf2eff516f07343f13597
+//   src/setup-line.ts 91b0b48e411f8e19f96e3a4964dd0bcf2b9ced1c
 //   src/tools-owner.ts 45d1afedb692631118fe322dda691796856e1fde
 
-import { C as recallSignedIn, bt as turnedOff, ct as CONFIG_FILE, dt as RECALL_CONFIG_FILE, ft as anyFile, p as CAPTURE_LOST_FILE, ut as OLDER_SIGNED_IN_FILE, v as OLDER_RECALL_SIGNED_IN_FILE, x as TOOLS_SIGNED_IN_FILE, y as RECALL_LOST_FILE, yt as signedIn } from "./sender.mjs";
-import { x as writeAtomic } from "./spool.mjs";
+import { Bt as RECALL_CONFIG_FILE, E as recallSignedIn, Jt as signedIn, Lt as CONFIG_FILE, Vt as anyFile, Yt as turnedOff, b as OLDER_RECALL_SIGNED_IN_FILE, h as CAPTURE_LOST_FILE, w as TOOLS_SIGNED_IN_FILE, x as RECALL_LOST_FILE, zt as OLDER_SIGNED_IN_FILE } from "./sender.mjs";
+import { C as writeAtomic } from "./spool.mjs";
 import "./recall.mjs";
 import { basename, dirname, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -102,6 +102,10 @@ const present = (dataDir, name) => {
 /** Notes that setup signed this machine in, so a later sign-out is told of, once. */
 function noteSetUp(dataDir) {
 	writeAtomic(join(dataDir, SET_UP_FILE), "");
+	noteSignedIn(dataDir);
+}
+/** Drops what was noted of a sign-in that ended: it is not the one kept now. */
+function noteSignedIn(dataDir) {
 	for (const file of [
 		SIGNED_OUT_TOLD_FILE,
 		RECALL_LOST_FILE,
@@ -159,5 +163,5 @@ function setupLine(dataDir, pluginRoot) {
 	};
 }
 
-export { setupOffered as a, setupLine as i, noteSetUp as n, ownTools as o, noteSignedOut as r, toolsOwner as s, NOT_OFFERED as t };
+export { setupLine as a, toolsOwner as c, noteSignedOut as i, noteSetUp as n, setupOffered as o, noteSignedIn as r, ownTools as s, NOT_OFFERED as t };
 //# sourceMappingURL=setup-line.mjs.map

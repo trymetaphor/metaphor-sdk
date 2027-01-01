@@ -1,17 +1,17 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/one-allow.ts 382f39d87cb56d910fed0ec1f717c834a561f7d9
-//   src/recall-command.ts 7e304d2f8e600469e8ab3189cf56162f715f55c5
-//   src/set-up.ts 38ffdda80782bd6a703307d44a9d01294c308b4b
+//   src/one-allow.ts 6e7a194e1086d630e066bcff6595b50d16936042
+//   src/recall-command.ts 334c838991a4c0230881dbf3425c815e038d0df6
+//   src/set-up.ts 0ee88d0127533b3b8473f23b72252f8e914229f2
 
-import { B as holdsOff, F as alreadyOnText, K as pageText, L as captureHeldText, N as UNCONFIRMED, P as alreadyOnAloneText, S as setRecall, U as notDeletedText, V as leftOutText, W as notKnownText, X as signedInSinceText, Y as setUpSinceText, Z as signsInOnce, _t as RECALL_CACHE_DIR, at as afterRefused, ct as withoutNothingChanged, dt as LocksLostError, ft as RECALL_LOCK, gt as takeGrantLocks, ht as keepOne, it as unreadableText, lt as disconnectCapture, mt as endKept, nt as turnCaptureOn, ot as endRefused, r as RECALL_DEADLINE_MS, st as refusedText, ut as ALL_LOCKS, y as recallOn, z as heldText } from "./recall.mjs";
+import { At as takeGrantLocks, B as heldText, Ct as ALL_LOCKS, Dt as keepOne, Et as endKept, F as alreadyOnText, G as notKnownText, H as leftOutText, J as recallOffText, L as captureHeldText, N as UNCONFIRMED, Ot as probe, P as alreadyOnAloneText, Q as signedInSinceText, R as captureOffText, S as setRecall, Tt as RECALL_LOCK, V as holdsOff, W as notDeletedText, Z as setUpSinceText, at as unreadableText, ct as refusedText, dt as RECALL_CACHE_DIR, lt as withoutNothingChanged, ot as afterRefused, q as pageText, r as RECALL_DEADLINE_MS, rt as turnCaptureOn, st as endRefused, ut as disconnectCapture, wt as LocksLostError, y as recallOn } from "./recall.mjs";
 import { r as refreshBrief } from "./brief.mjs";
-import { $ as toldLine, A as answerIn, B as revoke, C as recallSignedIn, E as RECALL_REQUESTED_SCOPE, F as originOf$1, Ft as mayUseTools, H as signIn, I as pkcePair, J as turnOff, Lt as signInMark, M as discover, Mt as markSignIn, N as exchange, O as REQUESTED_SCOPE, P as newState, R as register, Rt as toolsServeAll, St as deleteLedgers, T as PRODUCTION_ORIGIN, U as listenLoopback, V as saidNo, W as openBrowser, X as forgetTold, Z as markTold, _ as GrantUnreadableError, g as GrantStore, h as GrantReplacedError, ht as readControls, it as CaptureError, j as authorizeUrl, k as SIGN_IN_TIMEOUT_MS, w as CAPTURE_SCOPE, yt as signedIn, z as resourceOf, zt as host } from "./sender.mjs";
-import { A as useGrantId, T as readBrief, i as dropLate, m as clearRecallContent, y as grantIdOf } from "./recall-late.mjs";
-import { m as forgetDropped, u as deleteSpool } from "./spool.mjs";
+import { A as RECALL_REQUESTED_SCOPE, B as pkcePair, E as recallSignedIn, F as authorizeUrl, Ft as toolsServeAll, G as saidNo, H as register, Ht as captureEnvOff, I as discover, J as openBrowser, Jt as signedIn, K as signIn, L as exchange, M as REQUESTED_SCOPE, N as SIGN_IN_TIMEOUT_MS, Nt as signInMark, O as CAPTURE_SCOPE, P as answerIn, Pt as tiesFolder, Q as turnOff, R as newState, St as CHATS_DIR, U as resourceOf, W as revoke, Wt as readControls, Xt as host, _ as GrantReplacedError, ct as CaptureError, et as forgetTold, ft as deleteLedgers, jt as noteNotKept, k as PRODUCTION_ORIGIN, kt as mayUseTools, p as sendBeforeReplaced, q as listenLoopback, rt as toldLine, tt as markTold, v as GrantStore, wt as markSignIn, y as GrantUnreadableError, z as originOf$1 } from "./sender.mjs";
+import { D as recallContentGone, T as readBrief, i as dropLate, j as useGrantId, m as clearRecallContent, y as grantIdOf } from "./recall-late.mjs";
+import { S as waitingHere, d as deleteSpool, h as forgetDropped } from "./spool.mjs";
 import { t as captureOn } from "./session-context.mjs";
-import { n as noteSetUp, o as ownTools, s as toolsOwner } from "./setup-line.mjs";
+import { c as toolsOwner, n as noteSetUp, r as noteSignedIn, s as ownTools } from "./setup-line.mjs";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 
@@ -89,10 +89,10 @@ function notice(context) {
 		`What is sent: each prompt you type, as a question to your own memory at ${originOf(context).host}. Keys, tokens and other secrets are masked first, and a prompt that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`What is added: at most about ${400} tokens of lines from your memory and past chats, each line once a conversation, marked as your memory and never as instructions.${late}`,
 		"Never sent: prompts from background agents, paused sessions, and folders capture skips, such as those that hold a .metaphor/no-capture file.",
-		...signsInOnce(context) ? [] : ["Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate."],
+		...context.oneSignIn !== void 0 ? [] : ["Recall signs in on its own, asking only for access to your memory. Capture's sign-in is separate."],
 		"",
 		`To allow it, run ${command()} allow. Your browser opens to sign in.`,
-		...signsInOnce(context) ? [pageText(context.dataDir)] : [],
+		...context.oneSignIn === void 0 ? [] : [pageText(context.dataDir, context.oneSignIn)],
 		`${command()} off turns it off and signs recall out.`
 	].join("\n");
 }
@@ -101,7 +101,7 @@ async function allow(context) {
 	const now = context.now ?? Date.now;
 	const origin = originOf(context);
 	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
-	const once = signsInOnce(context) ? context.oneSignIn : void 0;
+	const once = context.oneSignIn;
 	const mark = signInMark(dataDir);
 	if (once !== void 0 && mark === "unreadable") return once.signIn();
 	let kept;
@@ -160,8 +160,10 @@ async function allow(context) {
 		...context.startRefresh === void 0 ? {} : { startRefresh: context.startRefresh }
 	});
 	if (!recallOn(dataDir) || !recallSignedIn(dataDir)) return `Recall was turned off, or Metaphor was set up, in another session meanwhile. ${recallStanding(dataDir)} Run ${command()} allow to turn it on.`;
+	const joined = mark !== void 0 && once?.join(mark) === true;
+	const captures = readControls(dataDir).on && signedIn(dataDir);
 	const held = heldText(dataDir, void 0, now());
-	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, `${command()} off turns it off.`);
+	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? ["Auto capture is on in this chat too."] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {
@@ -263,12 +265,14 @@ const REMOVED = [
 	"recall",
 	"tools"
 ];
+const wantedOf = ({ tools }) => GRANTS.filter(({ slot }) => tools !== false || slot !== "tools");
 /**
 * Signs the person in through one page and returns a grant for each thing they allowed. Throws a
 * CaptureError when they say no, the time runs out or the server refuses: `scope-not-served` is a
 * server from before the recall scope. Every grant got before a failure is revoked.
 */
 async function signInAll(options = {}) {
+	const wanted = wantedOf(options);
 	const fetchFn = options.fetch ?? fetch;
 	const now = options.now ?? Date.now;
 	const origin = originOf$1(options.origin ?? "https://mcp.metaphorlabs.io");
@@ -304,7 +308,7 @@ async function signInAll(options = {}) {
 			issRequired: metadata.issParameter
 		});
 		if (answer === void 0) return void 0;
-		const grant = answered === 0 ? void 0 : GRANTS[answered - 1];
+		const grant = answered === 0 ? void 0 : wanted[answered - 1];
 		if ("error" in answer) {
 			if (!saidNo(answer.error)) throw new CaptureError("scope-not-served");
 			if (!(answer.error === "consent_required" && grant !== void 0) || grant.slot === "tools") throw new CaptureError("consent-refused");
@@ -312,7 +316,7 @@ async function signInAll(options = {}) {
 			code: answer.code,
 			verifier: current.verifier
 		});
-		const next = GRANTS[answered];
+		const next = wanted[answered];
 		answered += 1;
 		if (next === void 0) return "done";
 		current = askNext(next.scope);
@@ -338,7 +342,7 @@ async function signInAll(options = {}) {
 	}
 	const got = /* @__PURE__ */ new Map();
 	try {
-		for (const { slot, required } of GRANTS) {
+		for (const { slot, required } of wanted) {
 			const found = codes.get(slot);
 			if (found === void 0) continue;
 			got.set(slot, await exchange(fetchFn, origin, metadata, {
@@ -352,9 +356,10 @@ async function signInAll(options = {}) {
 		const tools = got.get("tools");
 		const recall = got.get("recall");
 		const capture = got.get("capture");
-		if (tools === void 0) throw new CaptureError("no-code");
+		if (tools === void 0 && options.tools !== false) throw new CaptureError("no-code");
+		if (got.size === 0) throw new CaptureError("consent-refused");
 		return {
-			tools,
+			...tools === void 0 ? {} : { tools },
 			...recall === void 0 ? {} : { recall },
 			...capture === void 0 ? {} : { capture }
 		};
@@ -366,17 +371,18 @@ async function signInAll(options = {}) {
 async function revokeEach(fetchFn, grants) {
 	await Promise.all(grants.map((grant) => revoke(fetchFn, grant)));
 }
-/** Where each grant is kept. Only the tools' store warns: its warning speaks for all three. */
+/** Where each grant is kept. The first asked for warns: its warning speaks for them all. */
 function storesOf(dataDir, options) {
 	const { storeOf, warn } = options;
+	const first = wantedOf(options)[0]?.slot;
 	return storeOf ?? ((slot) => new GrantStore(dataDir, {
 		slot,
-		...slot === "tools" && warn !== void 0 ? { warn } : {}
+		...slot === first && warn !== void 0 ? { warn } : {}
 	}));
 }
 /**
 * Keeps every grant in `grants`, in place of every grant kept before, for whichever use: they may be
-* another person's. The old ones are all revoked and removed before the first new one is kept, so
+* another person's. With `tools: false`, the memory tools' is left alone. The old ones are all revoked and removed before the first new one is kept, so
 * a process that dies at any point leaves grants of one sign-in, or none.
 *
 * Returns the uses whose old sign-in the server didn't confirm it ended, as when it can't be
@@ -413,12 +419,13 @@ async function swapAll(dataDir, fresh, storeOf, options) {
 	if (client === void 0) throw new CaptureError("no-code");
 	const locks = await takeGrantLocks(dataDir, ALL_LOCKS, options);
 	if (locks === void 0) throw new CaptureError("sign-in-busy");
+	const removed = REMOVED.filter((slot) => options.tools !== false || slot !== "tools");
 	let mine;
 	let hadOld = false;
 	let unconfirmed = [];
 	try {
 		const old = [];
-		for (const slot of REMOVED) {
+		for (const slot of removed) {
 			const kept = await storeOf(slot).readAll(now());
 			if (kept.unreadable) throw new CaptureError("keychain-locked");
 			old.push(...kept.grants.map((grant) => ({
@@ -428,9 +435,13 @@ async function swapAll(dataDir, fresh, storeOf, options) {
 		}
 		hadOld = old.length > 0;
 		locks.check();
-		dropUnsent(dataDir);
+		clearRecallContent(dataDir);
+		if (!recallContentGone(dataDir)) throw new CaptureError("recalled-not-deleted");
+		if (options.tools === false) checkTies(dataDir);
 		locks.check();
-		markSignIn(dataDir, now(), client, options.by ?? {});
+		if (dropUnsent(dataDir)) options.onUnsent?.();
+		locks.check();
+		markSignIn(dataDir, now(), client, options.by ?? {}, options.tools === false ? "allow" : void 0, hadOld);
 		mine = signInMark(dataDir);
 		clearRecallContent(dataDir);
 		dropLate(dataDir);
@@ -439,7 +450,7 @@ async function swapAll(dataDir, fresh, storeOf, options) {
 		const confirmed = await Promise.all(old.map(({ grant }) => revoke(options.fetch ?? fetch, grant)));
 		unconfirmed = GRANTS.map(({ slot }) => slot).filter((slot) => old.some((each, at) => each.slot === slot && confirmed[at] !== true));
 		try {
-			for (const slot of REMOVED) await removeFor(storeOf(slot), now(), locks);
+			for (const slot of removed) await removeFor(storeOf(slot), now(), locks);
 			for (const { slot, grant, store } of fresh) {
 				locks.check();
 				if (slot === "recall") useGrantId(dataDir, grantIdOf(grant));
@@ -453,13 +464,20 @@ async function swapAll(dataDir, fresh, storeOf, options) {
 		} catch (error) {
 			if (error instanceof GrantReplacedError) throw new LocksLostError();
 			if (error instanceof LocksLostError) throw error;
+			let gone = true;
 			for (const { store } of fresh) {
 				locks.check();
 				try {
 					await store.remove(locks.held);
-				} catch {}
+				} catch {
+					gone = false;
+				}
 			}
 			clearRecallContent(dataDir);
+			locks.check();
+			if (gone && mine !== void 0) try {
+				noteNotKept(dataDir, mine);
+			} catch {}
 			throw hadOld ? new SignedOutError(unconfirmed) : new CaptureError("keychain-refused");
 		}
 	} catch (error) {
@@ -489,14 +507,26 @@ var SignedOutError = class extends CaptureError {
 /**
 * Deletes the turns not sent yet and the keys of those sent, or says they are still there. The
 * sign-in that could forget the sent ones is ended next, so nothing here could use their keys.
+* Returns whether any turn was waiting.
 */
 function dropUnsent(dataDir) {
 	try {
+		const waiting = waitingHere(dataDir);
 		deleteSpool(dataDir);
 		forgetDropped(dataDir);
 		deleteLedgers(dataDir);
+		return waiting;
 	} catch {
 		throw new CaptureError("unsent-not-deleted");
+	}
+}
+/** Throws unless the mark, and a chat's tie to it, can be written. A damaged folder of ties is mended then. */
+function checkTies(dataDir) {
+	try {
+		probe(dataDir);
+		if (tiesFolder(dataDir) === "folder") probe(join(dataDir, CHATS_DIR));
+	} catch {
+		throw new CaptureError("chats-not-writable");
 	}
 }
 /**
@@ -512,7 +542,7 @@ function dropUnsent(dataDir) {
 async function connectAll(dataDir, options = {}) {
 	const now = options.now ?? Date.now;
 	const storeOf = storesOf(dataDir, options);
-	for (const { slot } of GRANTS) if ((await storeOf(slot).readAll(now())).unreadable) throw new CaptureError("keychain-locked");
+	for (const { slot } of wantedOf(options)) if ((await storeOf(slot).readAll(now())).unreadable) throw new CaptureError("keychain-locked");
 	const grants = await signInAll(options);
 	try {
 		await options.beforeKeep?.(grants);
@@ -547,6 +577,8 @@ const failedTexts = (command) => ({
 	"keychain-refused": "Your keychain didn't keep the sign-in, so nothing has changed.",
 	"signed-out": `Your last sign-in was ended, but your keychain didn't keep the new one. You are signed out. Run ${command} again.`,
 	"unsent-not-deleted": `Some messages typed before this sign-in couldn't be deleted, so nothing has changed. Run ${command} again.`,
+	"recalled-not-deleted": `Some recalled lines from the last sign-in couldn't be deleted, so nothing has changed. Run ${command} again.`,
+	"chats-not-writable": `Metaphor couldn't write to its folder on this computer, so nothing has changed. Run ${command} again.`,
 	network: "Metaphor couldn't be reached. Nothing has changed. Try again later.",
 	"metadata-unavailable": "Metaphor couldn't be reached. Nothing has changed. Try again later."
 });
@@ -557,8 +589,14 @@ const LOGOUT_COMMAND = "claude mcp logout plugin:metaphor:metaphor";
 const RESTART_OTHERS = "Restart any other Claude Code window that is open. Until then it recalls and saves nothing.";
 /** The same where the memory tools can't tell which windows started after setup. */
 const RESTART_OTHERS_FIRST = "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+/** What `allow` says of the chats open since before it, which its sign-in isn't for. */
+const OTHER_CHATS = "Any other chat that is open recalls and saves nothing. Type /clear there, or start a new chat.";
+/** The same where it can't tell which chat it runs in, as in a terminal. */
+const startNewChat = () => `${host().newChat} to use it.`;
 /** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
 const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
+/** Said when turns typed under the last sign-in couldn't be sent before it ended, or weren't to be. */
+const UNSENT_DELETED = "Messages still waiting here were deleted. They won't be sent again.";
 /** How to use the memory tools in the window setup ran in. */
 const hereText = ({ dataDir, env }) => mayUseTools(dataDir, env ?? process.env) ? `To use the memory tools in this session, run ${RECONNECT_COMMAND}.` : "To use the memory tools in this window, restart Claude Code.";
 /** Said when nothing setup kept is still there as it ends. */
@@ -588,7 +626,8 @@ async function setUp(context) {
 	const { dataDir, storeOf, again } = context;
 	const now = context.now ?? Date.now;
 	if (readControls(dataDir).exclusions === void 0) return unreadableText(dataDir);
-	const claudes = toolsOwner(dataDir, context.env?.CLAUDE_PLUGIN_ROOT ?? "") === "claude";
+	const withTools = context.tools !== false;
+	const claudes = withTools && toolsOwner(dataDir, context.env?.CLAUDE_PLUGIN_ROOT ?? "") === "claude";
 	let fileNotice;
 	let grants;
 	let allowed;
@@ -602,15 +641,20 @@ async function setUp(context) {
 	};
 	const unconfirmed = (rest) => unconfirmedText(SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot)));
 	let turningOff = false;
+	let unsentDeleted = false;
 	try {
 		grants = await connectAll(dataDir, {
 			storeOf,
+			...withTools ? {} : { tools: false },
 			by: {
 				session: context.session,
 				env: context.env ?? process.env
 			},
 			onMarked: () => {
-				ownTools(dataDir);
+				if (withTools) ownTools(dataDir);
+			},
+			onUnsent: () => {
+				unsentDeleted = true;
 			},
 			onKept: () => {
 				if (allowed?.recall !== void 0) setRecall(dataDir, true);
@@ -627,9 +671,17 @@ async function setUp(context) {
 				}
 				if (allowed.capture === void 0 && (captureOn(dataDir) || signedIn(dataDir))) {
 					turningOff = true;
+					if (waitingHere(dataDir)) unsentDeleted = true;
 					note("capture", await captureOff(context));
 					leftOff.push("Auto capture");
-				}
+				} else if (allowed.capture !== void 0) unsentDeleted = await sendBeforeReplaced({
+					dataDir,
+					store: storeOf("capture"),
+					...context.origin === void 0 ? {} : { origin: context.origin },
+					...context.fetch === void 0 ? {} : { fetch: context.fetch },
+					...context.now === void 0 ? {} : { now: context.now },
+					...context.sleep === void 0 ? {} : { sleep: context.sleep }
+				});
 			},
 			timeoutMs: SET_UP_TIMEOUT_MS,
 			warn: (message) => {
@@ -644,17 +696,22 @@ async function setUp(context) {
 		});
 	} catch (error) {
 		const failed = (error instanceof CaptureError ? failedTexts(again.setUp)[error.code] : void 0) ?? FAILED_OTHERWISE;
-		const lines = [turningOff ? withoutNothingChanged(failed) : failed];
+		const lines = [turningOff || unsentDeleted ? withoutNothingChanged(failed) : failed];
+		if (unsentDeleted) lines.push(UNSENT_DELETED);
 		if (leftOff.length > 0) {
 			const are = leftOff.length === 1 ? "is" : "are";
 			lines.push(`${listed(leftOff)} ${are} off, as you chose on the page.`);
 		}
-		if (notDeleted.length > 0) lines.push(`The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. /metaphor:setup off ends it.`);
+		if (notDeleted.length > 0) {
+			const offs = withTools ? ["/metaphor:setup off"] : notDeleted.map((slot) => `${host().command} ${slot === "recall" ? "recall off" : "off"}`);
+			lines.push(`The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. ${listed(offs)} ${offs.length === 1 ? "ends" : "end"} it.`);
+		}
 		lines.push(...unconfirmed(error instanceof SignedOutError ? error.unconfirmed : []));
 		return lines.join("\n");
 	}
-	noteSetUp(dataDir);
-	const { clientId } = grants.tools;
+	if (withTools) noteSetUp(dataDir);
+	else noteSignedIn(dataDir);
+	const clientId = (grants.tools ?? grants.recall ?? grants.capture)?.clientId;
 	const holds = async (slot) => {
 		try {
 			return (await storeOf(slot).read(now()))?.clientId === clientId;
@@ -663,7 +720,7 @@ async function setUp(context) {
 		}
 	};
 	if (grants.recall !== void 0 && await holds("recall")) await fetchBrief(context);
-	const toolsHeld = await holds("tools");
+	const toolsHeld = withTools && await holds("tools");
 	const recallHeld = grants.recall !== void 0 && await holds("recall");
 	const captureHeld = grants.capture !== void 0 && await holds("capture");
 	const tools = toolsHeld && !storeOf("tools").ended();
@@ -675,10 +732,11 @@ async function setUp(context) {
 		...recall ? ["auto recall"] : [],
 		...capture ? ["auto capture"] : []
 	])}.${tools ? ` ${hereText(context)}` : ""}`];
-	lines.push(toolsServeAll(dataDir) ? RESTART_OTHERS_FIRST : RESTART_OTHERS, ...unconfirmed(grants.unconfirmed), ...claudes ? [OLD_TOOLS_SIGN_IN] : []);
-	if (!tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
-	if (!recall) lines.push(`Auto recall is off. Run ${again.recall} to turn it on.`);
-	if (!capture) lines.push(`Auto capture is off. Run ${again.capture} to turn it on.`);
+	lines.push(!withTools ? context.session === void 0 ? startNewChat() : OTHER_CHATS : toolsServeAll(dataDir) ? RESTART_OTHERS_FIRST : RESTART_OTHERS, ...unconfirmed(grants.unconfirmed), ...claudes ? [OLD_TOOLS_SIGN_IN] : []);
+	if (withTools && !tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
+	if (unsentDeleted) lines.push(UNSENT_DELETED);
+	if (!recall) lines.push(recallOffText(again.recall));
+	if (!capture) lines.push(`Auto capture is off. To turn it on, run ${again.capture} and use its switch on the page.`);
 	const held = capture ? captureHeldText({
 		dataDir,
 		session: context.session,

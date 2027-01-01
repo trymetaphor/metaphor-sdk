@@ -1,7 +1,7 @@
 {
   "name": "metaphor-grok",
   "displayName": "Metaphor",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Long-term memory for Grok, backed by Metaphor: remember, recall and forget across sessions and agents.",
   "author": {
     "name": "Metaphor AI Inc.",

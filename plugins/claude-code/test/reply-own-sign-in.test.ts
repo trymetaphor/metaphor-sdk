@@ -119,7 +119,7 @@ it.each([
   expect(waiting()).toContain("Here is the plan for the harbour.");
 });
 
-it("leaves nothing after an off but the key of the session's last prompt", async () => {
+it("leaves nothing after an off but the keys of the session's last prompts", async () => {
   await capture("allow");
   say("prompt", ADAS, "our launch is on 3 March");
   say("prompt", BENS, "my salary is 90 lakh, help me plan");
@@ -128,7 +128,7 @@ it("leaves nothing after an off but the key of the session's last prompt", async
   const names = readdirSync(dir);
   expect(names).toEqual([expect.stringMatching(/^[0-9a-f]{64}\.earlier$/)]);
   expect(names.map((name) => readFileSync(join(dir, name), "utf8"))).toEqual([
-    `${turnKey(SESSION, BENS, "user")}\n`,
+    `${turnKey(SESSION, ADAS, "user")}\n${turnKey(SESSION, BENS, "user")}\n`,
   ]);
   // Capture is still off: the next hook after a day deletes it.
   for (const [ago, left] of [
@@ -137,7 +137,7 @@ it("leaves nothing after an off but the key of the session's last prompt", async
   ] as const) {
     const then = new Date(Date.now() - ago);
     for (const name of names) utimesSync(join(dir, name), then, then);
-    say("prompt", ADAS, "typed while capture is off");
+    say("reply", ADAS, "written while capture is off");
     expect(readdirSync(dir)).toHaveLength(left);
   }
 });

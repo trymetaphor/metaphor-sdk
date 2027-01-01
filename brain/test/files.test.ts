@@ -2,10 +2,10 @@
 // authors' names. Each test makes its own folder, and some their own git repo.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { historyOf, listFiles } from "../src/files.ts";
 
 let root: string;
@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
 });
@@ -246,5 +247,160 @@ describe("historyOf", () => {
     put("notes/café menu.md");
     commit("Ana Lopez", "2024-01-02T03:04:05Z");
     expect([...(await historyOf(root)).keys()]).toEqual(["notes/café menu.md"]);
+  });
+});
+
+describe("a folder in a repo of any shape git makes", () => {
+  const dates = async (folder = root) => [...(await historyOf(folder)).keys()].sort();
+  const linked = () => join(outside, "linked");
+  beforeEach(() => {
+    git(["init", "-q", "-b", "main"]);
+    put("a.md");
+    commit("Ana Lopez", "2024-01-02T03:04:05Z");
+  });
+
+  it("reads a branch git packed, one with a slash, and a commit with no branch", async () => {
+    git(["checkout", "-q", "-b", "ana/work.1"]);
+    expect(await dates()).toEqual(["a.md"]);
+    git(["pack-refs", "--all"]);
+    expect(await dates()).toEqual(["a.md"]);
+    git(["checkout", "-q", "--detach"]);
+    expect(await dates()).toEqual(["a.md"]);
+    git(["checkout", "-q", "--orphan", "new"]);
+    expect(await dates()).toEqual([]);
+    expect((await listFiles(root)).files).toEqual(["a.md"]);
+  });
+
+  it("reads a worktree's own branch, and what its repo ignores", async () => {
+    git(["worktree", "add", "-q", "-b", "other", linked()]);
+    writeFileSync(join(linked(), "b.md"), "text");
+    execFileSync("git", ["-C", linked(), "add", "b.md"], { env: ENV });
+    mkdirSync(join(root, ".git/info"), { recursive: true });
+    writeFileSync(join(root, ".git/info/exclude"), "c.md\n");
+    writeFileSync(join(linked(), "c.md"), "text");
+    expect((await listFiles(linked())).files).toEqual(["a.md", "b.md"]);
+    expect(await dates(linked())).toEqual(["a.md"]);
+  });
+
+  it("reads a shallow clone, one that shares its objects, and one with SHA-256", async () => {
+    put("b.md");
+    commit("Sam Okafor", "2025-06-07T08:09:10Z");
+    for (const [name, ...how] of [
+      ["shallow", "--depth=1"],
+      ["shared", "--shared"],
+    ] as const) {
+      const clone = join(outside, name);
+      execFileSync(
+        "git",
+        ["clone", "-q", ...how, `file://${root}`.slice(name === "shared" ? 7 : 0), clone],
+        { env: ENV },
+      );
+      expect(await dates(clone)).toEqual(["a.md", "b.md"]);
+    }
+    const other = join(outside, "sha256");
+    execFileSync("git", ["init", "-q", "--object-format=sha256", other], { env: ENV });
+    writeFileSync(join(other, "a.md"), "text");
+    execFileSync("git", ["-C", other, "add", "-A"], { env: ENV });
+    const by = { ...ENV, GIT_AUTHOR_NAME: "Ana" };
+    execFileSync("git", ["-C", other, "commit", "-q", "-m", "x"], { env: by });
+    expect(await dates(other)).toEqual(["a.md"]);
+  });
+
+  it("leaves out what the person's own ignore file names, or the repo's setting", async () => {
+    put("private.md");
+    const mine = join(outside, "ignore");
+    writeFileSync(mine, "private.md\n");
+    git(["config", "core.excludesFile", mine]);
+    expect((await listFiles(root)).files).toEqual(["a.md"]);
+    git(["config", "--unset", "core.excludesFile"]);
+    expect((await listFiles(root)).files).toEqual(["a.md", "private.md"]);
+    vi.stubEnv("HOME", outside);
+    writeFileSync(join(outside, ".gitconfig"), "[core]\n\texcludesFile = ~/ignore\n");
+    expect((await listFiles(root)).files).toEqual(["a.md"]);
+  });
+
+  it("takes the person's ignore file and names where their settings depend on the repo", async () => {
+    put("private.md");
+    vi.stubEnv("HOME", outside);
+    writeFileSync(join(outside, "ignore"), "private.md\n");
+    writeFileSync(join(outside, "names"), "Ana Maria <author@example.com>\n");
+    const more = "[core]\n\texcludesFile = ~/ignore\n[mailmap]\n\tfile = ~/names\n";
+    writeFileSync(join(outside, "more"), more);
+    for (const when of [`gitdir:${realpathSync(root)}/`, "onbranch:main"]) {
+      writeFileSync(join(outside, ".gitconfig"), `[includeIf "${when}"]\n\tpath = ~/more\n`);
+      expect((await listFiles(root)).files).toEqual(["a.md"]);
+      expect((await historyOf(root)).get("a.md")?.authors).toEqual(["Ana Maria"]);
+    }
+    writeFileSync(join(outside, ".gitconfig"), '[includeIf "onbranch:x"]\n\tpath = ~/more\n');
+    expect((await listFiles(root)).files).toEqual(["a.md", "private.md"]);
+  });
+
+  it("reads a worktree's own settings, and stops where an include names an ignore file", async () => {
+    put("private.md");
+    writeFileSync(join(outside, "ignore"), "private.md\n");
+    git(["config", "extensions.worktreeConfig", "true"]);
+    git(["config", "--worktree", "core.excludesFile", join(outside, "ignore")]);
+    expect((await listFiles(root)).files).toEqual(["a.md"]);
+    git(["config", "--worktree", "--unset", "core.excludesFile"]);
+    const more = join(outside, "more");
+    git(["config", "include.path", more]);
+    writeFileSync(more, `[include]\n\tpath = ${more}\n[user]\n\tname = x\n`);
+    expect((await listFiles(root)).files).toEqual(["a.md", "private.md"]);
+    writeFileSync(more, "[core]\n\texcludesFile = ignore\n");
+    await expect(listFiles(root)).rejects.toThrow("names an ignore file");
+  });
+
+  it("reads a branch that stands for another", async () => {
+    git(["branch", "-m", "main", "trunk"]);
+    git(["symbolic-ref", "refs/heads/main", "refs/heads/trunk"]);
+    writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n");
+    expect(await dates()).toEqual(["a.md"]);
+  });
+
+  it("passes over a repo inside the folder", async () => {
+    put("inner/b.md");
+    execFileSync("git", ["init", "-q", join(root, "inner")], { env: ENV });
+    execFileSync("git", ["-C", join(root, "inner"), "add", "-A"], { env: ENV });
+    expect(await listFiles(root)).toEqual({ files: ["a.md"], refused: [] });
+  });
+
+  it("changes nothing in .git", async () => {
+    const seen = () =>
+      execFileSync("find", [join(root, ".git"), "-type", "f", "-exec", "cksum", "{}", "+"], {
+        encoding: "utf8",
+      });
+    const before = seen();
+    await listFiles(root);
+    await historyOf(root);
+    expect(seen()).toBe(before);
+  });
+
+  it("takes a .git file that leads nowhere for no repo", async () => {
+    rmSync(join(root, ".git"), { recursive: true });
+    writeFileSync(join(root, ".git"), "gitdir: ../gone\n");
+    expect((await listFiles(root)).files).toEqual(["a.md"]);
+    expect(await dates()).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ["holds a link", () => symlinkSync(outside, join(root, ".git/refs/heads/x"))],
+    ["names another repo", () => writeFileSync(join(root, ".git/commondir"), "../..\n")],
+    ["names no branch", () => writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/../../x\n")],
+    ["names no commit", () => writeFileSync(join(root, ".git/refs/heads/main"), "ref: x\n")],
+    ["a newer format", () => git(["config", "extensions.refStorage", "reftable"])],
+    ["an unknown format", () => git(["config", "extensions.objectFormat", "md5"])],
+  ])("stops at a .git that %s", async (words, change) => {
+    if (words === "holds a link") git(["symbolic-ref", "HEAD", "refs/heads/x/y"]);
+    change();
+    await expect(listFiles(root)).rejects.toThrow(words);
+    await expect(historyOf(root)).rejects.toThrow(words);
+  });
+
+  it("stops where part of the history is missing", async () => {
+    put("a.md", "2");
+    commit("Ana Lopez", "2025-01-02T03:04:05Z");
+    const first = execFileSync("git", ["-C", root, "rev-parse", "HEAD~1"], { encoding: "utf8" });
+    rmSync(join(root, ".git/objects", first.slice(0, 2), first.trim().slice(2)));
+    await expect(historyOf(root)).rejects.toThrow("Can't read the folder's git history");
   });
 });

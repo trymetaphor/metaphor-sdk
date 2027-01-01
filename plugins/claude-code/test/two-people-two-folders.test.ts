@@ -667,9 +667,9 @@ describe("after an update, a sign-in made with an earlier version", () => {
   it.each(["allow", "recall allow"])("is no reason for `%s` to open no page", async (words) => {
     await bothOnOlder();
     const pages = server.issued.length;
-    // As where setup isn't offered.
+    // As where setup isn't offered: one page, which gives recall and capture a sign-in each.
     await controls("ada", words, false);
-    expect(server.issued).toHaveLength(pages + 1);
+    expect(server.issued).toHaveLength(pages + 2);
     expect(await holders("ada")).toContain("ada");
     expect(await holders("ada")).not.toContain("ben");
     expect(server.revoked).toHaveLength(1);

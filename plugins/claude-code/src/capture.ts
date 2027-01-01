@@ -26,6 +26,7 @@ import {
   pruneLedgers,
   record,
   recordAsked,
+  recordEarlier,
   recordStart,
   recordTold,
   startedAt,
@@ -45,7 +46,7 @@ import {
   signedIn,
 } from "./policy.ts";
 import { startSend } from "./send.ts";
-import { mayUseSignIn, signInMark } from "./signed-in-since.ts";
+import { mayUseSignIn, signedInBefore, signInMark } from "./signed-in-since.ts";
 import { isSmallTalk } from "./small-talk.ts";
 import {
   type Count,
@@ -130,6 +131,21 @@ function noteAsked(
   }
 }
 
+/** Notes a prompt that no sign-in kept now may have, for its reply. */
+function noteEarlier(dataDir: string, input: HookInput, now: number): void {
+  if (input.kind !== "prompt" || input.turn === undefined) return;
+  // Elsewhere each message has a turn of its own, so no reply answers this one and a kept one.
+  if (host().promptsShareTurn !== true) return;
+  // First: a new note renews the file its chat's older ones are in.
+  pruneLedgers(dataDir, now);
+  try {
+    recordEarlier(dataDir, input.session, turnKey(input.session, input.turn, "user"));
+  } catch {
+    // Its reply could then be kept only if someone signs in from this chat while the turn runs, and
+    // sends a message into it: their own note of that message would fail the same way.
+  }
+}
+
 /** Whether the prompt `key`, typed under `mark`, still waits to be sent. */
 const waits = (dataDir: string, key: TurnKey, mark: string | undefined): boolean =>
   spooled(dataDir).some((turn) => turn.key === key && turn.under === mark);
@@ -150,12 +166,18 @@ export function handle(input: HookInput, at: Context): Handled {
     else enforceCaps(dataDir, now);
     // No send runs while capture is off, and what an off left here has its time too.
     pruneLedgers(dataDir, now);
+    // Whoever signs in while its turn runs may send a message into it. Nothing is noted for someone who
+    // never signed in here.
+    if (signedInBefore(dataDir)) noteEarlier(dataDir, input, now);
     return "done";
   }
   // Read once, before the check: a turn checked under one sign-in never names a later one.
   const mark = signInMark(dataDir);
   // Another person may have signed in since this session began: nothing from it is theirs.
-  if ("session" in input && !mayUseSignIn(dataDir, input.session, env)) return "done";
+  if ("session" in input && !mayUseSignIn(dataDir, input.session, env, at.sessionStarted)) {
+    noteEarlier(dataDir, input, now);
+    return "done";
+  }
   switch (input.kind) {
     case "subagent-reply":
       count(dataDir, "skipped_subagent");
@@ -182,6 +204,9 @@ export function handle(input: HookInput, at: Context): Handled {
         const verdict = decide(input, controls, env, home, now);
         if (!verdict.capture) {
           if (verdict.skip !== "off") count(dataDir, SKIP_COUNT[verdict.skip]);
+          // The one reply may answer it beside a message that is kept. A subagent's prompt isn't in it.
+          if (verdict.skip === "paused" || verdict.skip === "denied")
+            noteEarlier(dataDir, input, now);
           return "done";
         }
         if (input.turn === undefined) {
@@ -199,7 +224,7 @@ export function handle(input: HookInput, at: Context): Handled {
         else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark))
           return "done";
         // Another person's message was sent into the turn since: one reply answers both.
-        else if (beganEarlier(dataDir, session, asked)) return "done";
+        else if (beganEarlier(dataDir, session, asked, mark)) return "done";
         const cleaned = clean(input.text, role);
         // Only words a person typed start a turn. The agent's own notices come while one still runs, and
         // are "injected" or, with their block cut out, "empty".

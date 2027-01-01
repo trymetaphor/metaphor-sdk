@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/tools-refresh-main.ts fd88a13045384349fa6737c9b71c8c445ea322f6
 
-import { G as dataDirOf, g as GrantStore } from "./sender.mjs";
+import { Y as dataDirOf, v as GrantStore } from "./sender.mjs";
 import "./recall.mjs";
 import { t as renewTools } from "./tools.mjs";
 

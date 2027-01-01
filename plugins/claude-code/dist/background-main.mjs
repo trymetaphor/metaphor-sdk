@@ -2,13 +2,13 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/background-main.ts f9e3fcd69ba9b7bacf11f8682cf1b4353a874449
-//   src/background.ts ca5aa43d17f84315e2c8df34b91ca2d40086ab4d
+//   src/background.ts b039a13e82a7e564c3213ee25a243a92f1bc4de3
 
 import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
-import { C as recallSignedIn, G as dataDirOf, g as GrantStore, ot as PLUGIN_VERSION, zt as host } from "./sender.mjs";
-import { _ as questionOf, g as pruneCaches, v as recallAllowed, y as recallOn } from "./recall.mjs";
+import { At as noteBegun, E as recallSignedIn, Mt as processStart, Xt as host, Y as dataDirOf, ut as PLUGIN_VERSION, v as GrantStore } from "./sender.mjs";
+import { _ as questionOf, g as pruneCaches, kt as signInKept, v as recallAllowed, y as recallOn } from "./recall.mjs";
 import { n as takeHookStats } from "./hook-stats.mjs";
-import { C as otherAgentRan, S as hookInputOf, w as recallHookInputOf } from "./spool.mjs";
+import { E as recallHookInputOf, T as otherAgentRan, w as hookInputOf } from "./spool.mjs";
 import { T as readBrief, t as awaitVerdict, u as runLate } from "./recall-late.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
 import { o as parsed, s as readStdin } from "./typed.mjs";
@@ -24,7 +24,11 @@ async function runBackground(stdin, env, options = {}) {
 		if (dataDir === void 0) return {};
 		const work = new Work(dataDir, env, options);
 		const recallInput = recallHookInputOf(input.raw);
-		if (recallInput?.kind === "session-start") return await work.sessionStart(recallInput.session, recallInput.cwd);
+		if (recallInput?.kind === "session-start") {
+			const began = options.clock?.() ?? processStart();
+			noteBegun(dataDir, recallInput, env, began, signInKept(dataDir));
+			return await work.sessionStart(recallInput.session, recallInput.cwd);
+		}
 		const hook = hookInputOf(input.raw);
 		if (hook?.kind !== "prompt" || hook.subagent || hook.turn === void 0) return {};
 		if (!recallOn(dataDir) || !recallSignedIn(dataDir)) return {};

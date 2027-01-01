@@ -10,17 +10,35 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CaptureError, type Fetch } from "./http.ts";
 import { revoke } from "./oauth.ts";
-import { LOCK_FILE, type Lock, takeLock } from "./sender.ts";
-import { signInMark } from "./signed-in-since.ts";
-import { type Grant, GrantReplacedError, type GrantStore } from "./token-store.ts";
+import { signedIn } from "./policy.ts";
+import { LOCK_FILE, type Lock, lockTakenAt, takeLock } from "./sender.ts";
+import { markedAt, signInMark } from "./signed-in-since.ts";
+import {
+  type Grant,
+  GrantReplacedError,
+  type GrantStore,
+  recallSignedIn,
+  TOOLS_LOCK,
+} from "./token-store.ts";
 
 /** Recall's own lock: one refresh at a time, and none while `recall off` signs out. */
 export const RECALL_LOCK = "recall.lock";
-/** The lock the memory tools' grant is renewed and replaced under. */
-export const TOOLS_LOCK = "tools.lock";
+export { TOOLS_LOCK };
 
 /** Every lock a kept grant is renewed under, in the one order they are taken. */
 export const ALL_LOCKS: readonly string[] = [TOOLS_LOCK, RECALL_LOCK, LOCK_FILE];
+
+/**
+ * Whether capture or recall is signed in, or a page's sign-in is being kept: its mark is written before
+ * its grants, and a chat begun between the two is that sign-in's. The memory tools' lock says so while
+ * its holder runs and has marked a sign-in. A renewal holds that lock too and marks none.
+ */
+export function signInKept(dataDir: string): boolean {
+  if (signedIn(dataDir) || recallSignedIn(dataDir)) return true;
+  const taken = lockTakenAt(dataDir, TOOLS_LOCK);
+  const marked = markedAt(dataDir);
+  return taken !== undefined && marked !== undefined && marked >= taken;
+}
 
 /** How long a sign-in waits for a renewal that is under way. */
 export const KEEP_WAIT_MS = 20_000;
@@ -114,8 +132,8 @@ export async function takeEndingLock(
 }
 
 /** Writes and removes a file: throws where nothing can be written, as on a full disk. */
-function probe(dataDir: string): void {
-  const path = join(dataDir, `.${randomBytes(8).toString("hex")}.probe`);
+export function probe(folder: string): void {
+  const path = join(folder, `.${randomBytes(8).toString("hex")}.probe`);
   try {
     writeFileSync(path, "x", { flag: "wx", mode: 0o600 });
   } finally {

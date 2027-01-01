@@ -166,8 +166,26 @@ describe("metaphor-brain", () => {
     writeFileSync(join(root, "voice.txt"), "Plain and short.");
     const code = await main(["import", root, "--file", "voice.txt", "--dry-run"], deps());
     expect(code).toBe(0);
-    expect(client.calls).toEqual([]);
+    expect(client.calls).toEqual(["list"]);
     expect(out.join("\n")).toMatch(/2 files to write/);
+  });
+
+  it("says on a dry run what it couldn't check, and doesn't answer that all is well", async () => {
+    const offline = deps();
+    const create = offline.createClient;
+    offline.createClient = (options) => {
+      const made = create(options);
+      made.memories.list = async () => {
+        throw new TypeError("fetch failed");
+      };
+      return made;
+    };
+    expect(await main(["import", root, "--dry-run"], offline)).toBe(3);
+    expect(out.join("\n")).toMatch(/1 file to write/);
+    expect(out.join("\n")).toMatch(/Couldn't check what is already there for 1 new file/);
+    expect(await main(["import", root], offline)).toBe(1);
+    expect(err.join("\n")).toMatch(/nothing was sent or forgotten. fetch failed/);
+    expect(client.calls).toEqual([]);
   });
 
   it("says which files wait past the run, and until when", async () => {

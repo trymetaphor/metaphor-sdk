@@ -337,7 +337,9 @@ describe("turning capture off", () => {
     expect(existsSync(join(dataDir, SPOOL_DIR))).toBe(false);
     writeFileSync(join(dataDir, "capture.json"), JSON.stringify({ on: false }));
     prompt("after off");
-    expect(files()).toEqual(["capture.json"]);
+    // Only the prompt's key, which keeps its reply from whoever signs in next.
+    expect(files()).toEqual(["capture.json", "sessions"]);
+    expect(readdirSync(join(dataDir, "sessions"))).toEqual([expect.stringMatching(/\.earlier$/)]);
   });
 
   it("deletes the spool and counts, and keeps them off", () => {

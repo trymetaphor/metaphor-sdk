@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { BRIEF_FRESH_MS, type BriefOutcome, refreshBrief } from "./brief.ts";
 import { dataDirOf } from "./capture.ts";
 import { type Fetch, GrantStore, recallSignedIn, type SessionId } from "./core.ts";
+import { signInKept } from "./grant-locks.ts";
 import { takeHookStats } from "./hook-stats.ts";
 import { host } from "./host.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
@@ -25,6 +26,7 @@ import { pruneCaches, questionOf, recallAllowed, recallOn } from "./recall.ts";
 import { readBrief } from "./recall-cache.ts";
 import { awaitVerdict, type LateOutcome, runLate, type VerdictWait } from "./recall-late.ts";
 import { type RefreshOutcome, refreshRecall } from "./refresh.ts";
+import { noteBegun, processStart } from "./signed-in-since.ts";
 import { parsed, readStdin } from "./stdin.ts";
 import { PLUGIN_VERSION } from "./version.ts";
 
@@ -68,6 +70,9 @@ export async function runBackground(
     const work = new Work(dataDir, env, options);
     const recallInput = recallHookInputOf(input.raw);
     if (recallInput?.kind === "session-start") {
+      // The other hook notes it too, but may run after this one.
+      const began = options.clock?.() ?? processStart();
+      noteBegun(dataDir, recallInput, env, began, signInKept(dataDir));
       return await work.sessionStart(recallInput.session, recallInput.cwd);
     }
     const hook = hookInputOf(input.raw);

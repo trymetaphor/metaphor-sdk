@@ -51,7 +51,7 @@ import {
 import { afterRefused, type Ended, endRefused, refusedText } from "./refused.ts";
 import { heldKeys } from "./send.ts";
 import { LOCK_FILE, readGrant, readState, SERVER_OFF_FILE } from "./sender.ts";
-import { signInMark } from "./signed-in-since.ts";
+import { markedBy, signInMark } from "./signed-in-since.ts";
 import { deleteSpool, forgetDropped, MAX_SPOOL_AGE_MS, SPOOL_DIR, spooled } from "./spool.ts";
 import { type GrantStore, GrantUnreadableError } from "./token-store.ts";
 import { markTold, readTold, toldLine } from "./told.ts";
@@ -63,14 +63,23 @@ import { MAX_TYPED_CHARS } from "./typed.ts";
  */
 export const ALLOW_TIMEOUT_MS = 100_000;
 
-/** One sign-in for the memory tools, recall and capture (set-up.ts). */
+/** One sign-in for everything a page gives (set-up.ts). */
 export interface OneSignIn {
   /** Signs in, and says what is on. */
   readonly signIn: () => Promise<string>;
-  /** Whether it is the only way to sign in, even before setup has run here. */
-  readonly always: boolean;
-  /** Whether the session the command runs in was open before the sign-in kept now, and so is left out. */
+  /** Whether it is setup's page, memory tools included, and not `allow`'s, for recall and capture. */
+  readonly setup: boolean;
+  /** What to run to sign in to another account. */
+  readonly change: string;
+  /** Whether the session the command runs in began before the sign-in kept now, and so is left out. */
   readonly leftOut: boolean;
+  /**
+   * Lets a chat with no sign-in noted use the one marked `under`, as the person runs `allow` in it.
+   * Returns whether it did.
+   */
+  readonly join: (under: string) => boolean;
+  /** Whether recall is on and signed in now. */
+  readonly recalls: boolean;
 }
 
 export interface CommandContext {
@@ -91,7 +100,7 @@ export interface CommandContext {
    * one may read the answer, as in `claude -p`: the person isn't told by it.
    */
   readonly onNotice?: (notice: Notice) => void;
-  /** The one sign-in `allow` goes through (signsInOnce). Unset on a host with no setup. */
+  /** The one sign-in `allow` goes through (set-up.ts). Unset on a host with no setup. */
   readonly oneSignIn?: OneSignIn;
   /** The command that runs this off again, where it isn't capture's own. */
   readonly offAgain?: string;
@@ -218,11 +227,16 @@ export const signedInSinceText = (
     ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.`
     : `Someone signed in here while this ran. ${stands}`;
 
+/** Why a chat is quiet, where each is tied to one sign-in. A fork of one begun since may be quiet too. */
+export const LEFT_OUT_CHAT = "This chat isn't linked to your sign-in. Start a new chat.";
+
 /** Said when a use is on, but not in the window the command runs in. */
 export const leftOutText = (once: OneSignIn | undefined): string[] =>
   once?.leftOut === true
     ? [
-        "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to.",
+        once.setup
+          ? "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to."
+          : LEFT_OUT_CHAT,
       ]
     : [];
 
@@ -248,7 +262,9 @@ function status(context: CommandContext, origin: URL): string {
   const { dataDir } = context;
   const { on } = readControls(dataDir);
   const lines = [standing(dataDir)];
-  if (on && signedIn(dataDir)) lines.push(...leftOutText(context.oneSignIn));
+  // Recall alone can be the use that is quiet here, and this is where a person asks.
+  const recalls = context.oneSignIn?.setup === false && context.oneSignIn.recalls;
+  if ((on && signedIn(dataDir)) || recalls) lines.push(...leftOutText(context.oneSignIn));
   const held = captureHeldText(context, (context.now ?? Date.now)());
   if (held !== undefined) lines.push(held);
   lines.push(
@@ -292,10 +308,12 @@ export const SAME_PAGE =
 export const FIRST_PAGE =
   "One page signs you in for everything: the memory tools, auto recall and auto capture. You choose recall and capture on the page. Any sign-in kept here now ends when you allow it.";
 
-export const pageText = (dataDir: string): string =>
-  signInMark(dataDir) === undefined ? FIRST_PAGE : SAME_PAGE;
+/** The same where setup isn't offered: what `allow` signs in. */
+export const ALLOW_PAGE =
+  "One page turns on auto recall and auto capture. You choose each one. Your sign-in for the memory tools stays as it is. Any older sign-in kept here for recall or capture ends when you allow it.";
 
-const CHANGE_ACCOUNT = "To change the account, run /metaphor:setup.";
+export const pageText = (dataDir: string, once: OneSignIn): string =>
+  !once.setup ? ALLOW_PAGE : markedBy(dataDir) === "none" ? FIRST_PAGE : SAME_PAGE;
 
 /** What `allow` says of `use`, already signed in, where each use signs in on its own. */
 export const alreadyOnAloneText = (use: string, command: string): string =>
@@ -312,12 +330,37 @@ export function alreadyOnText(
   held: string | undefined,
 ): string {
   const on = `${use} is on for the account this computer is signed in to`;
+  const change = `To change the account, run ${once.change}.`;
+  if (once.leftOut && !once.setup) {
+    return `${on}. ${LEFT_OUT_CHAT}${held === undefined ? "" : ` ${held}`} ${change}`;
+  }
   if (once.leftOut) {
     return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === undefined ? "" : ` ${held}`}`;
   }
-  return held === undefined
-    ? `${use} is on. ${goes} ${CHANGE_ACCOUNT}`
-    : `${on}. ${held} ${CHANGE_ACCOUNT}`;
+  return held === undefined ? `${use} is on. ${goes} ${change}` : `${on}. ${held} ${change}`;
+}
+
+/** Said beside a sign-in that is on for one use, of the other. */
+export const recallOffText = (command: string): string =>
+  `Auto recall is off. Run ${command} to turn it on.`;
+export const captureOffText = (command: string): string =>
+  `Auto capture is off. Run ${command} to turn it on.`;
+
+/** What `allow` does from here: opens a page, or uses the sign-in still kept, as after Metaphor's own off. */
+function allowText({ dataDir, store, oneSignIn: once }: CommandContext): string[] {
+  const { command } = host();
+  const mark = once === undefined ? undefined : signInMark(dataDir);
+  // As `allow` asks it: one still kept after an off that was cut short may be another person's.
+  const usable = !store.ended() && Boolean(store.notedFor());
+  if (once !== undefined && usable && mark !== undefined && mark !== "unreadable") {
+    return [
+      `To turn it on again, run ${command} allow. It uses the account this computer is signed in to.`,
+    ];
+  }
+  return [
+    `To allow it, run ${command} allow. Your browser opens to sign in.`,
+    ...(once === undefined ? [] : [pageText(dataDir, once)]),
+  ];
 }
 
 function notice(context: CommandContext, origin: URL): string {
@@ -344,15 +387,9 @@ function notice(context: CommandContext, origin: URL): string {
     `${host().command} off turns it off, deletes anything waiting here and signs this machine out.`,
     `${host().command} forget-session forgets what a session captured.`,
     "",
-    `To allow it, run ${host().command} allow. Your browser opens to sign in.`,
-    ...(signsInOnce(context) ? [pageText(context.dataDir)] : []),
+    ...allowText(context),
   ].join("\n");
 }
-
-/** Whether a sign-in here is the one for everything: always, or once setup has run. */
-export const signsInOnce = (context: Pick<CommandContext, "dataDir" | "oneSignIn">): boolean =>
-  context.oneSignIn !== undefined &&
-  (context.oneSignIn.always || signInMark(context.dataDir) !== undefined);
 
 /**
  * Turns the controls on, keeping the pause and lists, and clears the server's off. False when the
@@ -395,14 +432,17 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   // A sign-in still kept after an off, not noted, or made by a version that says not whose it is,
   // may be another person's: the page is opened.
   if (kept !== "unreadable" && (store.ended() || !store.notedFor())) kept = undefined;
-  if (context.oneSignIn !== undefined && signsInOnce(context)) {
+  // The sign-in found usable below: another one made since is not what the person asked for here.
+  let under: string | undefined;
+  if (context.oneSignIn !== undefined) {
     // Also when the mark can't be read: only a new sign-in replaces it.
-    // Before setup has run, too: each use then has a sign-in of its own, and they may be two people's.
+    // With no mark, too: each use then has a sign-in of its own, and they may be two people's.
     const mark = signInMark(dataDir);
     const usable = kept !== undefined && kept !== "unreadable" && kept.origin === origin.origin;
     if (mark === "unreadable" || (kept !== "unreadable" && (!usable || mark === undefined))) {
       return context.oneSignIn.signIn();
     }
+    under = mark;
   }
   if (kept === "unreadable") {
     return `Your keychain is locked. Unlock it, then run ${host().command} allow again.`;
@@ -437,11 +477,16 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
     lines.push(`Signed in, kept ${WHERE[store.kind]}.`);
   }
   if (!turnCaptureOn(dataDir)) return [...lines, unreadableText(dataDir)].join("\n");
+  const joined = under !== undefined && context.oneSignIn?.join(under) === true;
   const held = captureHeldText(context, now());
-  const once = signsInOnce(context) ? context.oneSignIn : undefined;
+  const once = context.oneSignIn;
   if (once !== undefined) {
     const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
     lines.push(alreadyOnText("Automatic capture", goes, once, held));
+    if (joined && once.recalls) {
+      lines.push("Auto recall is on in this chat too.");
+    }
+    if (!once.recalls) lines.push(recallOffText(`${host().command} recall allow`));
   } else
     lines.push(
       held === undefined && sameSignIn
@@ -534,7 +579,12 @@ async function off(context: CommandContext): Promise<string> {
   return lines.join("\n");
 }
 
-function forgetText(result: ForgetResult, setUp: boolean, which: "This" | "That"): string {
+function forgetText(
+  result: ForgetResult,
+  setUp: boolean,
+  elsewhere: string,
+  which: "This" | "That",
+): string {
   const session = `${which.toLowerCase()} session`;
   const { forgotten, taken, dropped, left } = result;
   const lines: string[] = [];
@@ -542,7 +592,7 @@ function forgetText(result: ForgetResult, setUp: boolean, which: "This" | "That"
     return dropped > 0
       ? `Deleted ${turns(dropped)} of ${session} that had not been sent.`
       : setUp
-        ? `${which} session has no captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`
+        ? `${which} session has no captured turns to forget under the sign-in kept here now. ${elsewhere}`
         : `${which} session has no captured turns to forget.`;
   }
   if (forgotten > 0) lines.push(`Forgot ${turns(forgotten)} ${session} captured.`);
@@ -572,7 +622,7 @@ function forgetText(result: ForgetResult, setUp: boolean, which: "This" | "That"
       );
       break;
     case "replaced":
-      lines.push(`Metaphor was set up again while this ran. ${FORGET_ELSEWHERE}`);
+      lines.push(`Metaphor was set up again while this ran. ${elsewhere}`);
       break;
     case "unreadable":
       lines.push(`${rest}. Your keychain is locked: unlock it, then try again.`);
@@ -619,7 +669,7 @@ function pickText({ dataDir, held }: CommandContext): string {
   if (sessions.length === 0) {
     return signInMark(dataDir) === undefined
       ? "No session here has captured turns to forget."
-      : `No session here has captured turns to forget under the sign-in kept here now. ${FORGET_ELSEWHERE}`;
+      : `No session here has captured turns to forget under the sign-in kept here now. ${forgetElsewhere(dataDir)}`;
   }
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   return [
@@ -657,16 +707,17 @@ async function forget(context: CommandContext, origin: URL, named: string | unde
   return forgetText(
     { ...result, dropped: result.dropped + held },
     signInMark(context.dataDir) !== undefined,
+    forgetElsewhere(context.dataDir),
     named === undefined ? "This" : "That",
   );
 }
 
 /**
- * Said once setup has run: nothing here can forget what went out under a sign-in it ended, or from a
- * window open since before it.
+ * Said once a page has signed someone in: nothing here can forget what went out under a sign-in it
+ * ended, or from a window or a chat open since before it.
  */
-const FORGET_ELSEWHERE =
-  "What went out under another sign-in, or from a window open since before the last setup, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.";
+const forgetElsewhere = (dataDir: string): string =>
+  `What went out under another sign-in, or from a ${markedBy(dataDir) === "allow" ? "chat begun before the last sign-in" : "window open since before the last setup"}, can't be forgotten from here. The account it went to can do that with Forget captured, in the console's Agents & MCP page.`;
 
 /** Said where a host has no setup, so nothing here says which account an older sign-in was. */
 export const FORGET_EARLIER =

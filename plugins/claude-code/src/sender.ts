@@ -54,7 +54,14 @@ import { originOf, PRODUCTION_ORIGIN, refresh, revoke } from "./oauth.ts";
 import { type Exclusions, isOff, readControls, turnedOff } from "./policy.ts";
 import { flush, heldKeys, httpSender, MAX_RETRY_AFTER_MS, type SendAnswer } from "./send.ts";
 import { signInMark, signInOf } from "./signed-in-since.ts";
-import { deleteSpool, dropOthers, enforceCaps, spooled, writeAtomic } from "./spool.ts";
+import {
+  deleteSpool,
+  dropOthers,
+  enforceCaps,
+  spooled,
+  waitingHere,
+  writeAtomic,
+} from "./spool.ts";
 import {
   type Grant,
   GrantReplacedError,
@@ -110,6 +117,10 @@ export interface RunOptions {
   readonly origin?: string;
   /** The person's home folder, which their lists are read against. */
   readonly home?: string;
+  /** The longest the run may last, MAX_RUN_MS unless given. */
+  readonly limitMs?: number;
+  /** Set to try at once, whatever wait an earlier run left. */
+  readonly passWait?: boolean;
 }
 
 /**
@@ -492,9 +503,9 @@ const LOCK_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 
 /**
  * Takes the sender lock, or returns undefined when a live sender holds it. The lock is a file
- * holding a random id and this process's pid. One not touched for LOCK_STALE_MS, or whose
- * process has exited, is taken over through removeStale, by the one taker that claims it: the
- * claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
+ * holding a random id, this process's pid and when it was taken. One not touched for LOCK_STALE_MS,
+ * or whose process has exited, is taken over through removeStale, by the one taker that claims it:
+ * the claim is to that lock file alone, named by its inode and text, which holds a random id. `name`
  * takes a lock of another name in the same way, such as one another agent's plugin refreshes its
  * recall grant under.
  *
@@ -506,7 +517,7 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
   const entered = Date.now();
   const path = join(dataDir, name);
   const id = randomBytes(16).toString("hex");
-  const record = JSON.stringify({ id, pid: process.pid });
+  const record = JSON.stringify({ id, pid: process.pid, at: now });
   const lock: Lock = {
     held: () => readLock(path)?.text === record,
     touch(at) {
@@ -562,6 +573,20 @@ export function takeLock(dataDir: string, now: number, name: string = LOCK_FILE)
     }
   }
   return undefined;
+}
+
+/** When the lock `name` was taken, undefined where it is left over (stale), or doesn't say. */
+export function lockTakenAt(dataDir: string, name: string): number | undefined {
+  const lock = readLock(join(dataDir, name));
+  if (lock === undefined || stale(lock, Date.now())) return undefined;
+  try {
+    const raw: unknown = JSON.parse(lock.text);
+    const at: unknown =
+      typeof raw === "object" && raw !== null ? Reflect.get(raw, "at") : undefined;
+    return typeof at === "number" ? at : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // --- The run ----------------------------------------------------------------------------------
@@ -774,6 +799,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
   const lock = takeLock(dataDir, now());
   if (lock === undefined) return "locked";
   const started = now();
+  const limitMs = options.limitMs ?? MAX_RUN_MS;
   /** A grant this run renewed that the keychain hasn't taken yet. */
   let unkept: { grant: Grant; before: NoteBefore } | undefined;
   try {
@@ -817,6 +843,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       unkept = undefined;
       return true;
     };
+    if (options.passWait === true && readState(dataDir).notBefore > 0) writeState(dataDir, FRESH);
     let sent = 0;
     let requests = 0;
     // Never set back in a run, so a batch is sent again without its context at most once.
@@ -825,7 +852,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
     for (;;) {
       const ran = now() - started;
       // Under none: the clock was set back, so nothing says how long this ran.
-      if (ran < 0 || ran > MAX_RUN_MS) return "out-of-time";
+      if (ran < 0 || ran > limitMs) return "out-of-time";
       if (!lock.held()) return "locked";
       lock.touch(now());
       // Capture can be turned off or paused while a run goes on.
@@ -840,7 +867,7 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
       // No wait is set longer than half that. One that is longer still was set under a clock since
       // put back, by more than the small steps a clock takes.
       if (wait > 0 && wait <= 2 * MAX_RETRY_AFTER_MS) {
-        if (now() - started + wait > MAX_RUN_MS) return "waiting";
+        if (now() - started + wait > limitMs) return "waiting";
         await sleep(wait);
         continue;
       }
@@ -993,6 +1020,32 @@ export async function runSender(options: RunOptions): Promise<RunOutcome> {
     } finally {
       lock.release();
     }
+  }
+}
+
+/**
+ * How long a new sign-in goes on sending the turns of the last one. A request under way then still has
+ * its own time (REQUEST_TIMEOUT_MS): cut off, a turn the server kept would be said to be deleted.
+ */
+export const SEND_FIRST_MS = 10_000;
+const SEND_FIRST_POLL_MS = 250;
+
+/**
+ * Sends what waits under the sign-in kept now, just before another replaces it. Returns whether turns
+ * were deleted unsent: the server had ended the sign-in, or turned capture off. What else couldn't go
+ * still waits. An earlier wait to try again is passed over: there is no later run to send these.
+ */
+export async function sendBeforeReplaced(options: RunOptions): Promise<boolean> {
+  const { dataDir } = options;
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  if (!waitingHere(dataDir)) return false;
+  for (let waited = 0; ; waited += SEND_FIRST_POLL_MS) {
+    const outcome = await runSender({ ...options, limitMs: SEND_FIRST_MS, passWait: true });
+    if (outcome === "signed-out" || outcome === "capture-off") return true;
+    // Another run is sending them.
+    if (outcome !== "locked" || waited >= SEND_FIRST_MS) return false;
+    await sleep(SEND_FIRST_POLL_MS);
   }
 }
 
