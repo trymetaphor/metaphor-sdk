@@ -175,7 +175,7 @@ describe("words that could break a shell line", () => {
     const text = await run(`off ${template.replaceAll("CANARY", canary())}`);
     expect(existsSync(canary())).toBe(false);
     expect(captureIs()).toBe(false);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(exitCodeOf(text)).toBe(0);
   });
 
@@ -203,9 +203,9 @@ describe("words that could break a shell line", () => {
 
 describe("what the person typed", () => {
   it.each([
-    ["", "Automatic capture is on"],
-    ["status", "Automatic capture is on"],
-    ["STATUS", "Automatic capture is on"],
+    ["", "Auto capture (Beta) is on"],
+    ["status", "Auto capture (Beta) is on"],
+    ["STATUS", "Auto capture (Beta) is on"],
     ["on", "What is sent"],
     ["forget-session", "no captured turns to forget"],
     [`forget-session ${SESSION}`, "no captured turns to forget"],
@@ -228,7 +228,7 @@ describe("what the person typed", () => {
     const input = expansion("");
     Reflect.deleteProperty(input, "command_args");
     expect(keepFromHook(input, { CLAUDE_PLUGIN_DATA: dataDir }, Date.now())).toBe(true);
-    expect(await commandOutput(passed(), {}, fileStore)).toContain("Automatic capture is on.");
+    expect(await commandOutput(passed(), {}, fileStore)).toContain("Auto capture (Beta) is on.");
   });
 
   it.each([["allow"], ["recall allow"]])("starts the sign-in for %j", async (typed) => {
@@ -268,7 +268,7 @@ describe("what the person typed", () => {
     const text = await commandOutput(passed(), {}, () => {
       throw new Error("/Users/someone/secret-path");
     });
-    expect(text).toContain("Metaphor failed before it finished. Automatic capture is on. Recall");
+    expect(text).toContain("Metaphor failed before it finished. Auto capture (Beta) is on. Recall");
     expect(exitCodeOf(text)).toBe(1);
     expect(text).not.toContain("secret-path");
   });
@@ -280,7 +280,7 @@ describe("what the person typed", () => {
       const text = await run(typed);
       expect(text).toContain("so nothing changed.");
       expect(text).toContain(
-        typed.startsWith("recall") ? "Recall before" : "Automatic capture is on.",
+        typed.startsWith("recall") ? "Recall before" : "Auto capture (Beta) is on.",
       );
       expect(text).toContain("Usage:");
       expect(exitCodeOf(text)).toBe(1);
@@ -292,7 +292,7 @@ describe("what the person typed", () => {
     captureOn();
     keepFromHook(expansion(`off ${"😀".repeat(990)}`), { CLAUDE_PLUGIN_DATA: dataDir }, Date.now());
     const text = await commandOutput(passed(), {}, fileStore);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(captureIs()).toBe(false);
   });
 
@@ -319,7 +319,7 @@ describe("words the hook didn't keep", () => {
     setRecall(dataDir, true);
     const text = await commandOutput(passed(), {}, fileStore);
     expect(text).toBe(
-      `${unread} Automatic capture is on. Recall before each prompt is on. Type the command again. To turn capture off now, use Agents & MCP in the Metaphor console.`,
+      `${unread} Auto capture (Beta) is on. Recall before each prompt is on. Type the command again. To turn capture off now, use Agents & MCP in the Metaphor console.`,
     );
     expect(exitCodeOf(text)).toBe(1);
     expect(captureIs()).toBe(true);
@@ -328,7 +328,7 @@ describe("words the hook didn't keep", () => {
 
   it("are read once, then gone", async () => {
     captureOn();
-    expect(await run("off")).toContain("Automatic capture is off.");
+    expect(await run("off")).toContain("Auto capture is off.");
     captureOn();
     expect(await commandOutput(passed(), {}, fileStore)).toContain(unread);
     expect(readdirSync(join(dataDir, TYPED_DIR))).toEqual([]);
@@ -476,7 +476,7 @@ describe("the capture hooks, as Claude Code runs them", () => {
 describe("the built program", () => {
   // Neither word reads the keychain or reaches the network.
   it.each([
-    ["status", 0, "Automatic capture is off."],
+    ["status", 0, "Auto capture is off."],
     ["nonsense", 1, "so nothing changed."],
   ])("prints its answer and exits for %s", (word, code, said) => {
     const program = fileURLToPath(new URL("../dist/command-main.mjs", import.meta.url));
@@ -523,7 +523,7 @@ describe("off always turns off", () => {
   ])("capture, for %j", async (typed) => {
     captureOn();
     const text = await run(typed);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).not.toContain("Usage:");
     expect(exitCodeOf(text)).toBe(0);
     expect(captureIs()).toBe(false);
@@ -591,8 +591,8 @@ describe("off always turns off", () => {
     setRecall(dataDir, true);
     const text = await run(typed);
     expect(text).toContain("Recall is off");
-    expect(text).not.toContain("Automatic capture is off");
-    expect(text).toContain("Automatic capture is still on: /metaphor:capture off turns it off.");
+    expect(text).not.toContain("Auto capture is off");
+    expect(text).toContain("Auto capture (Beta) is still on: /metaphor:capture off turns it off.");
     expect(exitCodeOf(text)).toBe(0);
     expect(recallOn(dataDir)).toBe(false);
     expect(captureIs()).toBe(true);
@@ -615,7 +615,7 @@ describe("off always turns off", () => {
     setRecall(dataDir, true);
     const text = await run(typed);
     expect(text).toContain("Recall is off");
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain("so it turned off capture and recall.");
     expect(text).toContain("To turn capture back on, run /metaphor:capture allow.");
     expect(text).toContain("To turn recall back on, run /metaphor:capture recall allow.");
@@ -637,7 +637,7 @@ describe("off always turns off", () => {
       }
       return store;
     });
-    expect(text).toContain("Metaphor failed before it finished. Automatic capture is off.");
+    expect(text).toContain("Metaphor failed before it finished. Auto capture is off.");
     expect(exitCodeOf(text)).toBe(1);
     expect(captureIs()).toBe(false);
   });
@@ -661,7 +661,7 @@ describe("off always turns off", () => {
       };
       return store;
     });
-    expect(text).toContain("Metaphor failed before it finished. Automatic capture is off.");
+    expect(text).toContain("Metaphor failed before it finished. Auto capture is off.");
     expect(exitCodeOf(text)).toBe(1);
     expect(captureIs()).toBe(false);
   });

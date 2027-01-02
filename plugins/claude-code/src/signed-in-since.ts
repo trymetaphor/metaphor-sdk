@@ -21,6 +21,10 @@
 // Nothing the server gives says whose account a sign-in is for, so the same person's next one is
 // another too.
 //
+// Where one process holds every window and nobody can say who is at which (Cursor), only a process
+// that started after setup counts, and one whose start isn't known never does
+// (Host.onlyStartedSince). Setup's own terminal may be inside it, so it gets no exception.
+//
 // Every turn waiting to be sent names the mark it was typed under, and the sender drops the others.
 // So a hook that checked just before a new sign-in, and spooled just after, sends nothing.
 //
@@ -68,9 +72,14 @@ interface Mark {
   /** The agent's process setup ran in, when known. */
   readonly pid?: string;
   readonly started?: number;
+  /** When each process started that was running then and seems newer, as the clock was set back. */
+  readonly ahead?: readonly number[];
   /** The session setup ran in, and new ones since whose process has no known start. */
   readonly sessions: readonly string[];
 }
+
+const isNumbers = (value: unknown): value is readonly number[] =>
+  Array.isArray(value) && value.every((each) => typeof each === "number");
 
 function markOf(raw: unknown): Mark | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
@@ -82,6 +91,8 @@ function markOf(raw: unknown): Mark | undefined {
   const pid: unknown = Reflect.get(raw, "pid");
   const started: unknown = Reflect.get(raw, "started");
   const sessions: unknown = Reflect.get(raw, "sessions");
+  const ahead: unknown = Reflect.get(raw, "ahead");
+  if (ahead !== undefined && !isNumbers(ahead)) return undefined;
   if (typeof id !== "string" || id.length === 0) return undefined;
   if (from !== undefined && from !== "allow") return undefined;
   if (first !== undefined && first !== true) return undefined;
@@ -99,6 +110,7 @@ function markOf(raw: unknown): Mark | undefined {
     at,
     client,
     ...(typeof pid === "string" && typeof started === "number" ? { pid, started } : {}),
+    ...(ahead === undefined ? {} : { ahead }),
     sessions: sessions.filter((each): each is string => typeof each === "string"),
   };
 }
@@ -308,11 +320,13 @@ export function markSignIn(
   }
   const pid = by.env?.CLAUDE_PID;
   const started = by.env === undefined ? undefined : host().agentStarted?.(by.env);
+  const ahead = host().startedAhead?.(now) ?? [];
   write(dataDir, {
     id,
     at: now,
     client,
     ...(pid === undefined || started === undefined ? {} : { pid, started }),
+    ...(ahead.length === 0 ? {} : { ahead }),
     sessions: by.session === undefined ? [] : [by.session],
   });
 }
@@ -327,6 +341,9 @@ export function noteNotKept(dataDir: string, id: string): void {
   if (typeof mark === "string" || mark.id !== id || mark.first !== true) return;
   addLine(dataDir, NOT_KEPT_FILE, id);
 }
+
+const startedSince = (mark: Mark, started: number | undefined): boolean =>
+  started !== undefined && started >= mark.at && mark.ahead?.includes(started) !== true;
 
 /**
  * Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now.
@@ -345,9 +362,11 @@ export function mayUseSignIn(
     // The same millisecond is before.
     return tieOf(dataDir, session) === mark.id || (began !== undefined && began > mark.at);
   }
+  const { onlyStartedSince } = host();
+  if (onlyStartedSince !== undefined) return startedSince(mark, onlyStartedSince());
   const started = host().agentStarted?.(env);
   if (started === undefined) return mark.sessions.includes(session);
-  if (started >= mark.at) return true;
+  if (startedSince(mark, started)) return true;
   // Setup couldn't say when its own agent started, so only its session is known. With a known start
   // the session doesn't count: any window can resume it.
   if (mark.started === undefined) return mark.sessions.includes(session);
@@ -368,13 +387,16 @@ export function mayUseSignIn(
 export function mayUseTools(dataDir: string, env: Env): boolean {
   const mark = read(dataDir);
   if (typeof mark === "string" || mark.from === "allow") return false;
+  const { onlyStartedSince } = host();
+  if (onlyStartedSince !== undefined) return startedSince(mark, onlyStartedSince());
   const started = host().agentStarted?.(env);
   if (started === undefined) return mark.started === undefined;
-  return started >= mark.at || (mark.pid === env.CLAUDE_PID && mark.started === started);
+  return startedSince(mark, started) || (mark.pid === env.CLAUDE_PID && mark.started === started);
 }
 
 /** Whether mayUseTools lets in every window whose start it can't tell, as setup couldn't its own. */
 export function toolsServeAll(dataDir: string): boolean {
+  if (host().onlyStartedSince !== undefined) return false;
   const mark = read(dataDir);
   return typeof mark !== "string" && mark.from === undefined && mark.started === undefined;
 }

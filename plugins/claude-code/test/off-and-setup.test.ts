@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { disconnectCapture } from "../src/account.ts";
+import { RECONNECT_COMMAND } from "../src/agent-setup.ts";
 import { handle, setCapture } from "../src/capture.ts";
 import { runCommand, turnCaptureOn } from "../src/command.ts";
 import { type ControlsContext, runControls } from "../src/controls.ts";
@@ -29,7 +30,6 @@ import { recallOn, setRecall } from "../src/recall.ts";
 import { runRecallCommand } from "../src/recall-command.ts";
 import { refreshRecall } from "../src/refresh.ts";
 import { LOCK_FILE, LOCK_STALE_MS, runSender, STATE_FILE, takeLock } from "../src/sender.ts";
-import { RECONNECT_COMMAND } from "../src/set-up.ts";
 import { runSetupCommand, type SetupContext } from "../src/setup-command.ts";
 import { mayUseSignIn, mayUseTools, SINCE_FILE, signInMark } from "../src/signed-in-since.ts";
 import { spooled } from "../src/spool.ts";
@@ -217,8 +217,10 @@ describe("an off as another person sets up", () => {
         bens = setup("", BENS, "200");
       }),
     });
-    expect(said).toContain("Automatic capture is off.");
-    expect(await bens).toContain("Metaphor is on: memory tools, auto recall and auto capture.");
+    expect(said).toContain("Auto capture is off.");
+    expect(await bens).toContain(
+      "Metaphor is on: memory tools, auto recall and auto capture (Beta).",
+    );
     expect([[...kept.keys()].sort(), on(), unheld()]).toEqual([
       [...SLOTS].sort(),
       { recall: true, capture: true },
@@ -227,7 +229,7 @@ describe("an off as another person sets up", () => {
   });
 
   it.each([
-    { words: "off", stands: "Automatic capture is on.", again: "/metaphor:capture off" },
+    { words: "off", stands: "Auto capture (Beta) is on.", again: "/metaphor:capture off" },
     {
       words: "recall off",
       stands: "Recall before each prompt is on.",
@@ -348,7 +350,9 @@ describe("an off as another person sets up", () => {
         }),
       });
       expect(off).toContain("The memory tools are signed out.");
-      expect(said).not.toContain(slot === "capture" ? "and auto capture." : "auto recall and");
+      expect(said).not.toContain(
+        slot === "capture" ? "and auto capture (Beta)." : "auto recall and",
+      );
       expect([kept.size, on()]).toEqual([0, { recall: false, capture: false }]);
     },
   );
@@ -503,7 +507,7 @@ async function benWhileAsleep(): Promise<void> {
     if (existsSync(path)) utimesSync(path, old, old);
   }
   expect(await setup("", BENS, "200")).toContain(
-    "Metaphor is on: memory tools, auto recall and auto capture.",
+    "Metaphor is on: memory tools, auto recall and auto capture (Beta).",
   );
   type(BENS, "200");
 }
@@ -654,6 +658,15 @@ describe("a process that sleeps past its lock's stale time, as another person se
     await setup("", ADAS, "100");
     change(slot, { clientId: "older" });
     await controls(words, ADAS, "100", { fetch: atFirst("/revoke", benWhileAsleep) });
+    bensStands();
+  });
+
+  it("a sender that is ending a stray sign-in", async () => {
+    await setup("", ADAS, "100");
+    change("capture", { clientId: "older" });
+    const store = storesWith({})("capture");
+    const fetch = atFirst("/revoke", benWhileAsleep);
+    expect(await runSender({ dataDir, store, origin: server.origin, fetch })).toBe("locked");
     bensStands();
   });
 
@@ -857,12 +870,12 @@ describe("an off, or a status, that gets no lock", () => {
       },
     });
     for (const lock of holding) lock?.release();
-    expect(said).toContain("Automatic capture is off.");
+    expect(said).toContain("Auto capture is off.");
     expect([on().capture, spooled(dataDir).length, liveIn("capture")]).toEqual([false, 0, true]);
   });
 
   it.each([
-    ["off", "Automatic capture is off."],
+    ["off", "Auto capture is off."],
     ["recall off", "Recall before each prompt is off."],
   ])("doesn't say how to turn off what their setup left off: %s", async (words, stands) => {
     await setup("", ADAS, "100");
@@ -1025,7 +1038,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
   async function bensAllow(): Promise<void> {
     lockGoesStale();
     const said = await allowOne("allow", BENS, "200");
-    expect(said).toContain("Automatic capture is on.");
+    expect(said).toContain("Auto capture (Beta) is on.");
     bens = JSON.parse(kept.get("capture") ?? "{}").clientId;
     type(BENS, "200");
   }
@@ -1170,7 +1183,7 @@ describe("a process that sleeps past its lock's stale time where nobody ran setu
     const store = storesWith()("capture");
     expect(await runSender({ dataDir, store, origin: server.origin })).toBe("off");
     expect(server.kept.size).toBe(before);
-    expect(await alone("allow")).toContain("Automatic capture is on.");
+    expect(await alone("allow")).toContain("Auto capture (Beta) is on.");
     expect([liveIn("capture"), spooled(dataDir).length]).toEqual([true, 0]);
   });
 
@@ -1574,7 +1587,7 @@ describe("an off with the keychain locked", () => {
     // Still kept, and no version's hooks use it: the released one reads no record of the off.
     expect([kept.has(use), existsSync(join(dataDir, noted))]).toEqual([true, false]);
     const opened = server.authorizeUrls.length;
-    expect(await alone(allow)).toMatch(/(Recall|Automatic capture) is on\./);
+    expect(await alone(allow)).toMatch(/(Recall|Auto capture \(Beta\)) is on\./);
     expect(server.authorizeUrls.length).toBe(opened + 1);
     expect([on()[use], existsSync(join(dataDir, noted)), unheld()]).toEqual([true, true, []]);
     // The page's sign-in is the one kept now: the next `allow` takes it without asking.
@@ -1714,7 +1727,7 @@ describe("an off with the keychain locked", () => {
   );
 
   it.each([
-    ["off", "Automatic capture is off. Nothing waiting here was sent."],
+    ["off", "Auto capture is off. Nothing waiting here was sent."],
     ["recall off", "Recall is off."],
     ["setup off", "The memory tools may still be signed in."],
   ])("claims no sign-in for someone who never signed in: %s", async (words, stands) => {

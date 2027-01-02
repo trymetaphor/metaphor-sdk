@@ -3,7 +3,7 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/send-main.ts 9d0a1a06fc5be8f0dbc13d2eb246514d552f7aa5
 
-import { Y as dataDirOf, f as runSender, v as GrantStore } from "./sender.mjs";
+import { Q as dataDirOf, f as runSender, v as GrantStore } from "./sender.mjs";
 import { l as count } from "./spool.mjs";
 
 // src/send-main.ts

@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/stdin.ts d500cb9796fe0a91cf83d1279715e2146d8b5c73
-//   src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
+//   src/typed.ts aa041ea0b2d76305cd966e16ae703c54854e3500
 
-import { C as writeAtomic, D as sessionIdOf } from "./spool.mjs";
+import { C as writeAtomic, D as setupOffered, N as sessionIdOf } from "./spool.mjs";
 import { isAbsolute, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -149,6 +149,8 @@ function takeTyped(dataDir, session, now) {
 }
 /** The commands whose words the hook keeps: this plugin's capture and setup skills. */
 const COMMAND_NAMES = ["metaphor:capture", "metaphor:setup"];
+/** Setup answers the same whatever was typed where it isn't offered, so its words aren't kept there. */
+const isKept = (command) => COMMAND_NAMES.includes(command) && (command !== "metaphor:setup" || setupOffered());
 /**
 * Keeps the words `raw`, a UserPromptExpansion hook's input, carries for either skill. First
 * it deletes the words kept for the session's last run, so they can't be read as this run's.
@@ -163,7 +165,7 @@ function keepFromHook(raw, env, now) {
 	dropTyped(dataDir, session);
 	if (field("hook_event_name") !== "UserPromptExpansion") return false;
 	const command = field("command_name");
-	if (typeof command !== "string" || !COMMAND_NAMES.includes(command)) return false;
+	if (typeof command !== "string" || !isKept(command)) return false;
 	const args = field("command_args") ?? "";
 	if (typeof args !== "string") return false;
 	keepTyped(dataDir, session, args, now);

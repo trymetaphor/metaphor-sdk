@@ -29,8 +29,8 @@ async function main(onNotice: (notice: Notice) => void): Promise<string> {
       env: process.env,
       onNotice,
     });
-  } catch {
-    return failedText(dataDir);
+  } catch (error) {
+    return failedText(dataDir, undefined, error);
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/opencode-plugin",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "The Metaphor plugin for OpenCode: the MCP connection, opt-in recall before a prompt and opt-in capture.",
   "license": "Apache-2.0",
@@ -23,7 +23,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsdown src/server.ts src/command.ts --format esm --platform node --out-dir dist",
+    "bundle": "tsdown src/server.ts src/command.ts --format esm --platform node --out-dir dist",
     "typecheck": "tsc",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },

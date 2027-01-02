@@ -1,23 +1,23 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/setup-command.ts ea0202c90ca3e3fa3621d329473f2dee763e2049
-//   src/setup-controls.ts dd5d334fe850f2d2d6470599ae237ee41fa0a3a2
+//   src/setup-command.ts ca17937d87416709720fc9206bdc9f6b80e12a4c
+//   src/setup-controls.ts f8634f41e219cce96dbc2b7ba19e7ce76e06c665
 //   src/setup-main.ts 8abce935446fa4253ac719b55fdbb377e6693f2a
 
-import { $ as standing, Et as endKept, I as argsOf, M as printAnswer, N as UNCONFIRMED, U as noDataText, V as holdsOff, W as notDeletedText, et as tooLong, it as unreadText, nt as turnCaptureOff, tt as tooLongText, z as failedText } from "./recall.mjs";
-import { C as TOOLS_LOCK, Nt as signInMark, Qt as mayBeRead, v as GrantStore } from "./sender.mjs";
-import { a as runRecallCommand, i as recallStanding, n as OLD_TOOLS_SIGN_IN, r as setUp, t as LOGOUT_COMMAND } from "./set-up.mjs";
-import { c as toolsOwner, i as noteSignedOut, o as setupOffered, t as NOT_OFFERED } from "./setup-line.mjs";
+import { B as failedText, Dt as OffNotNotedError, G as notDeletedText, H as holdsOff, L as argsOf, M as printAnswer, P as UNCONFIRMED, Rt as sayUnconfirmed, W as noDataText, et as standing, it as turnCaptureOff, jt as maybeLive, kt as endKept, nt as tooLong, ot as unreadText, rt as tooLongText } from "./recall.mjs";
+import { D as setupOffered } from "./spool.mjs";
+import { $t as agentSetup, It as signInMark, nn as mayBeRead, v as GrantStore, w as TOOLS_LOCK } from "./sender.mjs";
+import { i as runRecallCommand, r as recallStanding, t as setUp } from "./set-up.mjs";
+import { i as noteSignedOut, s as toolsOwner, t as NOT_OFFERED } from "./setup-line.mjs";
 import { a as takeTyped, n as dropTyped } from "./typed.mjs";
 
 // src/setup-command.ts
-const SETUP_COMMAND = "/metaphor:setup";
-const OFF_AGAIN = `${SETUP_COMMAND} off`;
+const offAgain = () => `${agentSetup().command} off`;
 const recallOff = (context) => runRecallCommand(["off"], {
 	dataDir: context.dataDir,
 	store: context.storeOf("recall"),
-	offAgain: OFF_AGAIN,
+	offAgain: offAgain(),
 	...context.fetch === void 0 ? {} : { fetch: context.fetch },
 	...context.now === void 0 ? {} : { now: context.now },
 	...context.sleep === void 0 ? {} : { sleep: context.sleep }
@@ -26,16 +26,15 @@ const captureOff = (context) => turnCaptureOff({
 	dataDir: context.dataDir,
 	session: context.session,
 	store: context.storeOf("capture"),
-	offAgain: OFF_AGAIN,
+	offAgain: offAgain(),
 	...context.fetch === void 0 ? {} : { fetch: context.fetch },
 	...context.now === void 0 ? {} : { now: context.now },
 	...context.sleep === void 0 ? {} : { sleep: context.sleep }
 });
-/** Said by `off` where the memory tools may use a sign-in Claude Code made from `/mcp`. */
-const CLAUDES_SIGN_IN = `The memory tools may still be signed in through /mcp. To sign them out, run ${LOGOUT_COMMAND} in a terminal.`;
-/** Signs the memory tools out, and says so. `claudes`: Claude Code's own sign-in may serve them. */
+/** Signs the memory tools out, and says so. `claudes`: the agent's own sign-in may serve them. */
 async function toolsOff(context, claudes) {
 	const { dataDir } = context;
+	const { endOld, oldMayServe } = agentSetup();
 	let notNoted;
 	try {
 		noteSignedOut(dataDir);
@@ -45,16 +44,18 @@ async function toolsOff(context, claudes) {
 	const mark = signInMark(dataDir);
 	const store = context.storeOf("tools");
 	const { confirmed, left } = await endKept(dataDir, store, TOOLS_LOCK, mark, context);
-	if (notNoted !== void 0) throw notNoted.error;
-	if (left === "replaced") return [`Metaphor was set up in another session meanwhile, and its memory tools are signed in. To sign them out, run ${OFF_AGAIN} again.`];
-	if (left === "another") return [`Someone signed in here while this ran, so the memory tools are still on. Run ${OFF_AGAIN} again.`];
-	if (left === "unknown") return [`The memory tools may still be signed in. ${notDeletedText(left, OFF_AGAIN)}`, ...claudes ? [CLAUDES_SIGN_IN] : []];
-	if (left !== void 0) return [`The memory tools are still signed in. ${notDeletedText(left, OFF_AGAIN)}`];
-	if (claudes) return [CLAUDES_SIGN_IN];
+	if (notNoted !== void 0) throw new OffNotNotedError(notNoted.error, confirmed);
+	if (left === "replaced") return [`Metaphor was set up in another session meanwhile, and its memory tools are signed in. To sign them out, run ${offAgain()} again.`];
+	if (left === "another") return [`Someone signed in here while this ran, so the memory tools are still on. Run ${offAgain()} again.`];
+	if (left === "unknown") return [`The memory tools may still be signed in. ${notDeletedText(left, offAgain())}`, ...claudes ? [oldMayServe] : []];
+	if (left !== void 0) return [`The memory tools are still signed in. ${notDeletedText(left, offAgain())}`];
+	if (!confirmed) sayUnconfirmed(store);
+	const unsure = confirmed ? [] : [UNCONFIRMED];
+	if (claudes) return [oldMayServe, ...unsure];
 	return [
 		"The memory tools are signed out.",
-		...confirmed ? [] : [UNCONFIRMED],
-		OLD_TOOLS_SIGN_IN
+		...unsure,
+		endOld
 	];
 }
 /** Turns everything off, each whatever became of the others, and says what is left to do by hand. */
@@ -65,28 +66,33 @@ async function off(context) {
 		captureOff(context),
 		toolsOff(context, claudes)
 	]);
-	const lines = [recall, capture].map((done, at) => done.status === "fulfilled" ? done.value : `${at === 0 ? "Recall" : "Capture"} may still be on. Run ${OFF_AGAIN} again.`);
-	if (tools.status === "rejected") lines.push(`The memory tools may still be signed in. Run ${OFF_AGAIN} again.`);
+	const failed = (error) => maybeLive(error) ? [UNCONFIRMED] : [];
+	const lines = [recall, capture].flatMap((done, at) => done.status === "fulfilled" ? [done.value] : [`${at === 0 ? "Recall" : "Capture"} may still be on. Run ${offAgain()} again.`, ...failed(done.reason)]);
+	if (tools.status === "rejected") lines.push(`The memory tools may still be signed in. Run ${offAgain()} again.`, ...failed(tools.reason));
 	else lines.push(...tools.value);
 	return lines.join("\n");
 }
 /** What a request setup doesn't know is answered with. */
-const notKnown = () => [
-	"Nothing has changed.",
-	"",
-	`Usage: ${SETUP_COMMAND} [off]`,
-	"",
-	`  ${SETUP_COMMAND}       Sign in and choose what to turn on.`,
-	`  ${SETUP_COMMAND} off   Turn everything off and sign out.`
-].join("\n");
-/** What `/metaphor:setup` prints for `words`. Words it doesn't know change nothing. */
+function notKnown() {
+	const { command } = agentSetup();
+	return [
+		"Nothing has changed.",
+		"",
+		`Usage: ${command} [off]`,
+		"",
+		`  ${command}       Sign in and choose what to turn on.`,
+		`  ${command} off   Turn everything off and sign out.`
+	].join("\n");
+}
+/** What setup prints for `words`. Words it doesn't know change nothing. */
 async function runSetupCommand(words, context) {
 	const typed = words.filter((word) => word.length > 0);
 	if (typed.length === 0) {
+		const { command } = agentSetup();
 		const again = {
-			setUp: SETUP_COMMAND,
-			recall: SETUP_COMMAND,
-			capture: SETUP_COMMAND
+			setUp: command,
+			recall: command,
+			capture: command
 		};
 		return setUp({
 			...context,
@@ -129,8 +135,8 @@ async function setupOutput(argv, env, onNotice, storeOf = (dataDir, slot) => new
 			env,
 			...onNotice === void 0 || !mayBeRead(env) ? {} : { onNotice }
 		});
-	} catch {
-		return failedText(dataDir, recallStanding(dataDir));
+	} catch (error) {
+		return failedText(dataDir, recallStanding(dataDir), error);
 	}
 }
 

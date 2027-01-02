@@ -34,7 +34,7 @@ export async function setupOutput(
 ): Promise<string> {
   const { dataDir, session, typed, words } = argsOf(argv, env);
   if (!setupOffered()) {
-    // Not read, so not kept either.
+    // The hook keeps none of its words here. One from before an update may have.
     if (dataDir !== undefined && session !== undefined) dropTyped(dataDir, session);
     return NOT_OFFERED;
   }
@@ -62,7 +62,7 @@ export async function setupOutput(
       env,
       ...(onNotice === undefined || !mayBeRead(env) ? {} : { onNotice }),
     });
-  } catch {
-    return failedText(dataDir, recallStanding(dataDir));
+  } catch (error) {
+    return failedText(dataDir, recallStanding(dataDir), error);
   }
 }

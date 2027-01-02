@@ -3,8 +3,8 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook-stats.ts 71d0d10ae731ce883b5f256fa6cf17805fdb9a71
 
-import { bt as hookStatsHeader, dt as RECALL_CACHE_DIR, yt as hookRunOf } from "./recall.mjs";
-import { E as readCacheText, O as removeCached, b as hooksDir, d as HOOKS_DIR, k as saysWhy } from "./recall-late.mjs";
+import { St as hookStatsHeader, pt as RECALL_CACHE_DIR, xt as hookRunOf } from "./recall.mjs";
+import { A as saysWhy, D as readCacheText, d as HOOKS_DIR, k as removeCached, x as hooksDir } from "./recall-late.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";

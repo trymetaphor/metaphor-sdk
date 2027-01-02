@@ -468,11 +468,15 @@ const isSpent = (grant: Grant, now: number): boolean => now - grant.grantedAt > 
  * could plant a grant there, and the grant decides whose account the turns go to.
  */
 export class GrantStore {
+  readonly dataDir: string;
+  readonly slot: Slot;
   readonly #dataDir: string;
   /** The keychain entry an earlier version keeps a grant in, for any folder. */
   readonly #older: Backend | undefined;
   /** The entry this folder names, made at `claim`. Undefined where there is no keychain. */
   readonly #own: (claim: boolean) => Backend | undefined;
+  /** An entry of its own for a sign-in that isn't kept yet. Undefined where there is no keychain. */
+  readonly #apart: (id: string) => Backend | undefined;
   readonly #file: Backend;
   readonly #warn: (message: string) => void;
   readonly #slot: SlotPlaces;
@@ -487,16 +491,20 @@ export class GrantStore {
       slot?: Slot;
     } = {},
   ) {
+    this.dataDir = dataDir;
+    this.slot = options.slot ?? "capture";
     this.#dataDir = dataDir;
-    this.#slot = SLOTS[options.slot ?? "capture"];
+    this.#slot = SLOTS[this.slot];
     const entry = (account: string): Backend | undefined =>
       systemBackend(process.platform, process.env, runFile, account, this.#slot.label);
     if ("system" in options) {
       this.#own = () => options.system;
+      this.#apart = () => undefined;
     } else {
       const account = this.#slot.account();
       const older = entry(account);
       if (this.#slot.olderSignedInFile !== undefined) this.#older = older;
+      this.#apart = (id) => (older === undefined ? undefined : entry(`${account}-${id}`));
       // Named when it is used: the folder may be made, or moved, after the store is.
       this.#own = (claim) => {
         if (older === undefined) return undefined;
@@ -511,6 +519,11 @@ export class GrantStore {
   /** Whether the keychain may hold a grant of this folder's that can't be named, so none is found. */
   unclear(): boolean {
     return this.#own(false) !== undefined && entryUnclear(this.#dataDir);
+  }
+
+  /** Where a sign-in that isn't kept yet waits, under a random `id` (aside.ts). */
+  entryFor(id: string): Backend {
+    return this.#apart(id) ?? grantFile(this.#dataDir, `aside-${this.slot}-${id}.grant`);
   }
 
   /** The one place this folder's grant is kept. */

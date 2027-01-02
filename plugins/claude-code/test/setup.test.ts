@@ -14,6 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  CLAUDES_SIGN_IN,
+  LOGOUT_COMMAND,
+  OLD_TOOLS_SIGN_IN,
+  RECONNECT_COMMAND,
+  RESTART_OTHERS,
+  RESTART_OTHERS_FIRST,
+} from "../src/agent-setup.ts";
 import { setCapture } from "../src/capture.ts";
 import { FIRST_PAGE, runCommand, turnCaptureOn } from "../src/command.ts";
 import { type ControlsContext, runControls } from "../src/controls.ts";
@@ -27,22 +35,15 @@ import { recallOn, setRecall, usableGrant } from "../src/recall.ts";
 import { runRecallCommand } from "../src/recall-command.ts";
 import { refreshRecall } from "../src/refresh.ts";
 import { runHook } from "../src/run.ts";
-import {
-  LOGOUT_COMMAND,
-  OLD_TOOLS_SIGN_IN,
-  RECONNECT_COMMAND,
-  RESTART_OTHERS,
-  RESTART_OTHERS_FIRST,
-} from "../src/set-up.ts";
-import { CLAUDES_SIGN_IN, type SetupContext } from "../src/setup-command.ts";
+import type { SetupContext } from "../src/setup-command.ts";
 import { setupOutput } from "../src/setup-controls.ts";
 import {
   lostText,
-  NEW_SETUP,
   NOT_OFFERED,
-  NOT_SET_UP,
-  SIGNED_OUT,
+  newSetupText,
+  notSetUpText,
   setupOffered,
+  signedOutText,
 } from "../src/setup-line.ts";
 import { markSignIn } from "../src/signed-in-since.ts";
 import { type SpooledTurn, spool, spooled } from "../src/spool.ts";
@@ -57,12 +58,12 @@ import {
 import { readTold } from "../src/told.ts";
 import { renewTools, toolsToken } from "../src/tools.ts";
 import { toolsOwner } from "../src/tools-owner.ts";
-import { keepFromHook, TYPED_DIR } from "../src/typed.ts";
+import { keepFromHook, keepTyped, TYPED_DIR } from "../src/typed.ts";
 import { browser, type FakeServer, fakeServer } from "./fake-server.ts";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const SLOTS: readonly Slot[] = ["tools", "recall", "capture"];
-const ALL_ON = `Metaphor is on: memory tools, auto recall and auto capture. To use the memory tools in this session, run ${RECONNECT_COMMAND}.`;
+const ALL_ON = `Metaphor is on: memory tools, auto recall and auto capture (Beta). To use the memory tools in this session, run ${RECONNECT_COMMAND}.`;
 
 let root: string;
 let dataDir: string;
@@ -190,7 +191,7 @@ describe("/metaphor:setup", () => {
 
   it.each([
     { left: ["capture"], says: "memory tools and auto recall", off: ["Auto capture"] },
-    { left: ["recall"], says: "memory tools and auto capture", off: ["Auto recall"] },
+    { left: ["recall"], says: "memory tools and auto capture (Beta)", off: ["Auto recall"] },
     { left: ["recall", "capture"], says: "memory tools", off: ["Auto recall", "Auto capture"] },
   ])("leaves off what the page left off: $left", async ({ left, says, off }) => {
     server.leftOff = left;
@@ -447,7 +448,7 @@ describe("/metaphor:setup off", () => {
     const locked = `Your keychain is locked, so the sign-in couldn't be deleted. Unlock it, then run /metaphor:setup off again.`;
     expect((await run(["off"])).split("\n")).toEqual([
       `Recall is off. ${locked}`,
-      `Automatic capture is off. Nothing waiting here was sent. ${locked}`,
+      `Auto capture is off. Nothing waiting here was sent. ${locked}`,
       "What was saved before stays in Metaphor. You can forget it in the console.",
       `The memory tools are still signed in. ${locked}`,
     ]);
@@ -590,7 +591,7 @@ describe("a sign-in past its 90 days", () => {
     expect(said).not.toContain("last setup");
     expect(await storeOf(dataDir, slot).spent(later())).toBe(false);
     // Off with it, or it would say on for good: nothing starts a sender with no sign-in noted.
-    expect(said).toMatch(/^(Automatic capture|Recall before each prompt) is off\./);
+    expect(said).toMatch(/^(Auto capture|Recall before each prompt) is off\./);
     expect(said).toContain("The sign-in it had can no longer be used. Run /metaphor:capture");
     expect([readControls(dataDir).on, recallOn(dataDir)]).toEqual([
       slot !== "capture",
@@ -608,7 +609,7 @@ describe("a sign-in past its 90 days", () => {
     };
     await runCommand(["allow"], part);
     const text = await runCommand(["allow"], { ...part, now: later });
-    expect(text).toContain("Automatic capture is on.");
+    expect(text).toContain("Auto capture (Beta) is on.");
     expect(text).not.toContain("run out");
     expect(readControls(dataDir).on).toBe(true);
   });
@@ -644,7 +645,7 @@ describe("an off typed elsewhere as setup ends", () => {
     {
       name: "recall",
       off: recallOff,
-      on: "memory tools and auto capture",
+      on: "memory tools and auto capture (Beta)",
       says: "Auto recall is off. Run /metaphor:setup to turn it on.",
     },
   ])("setup says $name is off", async ({ name, off, on, says }) => {
@@ -659,7 +660,11 @@ describe("an off typed elsewhere as setup ends", () => {
   });
 
   it.each([
-    { what: "recall", off: recallOff, says: "Metaphor is on: memory tools and auto capture. " },
+    {
+      what: "recall",
+      off: recallOff,
+      says: "Metaphor is on: memory tools and auto capture (Beta). ",
+    },
     { what: "setup", off: () => setup(["off"]), says: "so this sign-in has ended." },
     // Turned off after its own last read, with the grant still to be seen.
     { what: "capture", off: captureOff, says: "Metaphor is on: memory tools and auto recall. " },
@@ -814,7 +819,7 @@ describe("`allow`, once setup is offered", () => {
 
   it("asks for no memory tools until then", async () => {
     expect(await allow("allow", { setupOffered: false })).toContain(
-      "Metaphor is on: auto recall and auto capture.",
+      "Metaphor is on: auto recall and auto capture (Beta).",
     );
     expect(pages()).toHaveLength(1);
     expect(await kept()).toEqual(["recall", "capture"]);
@@ -855,7 +860,7 @@ describe("`allow`, once setup is offered", () => {
 
   describe("with a sign-in kept already, which may be someone else's", () => {
     const uses = [
-      { words: "allow", use: "Automatic capture" },
+      { words: "allow", use: "Auto capture (Beta)" },
       { words: "recall allow", use: "Recall" },
     ];
 
@@ -932,8 +937,8 @@ async function line(part: { source?: string; entry?: string } = {}): Promise<str
 
 describe("the line at a session's start", () => {
   it("asks a new person to set up, each time a session starts", async () => {
-    expect(await line()).toBe(NOT_SET_UP);
-    expect(await line()).toBe(NOT_SET_UP);
+    expect(await line()).toBe(notSetUpText());
+    expect(await line()).toBe(notSetUpText());
     for (const source of ["resume", "clear", "compact"]) {
       expect(await line({ source })).toBeUndefined();
     }
@@ -941,7 +946,7 @@ describe("the line at a session's start", () => {
 
   it("tells someone who had the plugin before of setup, once", async () => {
     mkdirSync(join(root, "plugins", "0.2.0"));
-    expect(await line()).toBe(NEW_SETUP);
+    expect(await line()).toBe(newSetupText());
     expect(await line()).toBeUndefined();
   });
 
@@ -951,7 +956,7 @@ describe("the line at a session's start", () => {
   ])("tells someone with %s on already of setup, once", async (_name, turnOn) => {
     mkdirSync(dataDir, { mode: 0o700 });
     turnOn();
-    expect(await line()).toBe(NEW_SETUP);
+    expect(await line()).toBe(newSetupText());
     expect(await line()).toBeUndefined();
   });
 
@@ -960,12 +965,12 @@ describe("the line at a session's start", () => {
     expect(await line()).toBeUndefined();
     await storeOf(dataDir, "tools").remove();
     expect(existsSync(join(dataDir, TOOLS_SIGNED_IN_FILE))).toBe(false);
-    expect(await line()).toBe(SIGNED_OUT);
+    expect(await line()).toBe(signedOutText());
     expect(await line()).toBeUndefined();
     // Signed in and out again: said again.
     await setup();
     await storeOf(dataDir, "tools").remove();
-    expect(await line()).toBe(SIGNED_OUT);
+    expect(await line()).toBe(signedOutText());
   });
 
   it("says once that recall's or capture's sign-in ended by itself, with the tools' still there", async () => {
@@ -993,7 +998,7 @@ describe("the line at a session's start", () => {
     await setup();
     const recall = storeOf(dataDir, "recall");
     await storeOf(dataDir, "tools").remove();
-    expect(await line()).toBe(SIGNED_OUT);
+    expect(await line()).toBe(signedOutText());
     await recall.remove();
     recall.markLost();
     expect(await line()).toBe(lostText("auto recall"));
@@ -1001,7 +1006,7 @@ describe("the line at a session's start", () => {
     await storeOf(dataDir, "tools").remove();
     await recall.remove();
     recall.markLost();
-    expect(await line()).toBe(SIGNED_OUT);
+    expect(await line()).toBe(signedOutText());
     expect(await line()).toBeUndefined();
   });
 
@@ -1045,7 +1050,9 @@ describe("where setup is offered", () => {
         { CLAUDE_PLUGIN_DATA: dataDir },
         Date.now(),
       );
-      expect(readdirSync(join(dataDir, TYPED_DIR))).toHaveLength(1);
+      expect(existsSync(join(dataDir, TYPED_DIR))).toBe(false);
+      // Words the hook of an earlier version kept go all the same.
+      keepTyped(dataDir, SESSION as SessionId, "off my secret plan", Date.now());
       expect(await setup(["--data", dataDir, "--session", SESSION, "--typed"])).toBe(NOT_OFFERED);
       expect(readdirSync(join(dataDir, TYPED_DIR))).toEqual([]);
       expect(server.requests).toEqual([]);

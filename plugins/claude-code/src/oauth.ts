@@ -320,7 +320,8 @@ export async function exchange(
       resource,
     }),
   });
-  if (answer.status !== 200) throw new CaptureError("exchange-refused");
+  // A server that failed may have made the grant first.
+  if (answer.status !== 200) throw new CaptureError("exchange-refused", answer.status >= 500);
   const tokens = tokensOf(answer.json);
   const issuedBy = {
     origin: origin.origin,
@@ -330,10 +331,11 @@ export async function exchange(
   if (tokens === undefined || tokens.refreshToken === undefined) {
     // An answer that can't be used may still have made a grant.
     const refreshToken = fieldOf(answer.json, "refresh_token");
-    if (typeof refreshToken === "string" && refreshToken.length > 0) {
-      await revoke(fetchFn, { ...issuedBy, refreshToken });
-    }
-    throw new CaptureError("exchange-invalid");
+    const ended =
+      typeof refreshToken === "string" &&
+      refreshToken.length > 0 &&
+      (await revoke(fetchFn, { ...issuedBy, refreshToken }));
+    throw new CaptureError("exchange-invalid", !ended);
   }
   const grant: Grant = {
     ...issuedBy,
@@ -346,8 +348,8 @@ export async function exchange(
   // The person may have narrowed the yes on the consent page. The caller never sees this grant, so
   // it is ended here.
   if (!holds(tokens.scope, required)) {
-    await revoke(fetchFn, grant);
-    throw new CaptureError(`${required}-not-granted`);
+    const ended = await revoke(fetchFn, grant);
+    throw new CaptureError(`${required}-not-granted`, !ended);
   }
   return grant;
 }

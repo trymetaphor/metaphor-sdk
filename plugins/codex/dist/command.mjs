@@ -2,9 +2,9 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
-//   src/command.ts bb59fa37e0a8846bfae893aadcb8cb92ee2ef225
+//   src/command.ts f31f13248684fbee4b21c66576fce4131bf3384e
 
-import { a as noDataText, c as GrantStore, i as failedText, n as printAnswer, o as runCommand, r as argsOf, t as CODEX, y as useHost } from "./host.mjs";
+import { a as noDataText, c as GrantStore, h as useHost, i as failedText, n as printAnswer, o as runCommand, r as argsOf, t as CODEX } from "./host.mjs";
 
 // ../claude-code/src/args.ts
 function wordsLast(argv) {
@@ -39,8 +39,8 @@ async function main(onNotice) {
 			env: process.env,
 			onNotice
 		});
-	} catch {
-		return failedText(dataDir);
+	} catch (error) {
+		return failedText(dataDir, void 0, error);
 	}
 }
 printAnswer(main).then((code) => {

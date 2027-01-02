@@ -1,7 +1,9 @@
 // Prints what a command answers. The person counts as told what capture now also sends (told.ts)
-// only once the text holding that line is out, so an answer whose reader is gone tells no one.
+// only once the text holding that line is out, so an answer whose reader is gone tells no one. So it
+// is with a sign-in that may still be live (aside.ts).
 
 import type { Writable } from "node:stream";
+import { asideTold } from "./aside.ts";
 import { exitCodeOf } from "./command.ts";
 import type { Notice } from "./notice.ts";
 
@@ -19,5 +21,6 @@ export async function printAnswer(
   });
   // The text may be a failure's instead: the command threw after it had claimed the notice.
   for (const { line, done } of notices) done(wrote && text.includes(line));
+  if (wrote) await asideTold();
   return wrote ? exitCodeOf(text) : 1;
 }

@@ -25,6 +25,7 @@ import {
   PRODUCTION_ORIGIN,
   RECALL_SIGNED_IN_FILE,
   SIGNED_IN_FILE,
+  type Slot,
   SPOOL_DIR,
   spooled,
   takeLock,
@@ -58,10 +59,7 @@ let dataDir: string;
 let env: Record<string, string>;
 let server: FakeServer;
 
-const fileStore = (dir: string, slot: "capture" | "recall") =>
-  slot === "recall"
-    ? new GrantStore(dir, { system: undefined, slot: "recall" })
-    : new GrantStore(dir, { system: undefined });
+const fileStore = (dir: string, slot: Slot) => new GrantStore(dir, { system: undefined, slot });
 
 beforeEach(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-controls-")));
@@ -109,7 +107,7 @@ describe("the controls", () => {
         Date.now(),
       );
       expect(existsSync(join(dataDir, PENDING_DIR))).toBe(true);
-      expect(await controls(...words)).toContain("Automatic capture is off.");
+      expect(await controls(...words)).toContain("Auto capture is off.");
       expect(JSON.parse(readFileSync(join(dataDir, "capture.json"), "utf8")).on).toBe(false);
       expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
     },
@@ -121,7 +119,7 @@ describe("the controls", () => {
       const file = join(dataDir, "capture.json");
       writeFileSync(file, '{"on":true}');
       const said = await controls(...words);
-      expect(said).toContain("Automatic capture is off.");
+      expect(said).toContain("Auto capture is off.");
       expect(said).not.toContain("Usage:");
       expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
     },
@@ -197,7 +195,7 @@ describe("the controls", () => {
     setRecall(dataDir, true);
     const said = await controls(...words);
     expect(said).toContain("Recall is off");
-    expect(said).toContain("Automatic capture is off.");
+    expect(said).toContain("Auto capture is off.");
     expect(recallOn(dataDir)).toBe(false);
     expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
   });
@@ -221,7 +219,7 @@ describe("the controls", () => {
         return store;
       },
     });
-    expect(said).toContain("Metaphor failed before it finished. Automatic capture is off.");
+    expect(said).toContain("Metaphor failed before it finished. Auto capture is off.");
     expect(existsSync(join(dataDir, PENDING_DIR))).toBe(false);
   });
 
@@ -234,7 +232,7 @@ describe("the controls", () => {
       },
     });
     expect(broken).toBe(
-      `Metaphor failed before it finished. Automatic capture is off. Recall before each prompt is off. Run ${CURSOR.command} status to see more.`,
+      `Metaphor failed before it finished. Auto capture is off. Recall before each prompt is off. Run ${CURSOR.command} status to see more.`,
     );
   });
 });

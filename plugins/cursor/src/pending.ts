@@ -8,7 +8,8 @@
 // The file is held only while capture would keep the turn: on, signed in, a person at the
 // session, not paused and not in a folder the lists deny. It is the person's own, 0600 in a 0700
 // folder, written whole or not at all, and a file left by a session that never stopped is removed
-// after a day.
+// after a day. It names the sign-in it was typed under (signed-in-since.ts), and is dropped under any
+// other: that one may be someone else's.
 
 import { randomBytes } from "node:crypto";
 import {
@@ -35,6 +36,7 @@ import {
   sessionIdOf,
   signedIn,
 } from "@metaphorlabs/claude-code-plugin/core";
+import { mayUseSignIn, signInMark } from "@metaphorlabs/claude-code-plugin/setup";
 
 export const PENDING_DIR = "pending";
 
@@ -46,6 +48,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export interface Pending {
   readonly turn: PromptId;
   readonly text: string;
+  /** signInMark, read before wouldCapture was asked: a new sign-in may come right after. */
+  readonly mark?: string | undefined;
 }
 
 /** Where a session's reply is held. Session IDs are a closed shape, so this stays in the folder. */
@@ -64,7 +68,9 @@ export function wouldCapture(
   if (captureEnvOff(env)) return false;
   const controls = readControls(dataDir);
   if (!controls.on || !signedIn(dataDir) || !host().attended(env)) return false;
-  return excluded(controls.exclusions, where, home, now) === undefined;
+  if (excluded(controls.exclusions, where, home, now) !== undefined) return false;
+  // Last, as it may ask the system when Cursor started.
+  return mayUseSignIn(dataDir, where.session, env);
 }
 
 /** Holds `text` as `session`'s latest reply in `turn`, replacing any before it. */
@@ -81,7 +87,7 @@ export function holdReply(
   const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
   try {
-    writeSync(fd, JSON.stringify({ turn: pending.turn, text: pending.text }));
+    writeSync(fd, JSON.stringify({ turn: pending.turn, text: pending.text, mark: pending.mark }));
     fsyncSync(fd);
   } finally {
     closeSync(fd);
@@ -111,9 +117,11 @@ export function takeReply(dataDir: string, session: SessionId): Pending | undefi
     return undefined;
   }
   if (typeof raw !== "object" || raw === null) return undefined;
+  const mark = signInMark(dataDir);
+  if (Reflect.get(raw, "mark") !== mark) return undefined;
   const turn = promptIdOf(Reflect.get(raw, "turn"));
   const reply = Reflect.get(raw, "text");
-  return turn !== undefined && typeof reply === "string" ? { turn, text: reply } : undefined;
+  return turn !== undefined && typeof reply === "string" ? { turn, text: reply, mark } : undefined;
 }
 
 /** Removes `session`'s held reply, if any. */
@@ -162,7 +170,7 @@ export function dropReplies(dataDir: string, is: (session: SessionId) => boolean
   return dropped;
 }
 
-/** Removes every held reply, as turning capture off does. */
+/** Removes every held reply, as turning capture off or a new sign-in does. */
 export function dropAll(dataDir: string): void {
   rmSync(join(dataDir, PENDING_DIR), { recursive: true, force: true });
 }

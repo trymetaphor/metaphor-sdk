@@ -110,10 +110,14 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
   }
-  execFileSync("pnpm", ["--filter", "./open/plugins/*", "--if-present", "run", "build"], {
-    cwd: join(plugins, "../.."),
-    stdio: "inherit",
-  });
+  execFileSync(
+    "pnpm",
+    ["--filter", "./open/plugins/*", "--if-present", "run", "/^(build|bundle)$/"],
+    {
+      cwd: join(plugins, "../.."),
+      stdio: "inherit",
+    },
+  );
   console.log(
     `Set every plugin to ${version} and rebuilt each plugin's dist/. Commit them together.`,
   );

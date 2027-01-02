@@ -3,6 +3,8 @@
 // Claude Code's and Codex's so signing out of one leaves the others signed in.
 
 import type { Host } from "@metaphorlabs/claude-code-plugin/core";
+import { startedAhead } from "@metaphorlabs/claude-code-plugin/setup";
+import { cursorSetup, cursorStarted } from "./setup.ts";
 
 /** The name Cursor's recall sign-in registers, which the consent page and the console show. */
 export const RECALL_CLIENT_NAME = "Metaphor recall for Cursor";
@@ -25,4 +27,8 @@ export const CURSOR: Host = {
   // session's environment (hooks.ts). The hook sets ATTENDED_ENV only when Cursor says the
   // session is not a background agent, so a run Cursor said nothing about is unattended.
   attended: (env) => env[ATTENDED_ENV] === "1",
+  // Cursor's windows and chats share one app, and its hooks can't tell who is at which.
+  onlyStartedSince: cursorStarted,
+  startedAhead: (now) => startedAhead(now),
+  setup: cursorSetup,
 };

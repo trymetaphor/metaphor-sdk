@@ -3,7 +3,8 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   src/keys.ts 0b5dccbb17c44d38e3e06e7ff28b33bb9034dbf7
-//   src/payload.ts 3bf27c49e20c7c1ac8028035fca5c126237abed0
+//   src/payload.ts 31f8723cb6c076080423c00354b91a64105eaad0
+//   src/setup-offered.ts 2b1523a3aa8ba5cde713a5f146a94966f9e60d68
 //   src/spool.ts d5d863ceda9995cb66ca542b320e7c39d383b834
 
 import { dirname, join } from "node:path";
@@ -119,52 +120,6 @@ const CAPTURE_DOUBLES = [
 	...CAPTURE_COUNTS
 ];
 
-// src/keys.ts
-/** The namespace of every capture key. Never change it: every key already sent would change. */
-const CAPTURE_NAMESPACE = "ac2bdbcb-4648-46d3-b3a9-13203c55fa9d";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-function isTurnKey(value) {
-	return typeof value === "string" && UUID.test(value);
-}
-/**
-* The namespace of every conversation's ID, apart from CAPTURE_NAMESPACE so an ID is never a
-* turn's key. Never change it: one conversation would become two.
-*/
-const CONVERSATION_NAMESPACE = "5b0f3c1e-7a64-4d0e-9c55-2e8d1f6b7a30";
-/** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
-function uuidV5(namespace, name) {
-	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
-	const bytes = createHash("sha1").update(space).update(name, "utf8").digest().subarray(0, 16);
-	bytes.writeUInt8((bytes.readUInt8(6) & 15 | 80) >>> 0, 6);
-	bytes.writeUInt8((bytes.readUInt8(8) & 63 | 128) >>> 0, 8);
-	const hex = bytes.toString("hex");
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-function isConversationId(value) {
-	return UUID.test(value);
-}
-/**
-* The conversation ID of every turn of `session` sent under the sign-in `clientId`. Each sign-in
-* registers its own client (oauth.ts), and a renewed token keeps it. So two accounts that carry on
-* one session never share an ID. Neither do two sign-ins of one person, or two machines.
-*/
-function conversationId(clientId, session) {
-	const id = uuidV5(CONVERSATION_NAMESPACE, JSON.stringify([clientId, session]));
-	if (!isConversationId(id)) throw new Error("A UUIDv5 did not have the UUID shape");
-	return id;
-}
-/**
-* The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous.
-* `nth` counts the other prompts sent before this one under the same turn ID: 0 for the first,
-* which is every prompt of an agent that gives each its own.
-*/
-function turnKey(session, turn, role, nth = 0) {
-	const name = `${session}\n${turn}\n${role}${nth === 0 ? "" : `\n${nth}`}`;
-	const key = uuidV5(CAPTURE_NAMESPACE, name);
-	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
-	return key;
-}
-
 // src/payload.ts
 /**
 * An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
@@ -193,8 +148,31 @@ function promptIdOf(value) {
 function text(value) {
 	return typeof value === "string" && value.length <= 1e6 ? value : void 0;
 }
+/**
+* The tags Claude Code puts around words that are neither the person's nor of this chat's own work, such
+* as a message from another session or a channel. Teammates, subagents and background tasks work for
+* this chat, and have tags of their own (clean.ts).
+*/
+const OTHERS_TAGS = [
+	"cross-session-message",
+	"channel",
+	"webhook-payload",
+	"non-user-message",
+	"coordinator-task",
+	"routine-fire-payload",
+	"github-trigger-context"
+];
+/** Claude Code's `channel` always names its source. A bare one is a person's own, as in a pasted feed. */
+const OTHERS = new RegExp(`<(?:channel\\s|(?:${OTHERS_TAGS.filter((tag) => tag !== "channel").join("|")})(?![A-Za-z0-9_:.!?-]))`, "i");
+/** Whether `prompt` holds words in one of OTHERS_TAGS. */
+const holdsOthers = (prompt) => OTHERS.test(prompt);
 /** A prompt's text, or "" for one too long to read: it isn't kept, but its reply still may be. */
-const promptText = (prompt) => text(prompt) ?? "";
+function promptOf(prompt) {
+	return {
+		text: text(prompt) ?? "",
+		...holdsOthers(prompt) ? { fromOthers: true } : {}
+	};
+}
 /** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
 const OTHER_AGENT_FIELDS = [
 	"cursor_version",
@@ -236,7 +214,7 @@ function hookInputOf(raw) {
 				turn,
 				cwd,
 				subagent,
-				text: promptText(prompt)
+				...promptOf(prompt)
 			};
 		}
 		case "Stop": {
@@ -300,6 +278,59 @@ function recallHookInputOf(raw) {
 		}
 		default: return;
 	}
+}
+
+// src/setup-offered.ts
+/**
+* Whether the plugin offers setup here: on macOS only, for now. Elsewhere the plugin can't always
+* tell which windows started after setup, and Claude Code hasn't been seen to run the tools' helper.
+*/
+const setupOffered = (platform = process.platform) => platform === "darwin";
+
+// src/keys.ts
+/** The namespace of every capture key. Never change it: every key already sent would change. */
+const CAPTURE_NAMESPACE = "ac2bdbcb-4648-46d3-b3a9-13203c55fa9d";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function isTurnKey(value) {
+	return typeof value === "string" && UUID.test(value);
+}
+/**
+* The namespace of every conversation's ID, apart from CAPTURE_NAMESPACE so an ID is never a
+* turn's key. Never change it: one conversation would become two.
+*/
+const CONVERSATION_NAMESPACE = "5b0f3c1e-7a64-4d0e-9c55-2e8d1f6b7a30";
+/** A UUIDv5 (RFC 9562, section 5.5) of `name` under `namespace`, in lowercase. */
+function uuidV5(namespace, name) {
+	const space = Buffer.from(namespace.replaceAll("-", ""), "hex");
+	const bytes = createHash("sha1").update(space).update(name, "utf8").digest().subarray(0, 16);
+	bytes.writeUInt8((bytes.readUInt8(6) & 15 | 80) >>> 0, 6);
+	bytes.writeUInt8((bytes.readUInt8(8) & 63 | 128) >>> 0, 8);
+	const hex = bytes.toString("hex");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function isConversationId(value) {
+	return UUID.test(value);
+}
+/**
+* The conversation ID of every turn of `session` sent under the sign-in `clientId`. Each sign-in
+* registers its own client (oauth.ts), and a renewed token keeps it. So two accounts that carry on
+* one session never share an ID. Neither do two sign-ins of one person, or two machines.
+*/
+function conversationId(clientId, session) {
+	const id = uuidV5(CONVERSATION_NAMESPACE, JSON.stringify([clientId, session]));
+	if (!isConversationId(id)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return id;
+}
+/**
+* The key of one side of one turn. IDs hold no newline (payload.ts), so the name is unambiguous.
+* `nth` counts the other prompts sent before this one under the same turn ID: 0 for the first,
+* which is every prompt of an agent that gives each its own.
+*/
+function turnKey(session, turn, role, nth = 0) {
+	const name = `${session}\n${turn}\n${role}${nth === 0 ? "" : `\n${nth}`}`;
+	const key = uuidV5(CAPTURE_NAMESPACE, name);
+	if (!isTurnKey(key)) throw new Error("A UUIDv5 did not have the UUID shape");
+	return key;
 }
 
 // src/spool.ts
@@ -794,5 +825,5 @@ function deleteSpool(dataDir) {
 	for (const name of names) if (name.endsWith(".sending")) rmSync(join(dataDir, name), { force: true });
 }
 
-export { turnKey as A, writeAtomic as C, sessionIdOf as D, recallHookInputOf as E, MAX_CAPTURE_COUNT as M, captureClientOf as N, conversationId as O, captureVersionOf as P, waitingHere as S, otherAgentRan as T, spool as _, SPOOL_DIR as a, takeCounts as b, clearDropped as c, deleteSpool as d, dropKeys as f, readDropped as g, forgetDropped as h, SENT_COUNTS as i, CAPTURE_ANCHOR as j, isTurnKey as k, count as l, enforceCaps as m, MAX_SPOOL_BYTES as n, addLine as o, dropOthers as p, MAX_SPOOL_TURNS as r, answeredCounts as s, MAX_SPOOL_AGE_MS as t, countDropped as u, spoolPrompt as v, hookInputOf as w, unspoolSent as x, spooled as y };
+export { hookInputOf as A, writeAtomic as C, setupOffered as D, turnKey as E, MAX_CAPTURE_COUNT as F, captureClientOf as I, captureVersionOf as L, recallHookInputOf as M, sessionIdOf as N, OTHERS_TAGS as O, CAPTURE_ANCHOR as P, waitingHere as S, isTurnKey as T, spool as _, SPOOL_DIR as a, takeCounts as b, clearDropped as c, deleteSpool as d, dropKeys as f, readDropped as g, forgetDropped as h, SENT_COUNTS as i, otherAgentRan as j, holdsOthers as k, count as l, enforceCaps as m, MAX_SPOOL_BYTES as n, addLine as o, dropOthers as p, MAX_SPOOL_TURNS as r, answeredCounts as s, MAX_SPOOL_AGE_MS as t, countDropped as u, spoolPrompt as v, conversationId as w, unspoolSent as x, spooled as y };
 //# sourceMappingURL=spool.mjs.map

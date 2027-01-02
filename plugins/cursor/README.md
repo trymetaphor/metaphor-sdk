@@ -5,7 +5,7 @@ This plugin connects Cursor to Metaphor, so what you settle in one chat can be r
 - **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`.
 - **A rule** that tells Cursor's agent when to remember, recall and forget. It is the MCP server's own rule list, word for word.
 - **Recall before each prompt**, which is off until you turn it on.
-- **Automatic capture**, which is off until you turn it on.
+- **Auto capture**, which is off until you turn it on.
 
 ## Sign in
 
@@ -21,23 +21,27 @@ node <plugin>/dist/command.mjs <command>
 
 `<plugin>` is the folder Cursor installed the plugin in.
 
-Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
+Everyone who uses this computer login shares one sign-in. Use separate logins to keep two people apart. Turn on recall and capture only on a computer login that you alone use. The sign-in belongs to the login: what anyone else types there is saved to your memory, and your memories are added to their prompts.
 
-| Command          | What it does                                                                              |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| `status`         | Whether capture is on, and what waits to be sent.                                         |
-| `on`             | What capture sends and where, and how to allow it. It changes nothing.                    |
-| `allow`          | Signs in for capture, if needed, and turns it on.                                         |
-| `off`            | Turns capture off, signs this machine out and deletes what waits here.                    |
-| `forget-session` | Lists the chats to pick from. With a code from the list, forgets what that chat captured. |
-| `recall status`  | Whether recall before each prompt is on.                                                  |
-| `recall on`      | What recall sends and adds, and how to allow it. It changes nothing.                      |
-| `recall allow`   | Signs in for recall, if needed, and turns it on.                                          |
-| `recall off`     | Turns recall off and signs recall out on this machine.                                    |
+| Command          | What it does                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `status`         | Whether capture is on, and what waits to be sent.                                           |
+| `on`             | What capture sends and where, and how to allow it. It changes nothing.                      |
+| `allow`          | Signs in, if needed, and turns capture on. You choose on the page, which offers recall too. |
+| `off`            | Turns capture off, signs this machine out and deletes what waits here.                      |
+| `forget-session` | Lists the chats to pick from. With a code from the list, forgets what that chat captured.   |
+| `recall status`  | Whether recall before each prompt is on.                                                    |
+| `recall on`      | What recall sends and adds, and how to allow it. It changes nothing.                        |
+| `recall allow`   | Signs in, if needed, and turns recall on, on the same page.                                 |
+| `recall off`     | Turns recall off and signs recall out on this machine.                                      |
 
 `off` turns something off whatever words come with it, so `off now`, `turn it off` and `is capture off?` work too, and so do `stop`, `disable`, `pause` and `opt out`. It turns capture off. It turns only recall off when the words are recall's off and nothing more, as in `turn recall off` or `stop recalling`. When they name recall with anything else, as in `off so you never recall this`, both go off: being off by mistake shows and takes one command to undo. The answer says what is off, what is still on, and how to turn each back on. `on` and `allow` are exact: `start` or `enable` turns nothing on. A command it doesn't know changes nothing, says so and exits with an error.
 
-Recall and capture each sign in on their own. Recall's grant reads your memory and nothing else; capture's saves turns and nothing else. Turning one off leaves the other, and the MCP tools, signed in.
+`allow` and `recall allow` open one page for recall and capture, with a switch for each, and its yes replaces both sign-ins kept here. Recall's grant reads your memory and nothing else; capture's saves turns and nothing else. Turning one off leaves the other, and the MCP tools, signed in.
+
+That sign-in is for the chats you begin after it. A chat keeps to the sign-in it began under, so signing in again, also to the same account, leaves your older chats quiet: they save and recall nothing. Start a new chat. Cursor doesn't say which chat a copy made with Duplicate came from, so a copy counts as a new chat. Cursor also doesn't wait for the plugin as a chat begins, so a first message sent at once may not be saved.
+
+An older sign-in, from before `allow` opened this page, works in every chat until the next `allow`.
 
 `forget-session` can't tell which chat you mean, as Cursor doesn't say so to a terminal. So it lists the chats with something to forget, by when each was last used, with a code for each. Run it again with a code: `forget-session 3fa9c1d20b7e`. A chat's own ID works too. If the agent is still replying there, that reply isn't captured. What you type in the chat after that is, as usual.
 
@@ -51,7 +55,7 @@ With recall on, each prompt you type is sent as a question to your own memory be
 - **Never refreshes in the prompt's path.** A sign-in near its end, or one the server refused, starts a refresher in the background, so a refresh cut off by the deadline can never spend the old token and lose the new one. A sign-in that `recall off` or a new `recall allow` replaced while it was being refreshed is ended on the server, never kept.
 - **Not sent:** prompts from background agents, prompts in folders that hold a `.metaphor/no-capture` file, and prompts that are mostly a secret. Keys, tokens and other secrets are masked on your machine first. While capture is on, its pause and its folder lists apply to recall too.
 
-## Automatic capture
+## Auto capture
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' turns, background agents' sessions, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from Cursor's conversation and turn IDs. Once the command's `status`, `on` or `allow` has told you, each conversation you start after that also carries a conversation ID, which ties its turns together. Cursor doesn't say when a message sent while it is busy reaches the plugin, so a conversation that was already open carries none. Cursor says a session starts only when a conversation is created, so an old one may never carry the ID. It is a one-way hash of Cursor's own ID for it and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. Cursor doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
@@ -66,31 +70,32 @@ The agent's reply is held on disk until Cursor says the turn completed, so a rep
 - On each of Cursor's hook events, `dist/hook.mjs`. It prints one JSON object, always exits 0 and never calls the network, except recall's one request before a prompt.
 - After a reply, or when the chat ends, `dist/send-main.mjs` in the background. It sends the kept turns over HTTPS to Metaphor with your own grant.
 - When recall's sign-in nears its end, `dist/refresh-main.mjs` in the background.
-- Cursor gives a plugin no data folder, so the plugin keeps its controls, waiting turns and counts in your own: `~/Library/Application Support/Metaphor/cursor` on macOS, `$XDG_DATA_HOME/metaphor/cursor` (or `~/.local/share/metaphor/cursor`) on Linux, and `%LOCALAPPDATA%\Metaphor\cursor` on Windows. Files are yours alone (`0600` in a `0700` folder).
+- `local-tools/`, `dist/bridge-main.mjs` and `dist/tools-refresh-main.mjs` are for a sign-in that isn't offered yet. Nothing runs them.
+- Cursor gives a plugin no data folder, so the plugin keeps its controls, waiting turns and counts in your own: `~/Library/Application Support/Metaphor/cursor` on macOS, `$XDG_DATA_HOME/metaphor/cursor` (or `~/.local/share/metaphor/cursor`) on Linux, and `%LOCALAPPDATA%\Metaphor\cursor` on Windows. It also notes when you signed in, and which sign-in each chat belongs to, under a hash of the chat's ID. `off` leaves those notes, so an old chat never goes to whoever signs in next. A sign-in deletes the ones over a year old. Files are yours alone (`0600` in a `0700` folder).
 - Sign-ins are kept in the system keychain under accounts that start with `cursor`, apart from Claude Code's and Codex's.
 
 ## Cursor features
 
 Read on 2026-12-08 from Cursor's [hooks](https://docs.grok.com/build/agents-window/hooks), [plugins](https://docs.grok.com/build/agents-window/plugins), [plugins reference](https://docs.grok.com/build/agents-window/reference/plugins), [customization: plugins](https://docs.grok.com/build/help/customization/plugins), [skills](https://docs.grok.com/build/help/customization/skills) and [marketplace security](https://docs.grok.com/build/help/security-and-privacy/marketplace-security) pages. The `cursor.com/docs` pages now redirect to `docs.grok.com`.
 
-| Feature                                                          | Used         | Why                                                                                                                                                    |
-| ---------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| MCP server in `mcp.json`                                         | Yes          | The `remember`, `recall` and `forget` tools, signed in with OAuth. Cursor infers the transport from the `url`.                                         |
-| Rules (`rules/*.mdc`, `alwaysApply: true`)                       | Yes          | Tells the agent in every chat when to remember and recall. A test holds it to the MCP server's own rules.                                              |
-| `sessionStart` hook, with `env` and `additional_context`         | Yes          | Marks a session a person is at, so background agents are skipped, notes when it started, and tells the agent once which of recall and capture are on.  |
-| `beforeSubmitPrompt` hook, with `additional_context`             | Yes          | Hands the prompt to capture, and adds recalled lines before the agent reads the prompt.                                                                |
-| `afterAgentResponse` hook                                        | Yes          | Holds the agent's latest message, so only the turn's final reply is kept.                                                                              |
-| `stop` hook, with its `status`                                   | Yes          | Hands the held reply to capture only when the turn completed.                                                                                          |
-| `subagentStop` hook                                              | Yes, to skip | A subagent's turns are the agent talking to itself, never you.                                                                                         |
-| `sessionEnd` hook                                                | Yes          | Starts the sender in the background and drops the chat's held reply and recall cache.                                                                  |
-| Hook `timeout`                                                   | Yes          | 4 seconds before a prompt (recall's 1.5 seconds plus Node's start), 10 for `stop`, 5 for the rest. Cursor lets the action go on when a hook times out. |
-| `failClosed`                                                     | No           | Left at its default, false, so a crash or a timeout never blocks a prompt.                                                                             |
-| Tool, shell, MCP and file hooks (`preToolUse`, `postToolUse`, …) | No           | Tool calls and their output are never captured, and adding context to every tool call would cost tokens on each one.                                   |
-| Prompt hooks (`type: "prompt"`)                                  | No           | They ask an AI to judge each event. Every hook here is a plain command.                                                                                |
-| `followup_message` and `loop_limit`                              | No           | The plugin never sends the agent a message of its own.                                                                                                 |
-| Commands, skills and agents                                      | No           | Each is a prompt the agent acts on, so the agent could turn recall or capture on. The controls run in a terminal instead.                              |
-| `variables`                                                      | No           | There is nothing to set: the plugin holds no key, and the address is fixed.                                                                            |
-| `logo`                                                           | Yes          | `assets/logo.svg`, Metaphor's mark.                                                                                                                    |
+| Feature                                                          | Used         | Why                                                                                                                                                                                         |
+| ---------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP server in `mcp.json`                                         | Yes          | The `remember`, `recall` and `forget` tools, signed in with OAuth. Cursor infers the transport from the `url`.                                                                              |
+| Rules (`rules/*.mdc`, `alwaysApply: true`)                       | Yes          | Tells the agent in every chat when to remember and recall. A test holds it to the MCP server's own rules.                                                                                   |
+| `sessionStart` hook, with `env` and `additional_context`         | Yes          | Marks a session a person is at, so background agents are skipped, notes when it started and which sign-in its chat belongs to, and tells the agent once which of recall and capture are on. |
+| `beforeSubmitPrompt` hook, with `additional_context`             | Yes          | Hands the prompt to capture, and adds recalled lines before the agent reads the prompt.                                                                                                     |
+| `afterAgentResponse` hook                                        | Yes          | Holds the agent's latest message, so only the turn's final reply is kept.                                                                                                                   |
+| `stop` hook, with its `status`                                   | Yes          | Hands the held reply to capture only when the turn completed.                                                                                                                               |
+| `subagentStop` hook                                              | Yes, to skip | A subagent's turns are the agent talking to itself, never you.                                                                                                                              |
+| `sessionEnd` hook                                                | Yes          | Starts the sender in the background and drops the chat's held reply and recall cache.                                                                                                       |
+| Hook `timeout`                                                   | Yes          | 4 seconds before a prompt (recall's 1.5 seconds plus Node's start), 10 for `stop`, 5 for the rest. Cursor lets the action go on when a hook times out.                                      |
+| `failClosed`                                                     | No           | Left at its default, false, so a crash or a timeout never blocks a prompt.                                                                                                                  |
+| Tool, shell, MCP and file hooks (`preToolUse`, `postToolUse`, …) | No           | Tool calls and their output are never captured, and adding context to every tool call would cost tokens on each one.                                                                        |
+| Prompt hooks (`type: "prompt"`)                                  | No           | They ask an AI to judge each event. Every hook here is a plain command.                                                                                                                     |
+| `followup_message` and `loop_limit`                              | No           | The plugin never sends the agent a message of its own.                                                                                                                                      |
+| Commands, skills and agents                                      | No           | Each is a prompt the agent acts on, so the agent could turn recall or capture on. The controls run in a terminal instead.                                                                   |
+| `variables`                                                      | No           | There is nothing to set: the plugin holds no key, and the address is fixed.                                                                                                                 |
+| `logo`                                                           | Yes          | `assets/logo.svg`, Metaphor's mark.                                                                                                                                                         |
 
 ## Cost per prompt
 

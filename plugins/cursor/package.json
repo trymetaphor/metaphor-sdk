@@ -1,6 +1,6 @@
 {
   "name": "@metaphorlabs/cursor-plugin",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "The Metaphor plugin for Cursor: the MCP connection, rules, opt-in recall before a prompt and opt-in capture.",
   "license": "Apache-2.0",
@@ -11,7 +11,7 @@
   },
   "type": "module",
   "scripts": {
-    "build": "tsdown src/hook.ts src/send-main.ts src/refresh-main.ts src/command.ts --format esm --platform node --out-dir dist",
+    "build": "tsdown src/hook.ts src/send-main.ts src/refresh-main.ts src/command.ts src/bridge-main.ts src/tools-refresh-main.ts --format esm --platform node --out-dir dist",
     "typecheck": "tsc",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },

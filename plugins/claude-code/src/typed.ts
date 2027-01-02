@@ -30,6 +30,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { type SessionId, sessionIdOf } from "./payload.ts";
+import { setupOffered } from "./setup-offered.ts";
 import { writeAtomic } from "./spool.ts";
 import { parsed } from "./stdin.ts";
 
@@ -161,6 +162,10 @@ export function takeTyped(dataDir: string, session: SessionId, now: number): Typ
 /** The commands whose words the hook keeps: this plugin's capture and setup skills. */
 export const COMMAND_NAMES: readonly string[] = ["metaphor:capture", "metaphor:setup"];
 
+/** Setup answers the same whatever was typed where it isn't offered, so its words aren't kept there. */
+const isKept = (command: string): boolean =>
+  COMMAND_NAMES.includes(command) && (command !== "metaphor:setup" || setupOffered());
+
 /**
  * Keeps the words `raw`, a UserPromptExpansion hook's input, carries for either skill. First
  * it deletes the words kept for the session's last run, so they can't be read as this run's.
@@ -181,7 +186,7 @@ export function keepFromHook(
   dropTyped(dataDir, session);
   if (field("hook_event_name") !== "UserPromptExpansion") return false;
   const command = field("command_name");
-  if (typeof command !== "string" || !COMMAND_NAMES.includes(command)) return false;
+  if (typeof command !== "string" || !isKept(command)) return false;
   // No arguments, as in a bare `/metaphor:capture`, may come as no field at all.
   const args = field("command_args") ?? "";
   if (typeof args !== "string") return false;

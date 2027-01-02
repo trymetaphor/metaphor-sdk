@@ -6,7 +6,7 @@ This plugin connects Grok Build and Grok Bot to Metaphor, so what you settle in 
 - **The `metaphor-memory` skill**: when to recall, what to remember and when to forget.
 - **The `metaphor` rule**, always on in the Agents Window: what Metaphor is, and when to recall and remember.
 
-The skill and the rule are the rules Metaphor's MCP server sends, word for word. It has no hooks, commands, scripts or local executables, and installs no dependencies. Automatic capture in the Agents Window comes from the Metaphor plugin for Cursor; the terminal UI has none.
+The skill and the rule are the rules Metaphor's MCP server sends, word for word. It has no hooks, commands, scripts or local executables, and installs no dependencies. Auto capture in the Agents Window comes from the Metaphor plugin for Cursor; the terminal UI has none.
 
 It loads in both of Grok Build's surfaces. The terminal UI reads `.grok-plugin/plugin.json` and `.mcp.json`. The Agents Window reads `.cursor-plugin/plugin.json` and `mcp.json`. The two MCP files name the same server.
 

@@ -15,6 +15,8 @@
 //   there (stop runs in the workspace, the others in the plugin's folder), so the process's own
 //   folder is never read.
 //
+// - workspaceOpen carries nothing this plugin reads.
+//
 // `user_email`, `transcript_path`, `attachments`, the agent's thoughts and every tool's input and
 // output are never read.
 
@@ -23,7 +25,7 @@ import {
   MAX_HOOK_TEXT,
   type PromptId,
   promptIdOf,
-  promptText,
+  promptOf,
   type SessionId,
   sessionIdOf,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -43,6 +45,7 @@ export type CursorEvent =
       readonly turn: PromptId;
       readonly cwd: string | undefined;
       readonly text: string;
+      readonly fromOthers?: boolean;
     }
   | {
       readonly kind: "response";
@@ -59,7 +62,8 @@ export type CursorEvent =
       readonly status: StopStatus;
     }
   | { readonly kind: "subagent-stop" }
-  | { readonly kind: "session-end"; readonly session: SessionId };
+  | { readonly kind: "session-end"; readonly session: SessionId }
+  | { readonly kind: "workspace-open" };
 
 /** What a hook input is: an event to act on, one to leave alone, or a shape we don't know. */
 export type CursorInput = CursorEvent | "ignore" | "unreadable";
@@ -105,6 +109,7 @@ export function cursorInputOf(raw: unknown): CursorInput {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "unreadable";
   const event = field(raw, "hook_event_name");
   if (event === "subagentStop") return { kind: "subagent-stop" };
+  if (event === "workspaceOpen") return { kind: "workspace-open" };
   if (event === "sessionStart") {
     const background = field(raw, "is_background_agent");
     if (typeof background !== "boolean") return "unreadable";
@@ -126,7 +131,7 @@ export function cursorInputOf(raw: unknown): CursorInput {
     case "beforeSubmitPrompt": {
       const prompt = field(raw, "prompt");
       if (typeof prompt !== "string") return "unreadable";
-      return { kind: "prompt", session, turn, cwd, text: promptText(prompt) };
+      return { kind: "prompt", session, turn, cwd, ...promptOf(prompt) };
     }
     case "afterAgentResponse": {
       const text = field(raw, "text");

@@ -11,6 +11,7 @@
 
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { host } from "./host.ts";
 import { CONFIG_FILE, OLDER_SIGNED_IN_FILE } from "./policy.ts";
 import { RECALL_CONFIG_FILE } from "./recall.ts";
 import { writeAtomic } from "./spool.ts";
@@ -18,7 +19,7 @@ import { OLDER_RECALL_SIGNED_IN_FILE, TOOLS_SIGNED_IN_FILE } from "./token-store
 
 export const OWNER_FILE = "tools-owner";
 
-/** `plugin` once setup may sign the tools in, `claude` where Claude Code's own sign-in may serve. */
+/** `plugin` once setup may sign the tools in, `claude` where the agent's own sign-in may serve. */
 export type ToolsOwner = "plugin" | "claude";
 
 /** What a release from before setup leaves in the data folder once the person used it. */
@@ -64,6 +65,9 @@ function kept(dataDir: string): ToolsOwner | undefined {
   }
 }
 
+/** Whether setup has made the tools' sign-in the plugin's. Decides and writes nothing. */
+export const toolsOwned = (dataDir: string): boolean => kept(dataDir) === "plugin";
+
 /** Notes that the tools' sign-in is the plugin's, as setup does before it keeps one. */
 export function ownTools(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -75,6 +79,7 @@ export function toolsOwner(dataDir: string, pluginRoot: string): ToolsOwner {
   const noted = kept(dataDir);
   if (noted !== undefined) return noted;
   if (present(join(dataDir, TOOLS_SIGNED_IN_FILE))) return "plugin";
+  if (host().setup?.oldAlways) return "claude";
   const used = USED_BEFORE.some((name) => present(join(dataDir, name)));
   const owner = used || updated(pluginRoot) ? "claude" : "plugin";
   try {

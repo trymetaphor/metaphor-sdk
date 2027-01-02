@@ -5,10 +5,12 @@
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { sayUnconfirmed } from "./aside.ts";
 import { refreshBrief } from "./brief.ts";
 import {
   alreadyOnAloneText,
   alreadyOnText,
+  CAPTURE_ON,
   captureOffText,
   heldText,
   holdsOff,
@@ -34,7 +36,7 @@ import {
   type SignInOptions,
   signIn,
 } from "./core.ts";
-import { endKept, keepOne, type Off } from "./grant-locks.ts";
+import { endKept, keepOne, type Off, OffNotNotedError } from "./grant-locks.ts";
 import { captureEnvOff, readControls, signedIn } from "./policy.ts";
 import {
   RECALL_BUDGET,
@@ -288,7 +290,7 @@ async function allow(context: RecallCommandContext): Promise<string> {
           ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.`
           : `Recall is on. ${held}`,
     ...(joined && captures && !captureEnvOff(context.env ?? process.env)
-      ? ["Auto capture is on in this chat too."]
+      ? [`${CAPTURE_ON} is on in this chat too.`]
       : []),
     ...(once !== undefined && !captures ? [captureOffText(`${host().command} allow`)] : []),
     `${command()} off turns it off.`,
@@ -310,6 +312,7 @@ async function off(context: RecallCommandContext): Promise<string> {
   if (left !== undefined) return `Recall is off. ${notDeletedText(left, again)}`;
   const lines = ["Recall is off, and this machine is signed out of recall."];
   if (!confirmed) {
+    sayUnconfirmed(context.store);
     lines.push(UNCONFIRMED);
   }
   return lines.join("\n");
@@ -351,7 +354,7 @@ export async function endRecall(
       if (notOff === undefined && recallOn(dataDir)) setRecall(dataDir, false);
     },
   });
-  if (notOff !== undefined) throw notOff.error;
+  if (notOff !== undefined) throw new OffNotNotedError(notOff.error, off.confirmed);
   return off;
 }
 

@@ -3,9 +3,9 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CLAUDE_CODE_SETUP } from "../src/agent-setup.ts";
 import { BRIEF_NOTE } from "../src/brief.ts";
 import { CARRIED_NOTE, PROMPT_NOTE } from "../src/recall.ts";
-import { SETUP_COMMAND } from "../src/setup-command.ts";
 import { COMMAND_NAMES } from "../src/typed.ts";
 import { RULE_LIST } from "./shipped-rules.ts";
 
@@ -43,7 +43,7 @@ describe("skills/setup", () => {
   });
 
   it("is the command every line names", () => {
-    expect(SETUP_COMMAND).toBe("/metaphor:setup");
+    expect(CLAUDE_CODE_SETUP.command).toBe("/metaphor:setup");
     expect(COMMAND_NAMES).toContain("metaphor:setup");
   });
 });

@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RULE_LIST } from "../../claude-code/test/shipped-rules.ts";
 import { EVENTS } from "../src/payload.ts";
+import { cursorSetup, LOCAL_TOOLS, SETUP_HOOKS } from "../src/setup.ts";
 
 const ROOT = new URL("../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
@@ -40,13 +41,17 @@ interface Hooks {
 describe("hooks/hooks.json", () => {
   const file = json("hooks/hooks.json") as Hooks;
 
-  it("runs the hook on each event the code reads, and no other", () => {
+  it("runs the hook on each event the code reads, setup's only once it is offered", () => {
     expect(file.version).toBe(1);
-    expect(Object.keys(file.hooks).sort()).toEqual([...EVENTS].sort());
-    for (const entries of Object.values(file.hooks)) {
+    const events: Record<string, string | undefined> = {
+      ...Object.fromEntries(EVENTS.map((event) => [event, undefined])),
+      ...(cursorSetup.offered("darwin") ? SETUP_HOOKS : {}),
+    };
+    expect(Object.keys(file.hooks).sort()).toEqual(Object.keys(events).sort());
+    for (const [event, entries] of Object.entries(file.hooks)) {
       expect(entries).toHaveLength(1);
       expect(entries[0]?.type).toBe("command");
-      expect(entries[0]?.command).toBe(HOOK_COMMAND);
+      expect(entries[0]?.command).toBe(events[event] ?? HOOK_COMMAND);
     }
   });
 
@@ -140,6 +145,30 @@ describe("mcp.json", () => {
     expect(json("mcp.json")).toEqual({
       mcpServers: { metaphor: { url: "https://mcp.metaphorlabs.io/mcp" } },
     });
+  });
+});
+
+describe("the local tools server's folder", () => {
+  it("is a plugin that runs its own start file, which runs the build", () => {
+    const manifest = json(`${LOCAL_TOOLS}/.cursor-plugin/plugin.json`) as Record<string, unknown>;
+    // Another name than this plugin's, as Cursor names a server by its plugin.
+    expect(manifest.name).toBe("metaphor-local-tools");
+    expect(json(`${LOCAL_TOOLS}/mcp.json`)).toEqual({
+      mcpServers: {
+        metaphor: { type: "stdio", command: "node", args: [`\${CURSOR_PLUGIN_ROOT}/start.mjs`] },
+      },
+    });
+    expect(read(`${LOCAL_TOOLS}/start.mjs`)).toContain('import "../dist/bridge-main.mjs";');
+    expect(existsSync(new URL("dist/bridge-main.mjs", ROOT))).toBe(true);
+    expect(existsSync(new URL("dist/tools-refresh-main.mjs", ROOT))).toBe(true);
+  });
+});
+
+describe("README.md", () => {
+  it("speaks of setup only once it is offered", () => {
+    expect(/command\.mjs setup|`setup`/.test(read("README.md"))).toBe(
+      cursorSetup.offered("darwin"),
+    );
   });
 });
 

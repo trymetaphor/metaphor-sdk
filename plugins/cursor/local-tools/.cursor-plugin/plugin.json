@@ -1,0 +1,9 @@
+{
+  "name": "metaphor-local-tools",
+  "description": "Metaphor's memory tools for Cursor on a computer that setup has signed in.",
+  "author": {
+    "name": "Metaphor AI Inc."
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/trymetaphor/metaphor-sdk"
+}

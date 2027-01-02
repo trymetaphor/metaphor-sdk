@@ -1,10 +1,10 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/setup-line.ts 91b0b48e411f8e19f96e3a4964dd0bcf2b9ced1c
-//   src/tools-owner.ts 45d1afedb692631118fe322dda691796856e1fde
+//   src/setup-line.ts cb66c5fcb0e9f5d69946fbc0c58a798cb111de3e
+//   src/tools-owner.ts a83b0be3c2b541daebd885086409e596d492c592
 
-import { Bt as RECALL_CONFIG_FILE, E as recallSignedIn, Jt as signedIn, Lt as CONFIG_FILE, Vt as anyFile, Yt as turnedOff, b as OLDER_RECALL_SIGNED_IN_FILE, h as CAPTURE_LOST_FILE, w as TOOLS_SIGNED_IN_FILE, x as RECALL_LOST_FILE, zt as OLDER_SIGNED_IN_FILE } from "./sender.mjs";
+import { $t as agentSetup, Bt as CONFIG_FILE, Ht as OLDER_SIGNED_IN_FILE, O as recallSignedIn, Qt as turnedOff, S as RECALL_LOST_FILE, T as TOOLS_SIGNED_IN_FILE, Ut as RECALL_CONFIG_FILE, Wt as anyFile, Zt as signedIn, en as host, h as CAPTURE_LOST_FILE, x as OLDER_RECALL_SIGNED_IN_FILE } from "./sender.mjs";
 import { C as writeAtomic } from "./spool.mjs";
 import "./recall.mjs";
 import { basename, dirname, join } from "node:path";
@@ -62,6 +62,7 @@ function toolsOwner(dataDir, pluginRoot) {
 	const noted = kept(dataDir);
 	if (noted !== void 0) return noted;
 	if (present$1(join(dataDir, "tools-signed-in"))) return "plugin";
+	if (host().setup?.oldAlways) return "claude";
 	const owner = USED_BEFORE.some((name) => present$1(join(dataDir, name))) || updated(pluginRoot) ? "claude" : "plugin";
 	try {
 		mkdirSync(dataDir, {
@@ -74,11 +75,6 @@ function toolsOwner(dataDir, pluginRoot) {
 }
 
 // src/setup-line.ts
-/**
-* Whether the plugin offers setup here: on macOS only, for now. Elsewhere the plugin can't always
-* tell which windows started after setup, and Claude Code hasn't been seen to run the tools' helper.
-*/
-const setupOffered = (platform = process.platform) => platform === "darwin";
 /** What `/metaphor:setup` answers where it isn't offered, whatever was typed after it. */
 const NOT_OFFERED = "/metaphor:setup works only on macOS for now, so nothing has changed. To sign in here, run /mcp.";
 /** Present once someone who had the plugin before setup was told of it. */
@@ -87,11 +83,11 @@ const OFFERED_FILE = "setup-offered";
 const SIGNED_OUT_TOLD_FILE = "signed-out-told";
 /** Present once setup has signed the tools in on this machine. */
 const SET_UP_FILE = "set-up";
-const NOT_SET_UP = "Metaphor isn't set up yet. Run /metaphor:setup to sign in.";
-const NEW_SETUP = "Metaphor can now recall and save by itself. Run /metaphor:setup to see what it sends and turn it on.";
-const SIGNED_OUT = "Metaphor is signed out, so it isn't recalling or saving. Run /metaphor:setup to sign in again.";
+const notSetUpText = () => `Metaphor isn't set up yet. Run ${agentSetup().command} to sign in.`;
+const newSetupText = () => `Metaphor can now recall and save by itself. Run ${agentSetup().command} to see what it sends and turn it on.`;
+const signedOutText = () => `Metaphor is signed out, so it isn't recalling or saving. Run ${agentSetup().command} to sign in again.`;
 /** Said once when auto recall or auto capture is signed out and the memory tools are not. */
-const lostText = (uses) => `Metaphor is signed out of ${uses}. Run /metaphor:setup to sign in again.`;
+const lostText = (uses) => `Metaphor is signed out of ${uses}. Run ${agentSetup().command} to sign in again.`;
 const present = (dataDir, name) => {
 	try {
 		return lstatSync(join(dataDir, name)).isFile();
@@ -132,36 +128,45 @@ function lostLine(dataDir) {
 		}
 	};
 }
-/** The line for a session starting now, or undefined when there is nothing to say. */
-function setupLine(dataDir, pluginRoot) {
-	const once = (line, file) => present(dataDir, file) ? void 0 : {
-		line,
+const once = (dataDir, line, file) => present(dataDir, file) ? void 0 : {
+	line,
+	done(shown) {
+		if (shown) writeAtomic(join(dataDir, file), "");
+	}
+};
+/** Whether someone was signed in here and nobody is now. */
+function signedOutHere(dataDir) {
+	if (present(dataDir, "tools-signed-in")) return false;
+	if (present(dataDir, SET_UP_FILE)) return true;
+	return anyFile(dataDir, ["signed-in", "recall-signed-in"]) && !signedIn(dataDir) && !recallSignedIn(dataDir);
+}
+/**
+* The line that says so, until it has been said once or the person signed out themselves. It says
+* that recall and capture are off too, so with one of theirs lost as well there is one line, not two.
+*/
+function signedOutLine(dataDir) {
+	const lost = lostLine(dataDir);
+	const all = signedOutHere(dataDir) ? once(dataDir, signedOutText(), SIGNED_OUT_TOLD_FILE) : void 0;
+	if (all === void 0) return lost;
+	return {
+		line: all.line,
 		done(shown) {
-			if (shown) writeAtomic(join(dataDir, file), "");
+			all.done(shown);
+			lost?.done(shown);
 		}
 	};
-	const tools = present(dataDir, TOOLS_SIGNED_IN_FILE);
-	const lost = lostLine(dataDir);
-	if (!tools && present(dataDir, SET_UP_FILE)) {
-		const all = once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
-		if (all === void 0) return lost;
-		return {
-			line: all.line,
-			done(shown) {
-				all.done(shown);
-				lost?.done(shown);
-			}
-		};
-	}
-	if (lost !== void 0 || tools) return lost;
-	if (anyFile(dataDir, ["signed-in", "recall-signed-in"]) && !signedIn(dataDir) && !recallSignedIn(dataDir)) return once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
-	if (toolsOwner(dataDir, pluginRoot) === "claude" || signedIn(dataDir) || recallSignedIn(dataDir)) return once(NEW_SETUP, OFFERED_FILE);
+}
+/** The line for a session starting now, or undefined when there is nothing to say. */
+function setupLine(dataDir, pluginRoot) {
+	const line = signedOutLine(dataDir);
+	if (line !== void 0 || present(dataDir, "tools-signed-in") || signedOutHere(dataDir)) return line;
+	if (toolsOwner(dataDir, pluginRoot) === "claude" || signedIn(dataDir) || recallSignedIn(dataDir)) return once(dataDir, newSetupText(), OFFERED_FILE);
 	if (present(dataDir, SIGNED_OUT_TOLD_FILE)) return void 0;
 	return {
-		line: NOT_SET_UP,
+		line: notSetUpText(),
 		done: () => {}
 	};
 }
 
-export { setupLine as a, toolsOwner as c, noteSignedOut as i, noteSetUp as n, setupOffered as o, noteSignedIn as r, ownTools as s, NOT_OFFERED as t };
+export { setupLine as a, noteSignedOut as i, noteSetUp as n, ownTools as o, noteSignedIn as r, toolsOwner as s, NOT_OFFERED as t };
 //# sourceMappingURL=setup-line.mjs.map

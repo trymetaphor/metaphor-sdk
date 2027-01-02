@@ -2,20 +2,21 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
-//   src/account.ts 9c3dfc998944749316c1476f7f45642686a6a496
+//   src/account.ts ba6616b7cd1b3e93d6d8d65ab28d64736afbee21
+//   src/aside.ts c94438d89ac2edbe2617d184b0fd7358a520595e
 //   src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   src/command.ts d702ed4ce56081f7635b59b79bef6c6745b8705a
-//   src/core.ts 4cd7f76de9ab1c0064dbe9bdf5b3168b79dea3a2
+//   src/command.ts b86bceec6d2e7c62aad433973390770fb40b5d3e
+//   src/core.ts 4dcb0ed167378616f2ad5587aeb78b7d0b35c5d3
 //   src/forget.ts 08f64c473eeefade19e3d51da6dbe02b8769ad4f
-//   src/grant-locks.ts 323737eb9c053fc2ea75ca94f836c4399da22d6b
+//   src/grant-locks.ts ca4af0460759208256fff45e0b4651c1193e2247
 //   src/line-room.ts c8a531d2812899472e2555cbff0840e189658051
 //   src/notice.ts 51d9b953b2b30c616858ae77f7fbba764804ed7f
-//   src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
-//   src/recall.ts b94bdbf8d786e68574b8698facd22946d66936bc
+//   src/print.ts c016ad9d55847c7f8dbb7b4087fffc2958a40c83
+//   src/recall.ts 9eb15fed42ef7efa3b5ea789f8f2b0c869cbcd1f
 //   src/refused.ts 54204841a602c0cf68d77f8ac2f50de5a83a65f8
 
-import { C as writeAtomic, D as sessionIdOf, N as captureClientOf, P as captureVersionOf, a as SPOOL_DIR, c as clearDropped, d as deleteSpool, f as dropKeys, g as readDropped, h as forgetDropped, n as MAX_SPOOL_BYTES, r as MAX_SPOOL_TURNS, t as MAX_SPOOL_AGE_MS, y as spooled } from "./spool.mjs";
-import { $ as canTell, Bt as RECALL_CONFIG_FILE, C as TOOLS_LOCK, Dt as mayUseClient, E as recallSignedIn, Et as markedBy, Ht as captureEnvOff, It as CAPTURE_ENV, Jt as signedIn, K as signIn, Lt as CONFIG_FILE, M as REQUESTED_SCOPE, Nt as signInMark, Ot as mayUseSignIn, Q as turnOff, Rt as OFF_FILE, S as SHORT_KEEP_WAITS_MS, Tt as markedAt, Ut as excluded, W as revoke, Wt as readControls, Xt as host, Y as dataDirOf, Z as setCapture, _ as GrantReplacedError, _t as markForgotten, at as heldKeys, bt as sessionsToForget, c as readGrant, ct as CaptureError, d as renewWhileOn, dt as countKeys, en as clean, ft as deleteLedgers, g as GrantNotKeptError, gt as ledgerBegan, ht as isSessionCode, k as PRODUCTION_ORIGIN, l as readState, lt as request, m as takeLock, mt as forgotten, n as SERVER_OFF_FILE, nt as readTold, o as keepLate, ot as retryAfterOf, pt as dropAsked, r as STATE_FILE, rt as toldLine, s as lockTakenAt, t as LOCK_FILE, tn as stripImagePlaceholders, tt as markTold, u as renew, v as GrantStore, vt as recentKeys, xt as takeKeys, y as GrantUnreadableError, yt as sameSession, z as originOf } from "./sender.mjs";
+import { C as writeAtomic, I as captureClientOf, L as captureVersionOf, N as sessionIdOf, a as SPOOL_DIR, c as clearDropped, d as deleteSpool, f as dropKeys, g as readDropped, h as forgetDropped, k as holdsOthers, n as MAX_SPOOL_BYTES, r as MAX_SPOOL_TURNS, t as MAX_SPOOL_AGE_MS, y as spooled } from "./spool.mjs";
+import { A as running, At as mayUseClient, Bt as CONFIG_FILE, C as SHORT_KEEP_WAITS_MS, Ct as sessionsToForget, E as grantOf, F as REQUESTED_SCOPE, Gt as captureEnvOff, H as originOf, It as signInMark, Kt as excluded, M as PRODUCTION_ORIGIN, O as recallSignedIn, Ot as markedAt, Q as dataDirOf, St as sameSession, Ut as RECALL_CONFIG_FILE, Vt as OFF_FILE, Y as signIn, Zt as signedIn, _ as GrantReplacedError, _t as forgotten, an as stripImagePlaceholders, at as readTold, b as MAX_GRANT_AGE_MS, bt as markForgotten, c as readGrant, ct as heldKeys, d as renewWhileOn, dt as CaptureError, en as host, et as setCapture, ft as request, g as GrantNotKeptError, gt as dropAsked, ht as deleteLedgers, in as clean, it as markTold, jt as mayUseSignIn, kt as markedBy, l as readState, lt as retryAfterOf, m as takeLock, mt as countKeys, n as SERVER_OFF_FILE, nt as canTell, o as keepLate, ot as toldLine, q as revoke, qt as readControls, r as STATE_FILE, s as lockTakenAt, t as LOCK_FILE, tt as turnOff, u as renew, v as GrantStore, vt as isSessionCode, w as TOOLS_LOCK, wt as takeKeys, xt as recentKeys, y as GrantUnreadableError, yt as ledgerBegan, zt as CAPTURE_ENV } from "./sender.mjs";
 import { t as MAX_TYPED_CHARS } from "./typed.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,179 @@ import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdi
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+
+// src/aside.ts
+/**
+* A setup is over well before this. Past it the process's number may be another program's by now, so
+* it no longer keeps anyone away.
+*/
+const ASIDE_BUSY_MS = 36e5;
+const NAME = /^aside-(tools|recall|capture)-([0-9a-f]{32})\.json$/;
+/** Stands for a process that is gone. */
+const NOBODY = 0;
+function noteIn(path) {
+	try {
+		const raw = JSON.parse(readFileSync(path, "utf8"));
+		if (typeof raw !== "object" || raw === null) return void 0;
+		const client = Reflect.get(raw, "client");
+		const pid = Reflect.get(raw, "pid");
+		const at = Reflect.get(raw, "at");
+		if (typeof client !== "string" || typeof pid !== "number" || typeof at !== "number") return;
+		return {
+			client,
+			pid,
+			at,
+			asked: Reflect.get(raw, "asked") === true
+		};
+	} catch {
+		return;
+	}
+}
+/** Deletes an entry and its note. One that can't be deleted never stops a setup or an off. */
+async function clear(place, note) {
+	try {
+		await place.remove();
+		rmSync(note, { force: true });
+	} catch {}
+}
+/**
+* Notes that the server is about to be asked for a sign-in of `client`, for `store`'s use. Best
+* effort: where it can't be, setup goes on as it would without.
+*/
+function putAside(store, client, now) {
+	const id = randomBytes(16).toString("hex");
+	const note = join(store.dataDir, `aside-${store.slot}-${id}.json`);
+	const place = store.entryFor(id);
+	let asked = true;
+	const say = (pid) => writeAtomic(note, JSON.stringify({
+		client,
+		pid,
+		at: now,
+		...asked ? { asked } : {}
+	}));
+	const again = (pid) => {
+		try {
+			if (existsSync(note)) say(pid);
+		} catch {}
+	};
+	try {
+		say(process.pid);
+	} catch {}
+	return {
+		async got(grant) {
+			if (!existsSync(note) || !await place.write(JSON.stringify(grant))) return;
+			asked = false;
+			again(process.pid);
+		},
+		settled: () => clear(place, note),
+		left: () => again(NOBODY)
+	};
+}
+/** The notes for `store`'s use, with the ID of each entry. None is known of a folder that can't be read. */
+function notesOf(store) {
+	let names;
+	try {
+		names = readdirSync(store.dataDir);
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? [] : "unreadable";
+	}
+	return names.flatMap((name) => {
+		const [, slot, id] = NAME.exec(name) ?? [];
+		return slot === store.slot && id !== void 0 ? [{
+			id,
+			path: join(store.dataDir, name)
+		}] : [];
+	});
+}
+/** Whether the process that wrote `note` may still be using its entry. */
+const busy = (note, now) => Math.abs(now - note.at) < 36e5 && running(note.pid);
+const mayLive = (grantedAt, now) => now - grantedAt <= MAX_GRANT_AGE_MS;
+/** Whether the server may have given the sign-in `note` is for, and its answer never came. */
+const lost = (store, note, now) => note?.asked === true && mayLive(note.at, now) && store.notedFor() !== note.client;
+/** What this command couldn't confirm, by its note, and whether its answer says so. */
+const untold$1 = /* @__PURE__ */ new Map();
+/**
+* Notes that the server didn't confirm it ended a sign-in of `client`, before it is deleted here. The
+* next off or setup then says so, where this one is killed before it can. Best effort, as putAside is.
+*/
+function noteUnended(store, client, now) {
+	const id = randomBytes(16).toString("hex");
+	const path = join(store.dataDir, `aside-${store.slot}-${id}.json`);
+	try {
+		writeAtomic(path, JSON.stringify({
+			client,
+			pid: NOBODY,
+			at: now,
+			asked: true
+		}));
+	} catch {
+		return;
+	}
+	untold$1.set(path, {
+		store,
+		clear: () => clear(store.entryFor(id), path),
+		said: false
+	});
+}
+/** The command's answer says that a sign-in for `store`'s use may still be live. */
+function sayUnconfirmed(store) {
+	for (const each of untold$1.values()) if (each.store.dataDir === store.dataDir && each.store.slot === store.slot) each.said = true;
+}
+/** The answer is out: deletes what it told of. */
+async function asideTold() {
+	for (const [path, { said, clear: remove }] of [...untold$1]) {
+		if (!said) continue;
+		untold$1.delete(path);
+		await remove();
+	}
+}
+/**
+* Ends what setups that are gone left aside for `store`'s use, and says whether that is certain of
+* each: not while another setup is still under way. One the server didn't confirm, or that was lost,
+* stays for the next try, or with `last` goes once the person has been told. Never one that was kept
+* in the end: the note of who is signed in names its client.
+*/
+async function endAside(store, now, options = {}) {
+	const notes = notesOf(store);
+	if (notes === "unreadable") return false;
+	let confirmed = true;
+	for (const { id, path } of notes) {
+		const note = noteIn(path);
+		if (note === void 0 && !existsSync(path)) continue;
+		if (note !== void 0 && busy(note, now)) {
+			confirmed = false;
+			continue;
+		}
+		const place = store.entryFor(id);
+		const kept = await place.read();
+		if (kept.status === "unreadable") {
+			confirmed = false;
+			continue;
+		}
+		const grant = kept.status === "kept" ? grantOf(kept.record) : void 0;
+		const remove = () => clear(place, path);
+		const unsure = () => {
+			confirmed = false;
+			if (options.last === true) untold$1.set(path, {
+				store,
+				clear: remove,
+				said: false
+			});
+		};
+		if (grant === void 0 && (note === void 0 || lost(store, note, now))) {
+			unsure();
+			continue;
+		}
+		if (grant !== void 0 && mayLive(grant.grantedAt, now) && store.notedFor() !== grant.clientId) {
+			if (!await revoke(options.fetch ?? fetch, grant)) {
+				unsure();
+				continue;
+			}
+		}
+		await remove();
+	}
+	return confirmed;
+}
 
 // src/grant-locks.ts
 /** Recall's own lock: one refresh at a time, and none while `recall off` signs out. */
@@ -109,6 +283,20 @@ async function takeEndingLock(dataDir, name, options = {}) {
 	const lock = takeLock(dataDir, now(), TOOLS_LOCK);
 	return lock === void 0 ? void 0 : locksOf([lock], now);
 }
+/**
+* An off that ended and deleted what it could, and then couldn't write that down. It has the cause's
+* message, and says whether the server confirmed that the sign-in ended, so the person is told.
+*/
+var OffNotNotedError = class extends Error {
+	confirmed;
+	constructor(cause, confirmed) {
+		super(cause instanceof Error ? cause.message : "The off couldn't be noted.", { cause });
+		this.name = "OffNotNotedError";
+		this.confirmed = confirmed;
+	}
+};
+/** Whether `error` is of an off whose sign-in may still be live at the server. */
+const maybeLive = (error) => error instanceof OffNotNotedError && !error.confirmed;
 /** Writes and removes a file: throws where nothing can be written, as on a full disk. */
 function probe(folder) {
 	const path = join(folder, `.${randomBytes(8).toString("hex")}.probe`);
@@ -167,10 +355,16 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 	const revokeAll = async (grants) => {
 		for (const grant of grants) {
 			found = true;
-			if (!await revoke(options.fetch ?? fetch, grant)) confirmed = false;
+			if (await revoke(options.fetch ?? fetch, grant)) continue;
+			confirmed = false;
+			noteUnended(store, grant.clientId, now());
 		}
 	};
 	try {
+		if (!await endAside(store, now(), {
+			...options,
+			last: true
+		})) confirmed = false;
 		if (notMine() === void 0) {
 			after(() => store.markEnded());
 			after(() => store.unnote(noted));
@@ -182,7 +376,7 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 		};
 		if (locks === void 0 && !unlocked && !never) {
 			after(() => options.last?.());
-			if (failed !== void 0) throw failed.error;
+			if (failed !== void 0) throw new OffNotNotedError(failed.error, false);
 			return {
 				confirmed: false,
 				left: "busy"
@@ -214,7 +408,7 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 			left: since
 		};
 		after(() => options.last?.());
-		if (failed !== void 0) throw failed.error;
+		if (failed !== void 0) throw new OffNotNotedError(failed.error, confirmed);
 		if (gone) return { confirmed };
 		return {
 			confirmed,
@@ -967,7 +1161,7 @@ async function disconnectCapture(dataDir, options = {}) {
 		...options.now ? { now: options.now } : {},
 		...options.sleep ? { sleep: options.sleep } : {}
 	});
-	if (notOff !== void 0) throw notOff.error;
+	if (notOff !== void 0) throw new OffNotNotedError(notOff.error, confirmed);
 	return {
 		confirmed,
 		waiting,
@@ -1103,6 +1297,8 @@ const setUpSinceText = (on, stands, again) => `Metaphor was set up in another se
 const signedInSinceText = (use, on, stands, again) => on ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.` : `Someone signed in here while this ran. ${stands}`;
 /** Why a chat is quiet, where each is tied to one sign-in. A fork of one begun since may be quiet too. */
 const LEFT_OUT_CHAT = "This chat isn't linked to your sign-in. Start a new chat.";
+/** Said where a command can't tell which chat it runs in, as in a terminal. */
+const startNewChat = () => `${host().newChat} to use it.`;
 /** Said when a use is on, but not in the window the command runs in. */
 const leftOutText = (once) => once?.leftOut === true ? [once.setup ? "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to." : LEFT_OUT_CHAT] : [];
 /** The line someone with capture on hasn't been told yet. */
@@ -1163,10 +1359,13 @@ const alreadyOnAloneText = (use, command) => `${use} is on, for the account alre
 function alreadyOnText(use, goes, once, held) {
 	const on = `${use} is on for the account this computer is signed in to`;
 	const change = `To change the account, run ${once.change}.`;
+	if (once.noChat && !once.setup) return `${on}. ${held ?? startNewChat()} ${change}`;
 	if (once.leftOut && !once.setup) return `${on}. ${LEFT_OUT_CHAT}${held === void 0 ? "" : ` ${held}`} ${change}`;
-	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === void 0 ? "" : ` ${held}`}`;
+	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run ${once.change} to sign in to another.${held === void 0 ? "" : ` ${held}`}`;
 	return held === void 0 ? `${use} is on. ${goes} ${change}` : `${on}. ${held} ${change}`;
 }
+/** What capture is called where the plugin says it is on: the name the page gives it. */
+const CAPTURE_ON = "Auto capture (Beta)";
 /** Said beside a sign-in that is on for one use, of the other. */
 const recallOffText = (command) => `Auto recall is off. Run ${command} to turn it on.`;
 const captureOffText = (command) => `Auto capture is off. Run ${command} to turn it on.`;
@@ -1182,7 +1381,7 @@ function notice(context, origin) {
 	const { on, exclusions } = readControls(context.dataDir);
 	if (exclusions === void 0) return unreadableText(context.dataDir);
 	if (on && signedIn(context.dataDir)) {
-		const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+		const already = `${CAPTURE_ON} is on already. ${host().command} status says what waits to be sent.`;
 		const held = captureHeldText(context, (context.now ?? Date.now)());
 		return [
 			already,
@@ -1192,7 +1391,7 @@ function notice(context, origin) {
 		].join("\n");
 	}
 	return [
-		`Automatic capture saves what you and ${host().assistant} say, so your other agents can find it.`,
+		`Auto capture saves what you and ${host().assistant} say, so your other agents can find it.`,
 		"",
 		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
@@ -1277,10 +1476,10 @@ async function allow(context, origin) {
 	const once = context.oneSignIn;
 	if (once !== void 0) {
 		const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
-		lines.push(alreadyOnText("Automatic capture", goes, once, held));
+		lines.push(alreadyOnText(CAPTURE_ON, goes, once, held));
 		if (joined && once.recalls) lines.push("Auto recall is on in this chat too.");
 		if (!once.recalls) lines.push(recallOffText(`${host().command} recall allow`));
-	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText("Automatic capture", host().command) : held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `Automatic capture is on. ${held}`);
+	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText(CAPTURE_ON, host().command) : held === void 0 ? `${CAPTURE_ON} is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `${CAPTURE_ON} is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	const stands = () => sameSignIn && readTold(dataDir);
 	const line = toldLine(stands());
@@ -1328,11 +1527,14 @@ async function off(context) {
 		const { dataDir } = context;
 		return signedInSinceText("capture", readControls(dataDir).on, standing(dataDir), again);
 	}
-	const lines = [left === void 0 ? "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out." : `Automatic capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`];
+	const lines = [left === void 0 ? "Auto capture is off. Nothing waiting here was sent, and this machine is signed out." : `Auto capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`];
 	if (readControls(context.dataDir).exclusions === void 0) lines.push(`${join(context.dataDir, CONFIG_FILE)} can't be read, so it was left as it is. It may still say on; nothing is captured while this machine is signed out. Fix the file, or delete it to reset: that also removes your pause and lists.`);
 	if (waiting.taken > 0) lines.push(`${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (waiting.incomplete) lines.push("Some turns sent before the off may still be saved. Once they are, you can forget them in the console.");
-	if (left === void 0 && !confirmed) lines.push(UNCONFIRMED);
+	if (left === void 0 && !confirmed) {
+		sayUnconfirmed(context.store);
+		lines.push(UNCONFIRMED);
+	}
 	lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
 	return lines.join("\n");
 }
@@ -1599,14 +1801,18 @@ async function runOff(targets, offs, dataDir) {
 			errors.push(error);
 		}
 	}
-	if (errors.length > 0) throw errors[0];
+	if (errors.length > 0) {
+		const live = errors.find(maybeLive);
+		if (live !== void 0) throw live;
+		throw said.some((text) => text.includes("Metaphor couldn't confirm the sign-in ended. End it in the console, under Agents & MCP.")) ? new OffNotNotedError(errors[0], false) : errors[0];
+	}
 	const command = host().command;
 	const turned = [capture ? "capture" : void 0, recall ? "recall" : void 0].filter((name) => name !== void 0);
 	const lines = [];
 	if (!targets.plain) lines.push(`Metaphor read an off in what you typed, so it turned off ${turned.join(" and ")}.`);
 	if (targets.pause === true) lines.push(capture ? "Capture is off, not paused: there is no timed pause yet, so what was waiting here is deleted." : "Recall is off, not paused: there is no timed pause yet.");
 	lines.push(...said);
-	if (!capture) lines.push(readControls(dataDir).on ? `Automatic capture is still on: ${command} off turns it off.` : "Automatic capture is off.");
+	if (!capture) lines.push(readControls(dataDir).on ? `${CAPTURE_ON} is still on: ${command} off turns it off.` : "Auto capture is off.");
 	if (offs.recall !== void 0 && recall === void 0) lines.push(offs.recall.on() ? `Recall before each prompt is still on: ${command} recall off turns it off.` : "Recall before each prompt is off.");
 	if (offs.recall === void 0 && targets.recallNamed) lines.push(`${host().product} has no recall to turn off.`);
 	if (capture) lines.push(`To turn capture back on, run ${command} allow.`);
@@ -1630,15 +1836,17 @@ const noDataText = () => NO_DATA;
 */
 const notKnownText = (stands, usage, turnedOff) => turnedOff === void 0 ? `${NOT_KNOWN}, so nothing changed. ${stands}\n\n${usage}` : `${NOT_KNOWN}. ${stands} ${turnedOff}\n\n${usage}`;
 /** Whether capture is on, in one line. */
-const standing = (dataDir) => `Automatic capture is ${readControls(dataDir).on ? "on" : "off"}.`;
+const standing = (dataDir) => readControls(dataDir).on ? `${CAPTURE_ON} is on.` : "Auto capture is off.";
 /**
-* The answer to an unexpected error: where capture stands now, and recall as `recall` says it
-* where the host has it. Never the error's own words, which could hold a path.
+* The answer to an unexpected `error`: where capture stands now, and recall as `recall` says it
+* where the host has it, and whether a sign-in may still be live. Never the error's own words, which
+* could hold a path.
 */
-const failedText = (dataDir, recall) => [
+const failedText = (dataDir, recall, error) => [
 	FAILED,
 	standing(dataDir),
 	recall,
+	...maybeLive(error) ? [UNCONFIRMED] : [],
 	`Run ${host().command} status to see more.`
 ].filter((part) => part !== void 0).join(" ");
 /** The exit code for what a command printed: 1 for words it doesn't know or an unexpected error. */
@@ -1719,6 +1927,7 @@ async function printAnswer(answer, out = process.stdout) {
 		out.write(`${text}\n`, (error) => resolve(error === void 0 || error === null));
 	});
 	for (const { line, done } of notices) done(wrote && text.includes(line));
+	if (wrote) await asideTold();
 	return wrote ? exitCodeOf(text) : 1;
 }
 
@@ -2002,6 +2211,7 @@ function recallAllowed(context, session, cwd) {
 }
 /** The question to ask for `text`, or undefined when it must not be sent. */
 function questionOf(text) {
+	if (holdsOthers(text)) return void 0;
 	const cleaned = clean(text, "user");
 	if (cleaned.kind !== "keep") return void 0;
 	return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");
@@ -2359,5 +2569,5 @@ async function recallWith(prompt, context) {
 	}
 }
 
-export { standing as $, cutLine as A, takeGrantLocks as At, heldText as B, signInNow as C, ALL_LOCKS as Ct, wasRefused as D, keepOne as Dt, usableGrant as E, endKept as Et, alreadyOnText as F, notKnownText as G, leftOutText as H, argsOf as I, recallOffText as J, offTargets as K, captureHeldText as L, printAnswer as M, UNCONFIRMED as N, within as O, probe as Ot, alreadyOnAloneText as P, signedInSinceText as Q, captureOffText as R, setRecall as S, claimNotice as St, stillSignedIn as T, RECALL_LOCK as Tt, noDataText as U, holdsOff as V, notDeletedText as W, runOff as X, runCommand as Y, setUpSinceText as Z, questionOf as _, readChecked as _t, addedBefore as a, unreadableText as at, recallTurnedOff as b, hookStatsHeader as bt, bounded as c, refusedText as ct, erasedOf as d, RECALL_CACHE_DIR as dt, tooLong as et, markRefused as f, cacheDir as ft, pruneCaches as g, posix as gt, pick as h, madeCacheDir as ht, REFRESH_MARGIN_MS as i, unreadText as it, fitLines as j, writeWhole as k, signInKept as kt, clearRefused as l, withoutNothingChanged as lt, noteAdded as m, discardCached as mt, RECALLED_TAG as n, turnCaptureOff as nt, ask as o, afterRefused as ot, marked as p, discard as pt, pageText as q, RECALL_DEADLINE_MS as r, turnCaptureOn as rt, blockOf as s, endRefused as st, EXPIRY_MARGIN_MS as t, tooLongText as tt, dropCache as u, disconnectCapture as ut, recallAllowed as v, BRIEF_OUTCOMES_FIELD as vt, startRefresh as w, LocksLostError as wt, recallWith as x, claimDroppedDaily as xt, recallOn as y, hookRunOf as yt, failedText as z };
+export { signedInSinceText as $, cutLine as A, keepOne as At, failedText as B, signInNow as C, claimDroppedDaily as Ct, wasRefused as D, OffNotNotedError as Dt, usableGrant as E, LocksLostError as Et, alreadyOnAloneText as F, endAside as Ft, notDeletedText as G, holdsOff as H, alreadyOnText as I, noteUnended as It, pageText as J, notKnownText as K, argsOf as L, putAside as Lt, printAnswer as M, probe as Mt, CAPTURE_ON as N, signInKept as Nt, within as O, RECALL_LOCK as Ot, UNCONFIRMED as P, takeGrantLocks as Pt, setUpSinceText as Q, captureHeldText as R, sayUnconfirmed as Rt, setRecall as S, hookStatsHeader as St, stillSignedIn as T, ALL_LOCKS as Tt, leftOutText as U, heldText as V, noDataText as W, runCommand as X, recallOffText as Y, runOff as Z, questionOf as _, madeCacheDir as _t, addedBefore as a, turnCaptureOn as at, recallTurnedOff as b, BRIEF_OUTCOMES_FIELD as bt, bounded as c, afterRefused as ct, erasedOf as d, withoutNothingChanged as dt, standing as et, markRefused as f, disconnectCapture as ft, pruneCaches as g, discardCached as gt, pick as h, discard as ht, REFRESH_MARGIN_MS as i, turnCaptureOff as it, fitLines as j, maybeLive as jt, writeWhole as k, endKept as kt, clearRefused as l, endRefused as lt, noteAdded as m, cacheDir as mt, RECALLED_TAG as n, tooLong as nt, ask as o, unreadText as ot, marked as p, RECALL_CACHE_DIR as pt, offTargets as q, RECALL_DEADLINE_MS as r, tooLongText as rt, blockOf as s, unreadableText as st, EXPIRY_MARGIN_MS as t, startNewChat as tt, dropCache as u, refusedText as ut, recallAllowed as v, posix as vt, startRefresh as w, claimNotice as wt, recallWith as x, hookRunOf as xt, recallOn as y, readChecked as yt, captureOffText as z };
 //# sourceMappingURL=recall.mjs.map

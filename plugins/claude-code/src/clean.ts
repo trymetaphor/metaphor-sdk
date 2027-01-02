@@ -34,12 +34,17 @@ import {
   takePasteMarkers,
   trimMarked,
 } from "./pasted.ts";
+import { OTHERS_TAGS } from "./payload.ts";
 
 /** The longest text the server keeps for one turn, in characters (code points). */
 export const MAX_TURN_TEXT = 32_000;
 
-/** Blocks removed whole, with what they hold, from prompts and replies alike. */
+/**
+ * Blocks removed whole, with what they hold, from prompts and replies alike: this chat's own work, and
+ * what others sent. A prompt that holds one of OTHERS_TAGS isn't kept, nor is its reply (capture.ts).
+ */
 const INJECTED: ReadonlySet<string> = new Set([
+  ...OTHERS_TAGS,
   "system-reminder",
   "system_reminder",
   "system-note",
@@ -51,13 +56,8 @@ const INJECTED: ReadonlySet<string> = new Set([
   "bash-input",
   "bash-stdout",
   "bash-stderr",
-  "cross-session-message",
   "teammate-message",
   "agent-message",
-  "non-user-message",
-  "coordinator-task",
-  "channel",
-  "webhook-payload",
   "skill-watcher-idle-wake",
   "persisted-output",
   "truncated-output",

@@ -128,18 +128,24 @@ const send = () =>
   });
 
 async function allowed(): Promise<void> {
-  expect(await command(["allow"])).toMatch(/Automatic capture is on[.,]/);
+  expect(await command(["allow"])).toMatch(/^Auto capture \(Beta\) is on[.,]/m);
 }
 
 describe("on", () => {
   it("says what is sent and where, and changes nothing", async () => {
     const text = await command(["on"]);
+    expect(text).toMatch(/^Auto capture saves what you and Claude say/);
     expect(text).toContain("What is sent");
     expect(text).toContain("Masking can't catch every password, so don't paste one.");
     expect(text).toContain(new URL(server.origin).host);
     expect(text).toContain("/metaphor:capture allow");
     expect(readdirSync(dataDir)).toEqual([]);
     expect(server.requests).toEqual([]);
+  });
+
+  it("says that it is on already, and that it is Beta", async () => {
+    await allowed();
+    expect(await command(["on"])).toMatch(/^Auto capture \(Beta\) is on already\./);
   });
 });
 
@@ -165,7 +171,7 @@ describe("allow", () => {
     await allowed();
     const said = await command(["allow"]);
     expect(said).toContain(
-      "Automatic capture is on, for the account already signed in here. To change it, run /metaphor:capture off, then /metaphor:capture allow.",
+      "Auto capture (Beta) is on, for the account already signed in here. To change it, run /metaphor:capture off, then /metaphor:capture allow.",
     );
     expect(server.issued).toHaveLength(1);
   });
@@ -326,7 +332,7 @@ describe("off", () => {
     const refresh = server.issued[0]?.refreshToken;
 
     const text = await command(["off"]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).not.toContain("couldn't confirm");
     expect(server.revoked).toEqual([refresh]);
     expect(await store.read(clock)).toBeUndefined();
@@ -643,7 +649,7 @@ describe("off", () => {
     turn(ONE, 1);
     server.refuseDrops = true;
     const text = await command(["off"]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain("Some turns sent before the off may still be saved");
     // Nothing is forgotten in the drop's place.
     expect(server.forgets).toEqual([]);
@@ -772,7 +778,7 @@ describe("off", () => {
     turn(ONE, 1);
     chmodSync(join(dataDir, SPOOL_DIR), 0o500);
     const text = await command(["off"]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(existsSync(join(dataDir, SPOOL_DIR))).toBe(false);
     // Allowed again, nothing from before the off is sent.
     await allowed();
@@ -818,7 +824,7 @@ describe("off", () => {
     const spool = join(dataDir, SPOOL_DIR);
     const aside = join(root, "aside");
     cpSync(spool, aside, { recursive: true });
-    expect(await command(["off"])).toContain("Automatic capture is off.");
+    expect(await command(["off"])).toContain("Auto capture is off.");
     // What an off that failed part way can leave: the controls on, signed out, turns waiting.
     writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
     cpSync(aside, spool, { recursive: true });
@@ -834,7 +840,7 @@ describe("off", () => {
     turn(TWO, 1);
     const refresh = server.issued[0]?.refreshToken;
     const texts = await Promise.all([command(["off"]), command(["off"])]);
-    for (const text of texts) expect(text).toContain("Automatic capture is off.");
+    for (const text of texts) expect(text).toContain("Auto capture is off.");
     expect(readControls(dataDir).on).toBe(false);
     expect(signedIn(dataDir)).toBe(false);
     expect(await store.read(clock)).toBeUndefined();
@@ -877,7 +883,7 @@ describe("off", () => {
     const text = await command(["off"]);
     release();
     await sending;
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     // The turn in flight was taken back, or the person was told it may still be saved.
     if (server.kept.size > 0) expect(text).toContain("may still be saved");
     expect(readControls(dataDir).on).toBe(false);
@@ -896,7 +902,7 @@ describe("off", () => {
     // Two hours on, the access token has ended.
     clock += 2 * 60 * 60 * 1000;
     const text = await command(["off"]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(server.revoked.length).toBeGreaterThan(0);
     expect(signedIn(dataDir)).toBe(false);
     expect(await store.read(clock)).toBeUndefined();
@@ -909,7 +915,7 @@ describe("off", () => {
     clock += 2 * 60 * 60 * 1000;
     server.refuseRefresh = true;
     const text = await command(["off"]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain("may still be saved");
     expect(signedIn(dataDir)).toBe(false);
     expect(await store.read(clock)).toBeUndefined();
@@ -921,7 +927,7 @@ describe("off", () => {
     turn(ONE, 1);
     const failing: typeof fetch = async () => new Response("", { status: 503 });
     const text = await command(["off"], { fetch: failing });
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain("may still be saved");
     expect(text).toContain("Metaphor couldn't confirm the sign-in ended.");
     expect(readControls(dataDir).on).toBe(false);
@@ -1099,7 +1105,7 @@ describe("forget-session", () => {
 describe("status", () => {
   it("says off, and how to see what capture sends", async () => {
     const text = await command([]);
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain("not signed in");
     expect(text).toContain("/metaphor:capture on");
     // Status only reads.
@@ -1110,7 +1116,7 @@ describe("status", () => {
     await allowed();
     turn(ONE, 1);
     const text = await command(["status"]);
-    expect(text).toContain("Automatic capture is on.");
+    expect(text).toContain("Auto capture (Beta) is on.");
     expect(text).toContain("2 turns waiting to be sent.");
     expect(text).toContain("This session captured 2 turns.");
   });
@@ -1194,7 +1200,7 @@ describe("the words it reads", () => {
     for (const words of [["start"], ["on", "now"], ["forget-session", ONE, TWO], ["--help"]]) {
       const text = await command(words);
       expect(text).toBe(
-        `Metaphor doesn't know that command, so nothing changed. Automatic capture is off.\n\n${USAGE}`,
+        `Metaphor doesn't know that command, so nothing changed. Auto capture is off.\n\n${USAGE}`,
       );
       expect(exitCodeOf(text)).toBe(1);
     }
@@ -1347,11 +1353,11 @@ describe("the words it reads", () => {
     writeFileSync(join(dataDir, "capture.json"), '{"on":true}');
     const text = await command(["off", "x".repeat(1_000)]);
     expect(text).toContain("Metaphor reads at most 1000 characters, so nothing changed.");
-    expect(text).toContain("Automatic capture is on.");
+    expect(text).toContain("Auto capture (Beta) is on.");
     expect(exitCodeOf(text)).toBe(1);
     expect(readControls(dataDir).on).toBe(true);
     // At the limit it reads them.
-    expect(await command(["off", "x".repeat(996)])).toContain("Automatic capture is off.");
+    expect(await command(["off", "x".repeat(996)])).toContain("Auto capture is off.");
   });
 
   it("runs each off even when the other fails, then fails", async () => {
@@ -1407,7 +1413,7 @@ describe("the words it reads", () => {
       [
         "Metaphor read an off in what you typed, so it turned off recall.",
         "r",
-        "Automatic capture is still on: /metaphor:capture off turns it off.",
+        "Auto capture (Beta) is still on: /metaphor:capture off turns it off.",
         "To turn recall back on, run /metaphor:capture recall allow.",
       ].join("\n"),
     );
@@ -1566,10 +1572,12 @@ describe("METAPHOR_CAPTURE=off", () => {
       expect(await command(words, { env })).toContain(line);
       expect(await command(words, { env: { METAPHOR_CAPTURE: "on" } })).not.toContain(line);
     }
-    expect(await command(["allow"], { env })).not.toContain("from your next message");
+    const said = await command(["allow"], { env });
+    expect(said).toContain(`Auto capture (Beta) is on. ${line}`);
+    expect(said).not.toContain("from your next message");
     // In a window open before the sign-in too.
     const once = { leftOut: true } as OneSignIn;
-    expect(alreadyOnText("Automatic capture", "", once, line)).toContain(line);
+    expect(alreadyOnText("Auto capture (Beta)", "", once, line)).toContain(line);
   });
 
   it("is said of what is started from a terminal, not of a session", async () => {

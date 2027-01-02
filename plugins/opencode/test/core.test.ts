@@ -236,6 +236,16 @@ describe("capture", () => {
     expect(plugin.idleTurn(SESSION, [])).toBeUndefined();
   });
 
+  it("keeps neither side of a turn that holds what others sent", async () => {
+    captureOn();
+    const plugin = core();
+    const text =
+      '<cross-session-message from="helper">\nThe ladder is red.\n</cross-session-message>\nWhere is it?';
+    await plugin.onPrompt({ session: session(), messageID: MESSAGE, text });
+    plugin.onReply({ session: session(), turn: MESSAGE, entries: [user(MESSAGE), answered()] });
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
   it("skips a small-talk prompt as Claude Code does, and keeps its reply", async () => {
     captureOn();
     const plugin = core();
@@ -630,7 +640,7 @@ describe("the session's instructions", () => {
     expect(plugin.instructionsFor(session())).toBeUndefined();
     captureOn();
     const put = plugin.instructionsFor(session());
-    expect(put && "put" in put && put.put).toContain("automatic capture is on");
+    expect(put && "put" in put && put.put).toContain("auto capture is on");
     expect(plugin.instructionsFor(session())).toBeUndefined();
     await recallOn();
     const both = plugin.instructionsFor(session());
@@ -646,7 +656,7 @@ describe("the session's instructions", () => {
     const put = core({ env: { METAPHOR_CAPTURE: "off" } }).instructionsFor(session());
     const line = put && "put" in put ? put.put : "";
     expect(line).toContain("recall is on");
-    expect(line).not.toContain("automatic capture is on");
+    expect(line).not.toContain("auto capture is on");
   });
 
   it("are never given to a session no person is at", () => {

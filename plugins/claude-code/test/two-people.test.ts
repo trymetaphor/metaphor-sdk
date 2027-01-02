@@ -267,7 +267,7 @@ describe("another person's `allow`, after Ben set up", () => {
     expect(await controls(on, ADAS, "100")).toContain("its page asks about everything again");
 
     const said = await as("ada", () => controls(words, ADAS, "100"));
-    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture.");
+    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture (Beta).");
     expect(await holders()).toEqual({ tools: "ada", recall: "ada", capture: "ada" });
     expect(new Set(live())).toEqual(new Set(["ada"]));
     // One page, for everything.
@@ -765,7 +765,7 @@ describe("a setup whose revokes the server doesn't confirm", () => {
     await as("ada", () => setup(ADAS, "100"));
     await controls("off capture", ADAS, "100");
     const said = await as("ben", () => controls("allow", BENS, "200", noRevoke(how)));
-    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture.");
+    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture (Beta).");
     expect(said).toContain(
       "Metaphor couldn't confirm it ended the last sign-in for the memory tools and auto recall. It is deleted here. Whoever made it can end it with Disconnect, in the console's Agents & MCP page.",
     );
@@ -982,7 +982,7 @@ describe("a command that finds another sign-in than setup's", () => {
       use: "capture",
       allow: "allow",
       wrong: "stauts",
-      stands: "Automatic capture is off.",
+      stands: "Auto capture is off.",
       ended:
         "The sign-in it had was not from this computer's last setup, so it was ended. Run /metaphor:capture allow to sign in again.",
     },
@@ -1041,7 +1041,7 @@ describe("a command that finds another sign-in than setup's", () => {
   it.each(cases)("a yes on the page says only what is on: $use", async ({ allow, ended }) => {
     await olderAllow(allow);
     const said = await as("ben", () => controls(allow, BENS, "200"));
-    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture.");
+    expect(said).toContain("Metaphor is on: memory tools, auto recall and auto capture (Beta).");
     expect(said).not.toContain(ended);
     expect(new Set(live())).toEqual(new Set(["ben"]));
   });

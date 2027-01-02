@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { disconnectCapture } from "../src/account.ts";
 import { handle, setCapture } from "../src/capture.ts";
 import { UNCONFIRMED } from "../src/command.ts";
 import { runControls } from "../src/controls.ts";
@@ -35,7 +36,7 @@ import { recallOn, setRecall } from "../src/recall.ts";
 import { refreshRecall } from "../src/refresh.ts";
 import { runSender } from "../src/sender.ts";
 import { runSetupCommand } from "../src/setup-command.ts";
-import { SIGNED_OUT, setupLine } from "../src/setup-line.ts";
+import { setupLine, signedOutText } from "../src/setup-line.ts";
 import { deleteSpool } from "../src/spool.ts";
 import {
   type Grant,
@@ -406,6 +407,14 @@ it.each(["off", "recall off"])(
   },
 );
 
+it("each off says it can't confirm while the entry file is damaged, with no note left too", async () => {
+  await setup("ada");
+  writeFileSync(join(dirOf("ada"), ENTRY_FILE), "");
+  for (let time = 0; time < 2; time += 1) {
+    expect((await setup("ada", ["off"])).split(UNCONFIRMED).length - 1).toBe(3);
+  }
+});
+
 describe("an off that doesn't find the sign-in made here", () => {
   /** Changes what the keychain keeps of one of Ada's uses, as a late command of another program does. */
   const change = (slot: Slot, to: (kept: Grant) => Grant | undefined): void => {
@@ -651,7 +660,7 @@ describe("after an update, a sign-in made with an earlier version", () => {
 
   it("is asked for once more, with one line, and what was typed before goes to nobody", async () => {
     for (const slot of OLDER_SLOTS) await olderAllow("ada", slot);
-    expect([line("ada"), line("ada")]).toEqual([SIGNED_OUT, undefined]);
+    expect([line("ada"), line("ada")]).toEqual([signedOutText(), undefined]);
     type("ada", "Ada's turn about the harbour");
     expect(await send("ada")).toEqual([]);
 
@@ -684,7 +693,7 @@ describe("after an update, a sign-in made with an earlier version", () => {
     expect(await controls("ada", words)).toContain("this machine is signed out");
     expect(server.revoked).toEqual([grant?.refreshToken]);
     expect(keychain.size).toBe(0);
-    expect(line("ada")).not.toBe(SIGNED_OUT);
+    expect(line("ada")).not.toBe(signedOutText());
   });
 
   it.each([
@@ -730,6 +739,29 @@ describe("after an update, a sign-in made with an earlier version", () => {
     for (const slot of OLDER_SLOTS) {
       expect(server.revoked).not.toContain((await sharedGrant(slot))?.refreshToken);
     }
+  });
+
+  it("is confirmed ended where there is no keychain, though its note names nobody", async () => {
+    const dataDir = dirOf("ada");
+    const grant = await signIn({
+      origin: server.origin,
+      open: browser(),
+      fetch: local,
+      scope: REQUESTED_SCOPE,
+    });
+    writeFileSync(join(dataDir, GRANT_FILE), JSON.stringify(grant), { mode: 0o600 });
+    writeFileSync(join(dataDir, OLDER_SIGNED_IN_FILE), "");
+    setCapture(dataDir, true);
+    const store = new GrantStore(dataDir, { system: undefined });
+    expect(store.notedFor()).toBe("");
+    const { confirmed } = await disconnectCapture(dataDir, {
+      store,
+      fetch: local,
+      sleep: async () => {},
+    });
+    expect(confirmed).toBe(true);
+    expect(server.revoked).toContain(grant.refreshToken);
+    expect(existsSync(join(dataDir, GRANT_FILE))).toBe(false);
   });
 
   it("goes on where there is no keychain, as it is in the folder's own file", async () => {

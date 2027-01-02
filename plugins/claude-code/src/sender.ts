@@ -52,6 +52,7 @@ import type { Fetch } from "./http.ts";
 import { pruneLedgers } from "./ledger.ts";
 import { originOf, PRODUCTION_ORIGIN, refresh, revoke } from "./oauth.ts";
 import { type Exclusions, isOff, readControls, turnedOff } from "./policy.ts";
+import { running } from "./running.ts";
 import { flush, heldKeys, httpSender, MAX_RETRY_AFTER_MS, type SendAnswer } from "./send.ts";
 import { signInMark, signInOf } from "./signed-in-since.ts";
 import {
@@ -226,16 +227,6 @@ function makeWith(path: string, text: string, id: string): boolean {
   }
 }
 
-/** Whether process `pid` is running. EPERM means it runs as someone else. */
-function running(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && Reflect.get(error, "code") === "EPERM";
-  }
-}
-
 /** Whether the process that wrote `file` has exited. Text it did not write never says so. */
 function died(file: LockFile): boolean {
   let pid: unknown;
@@ -245,7 +236,8 @@ function died(file: LockFile): boolean {
   } catch {
     return false;
   }
-  return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
+  // Text that names no process says nothing.
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && !running(pid);
 }
 
 /**
@@ -596,9 +588,10 @@ function paused(exclusions: Exclusions, now: number): boolean {
 }
 
 /**
- * Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant of another
- * sign-in than this folder's is ended first, or it would stay live with no one holding it. False,
- * with nothing more changed, once `lock` is lost: what is kept may then be a newer sign-in.
+ * Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant nothing
+ * here may use is ended first, or it would stay live with no one holding it: another sign-in than
+ * this folder's, or one a setup kept just before it was killed. False, with nothing more changed,
+ * once `lock` is lost: what is kept may then be a newer sign-in.
  */
 async function captureOff(
   dataDir: string,
@@ -607,7 +600,14 @@ async function captureOff(
   now: () => number,
   fetchFn: Fetch,
 ): Promise<boolean> {
-  const strays = (await store.refused(now())) ? (await store.readAll(now())).grants : [];
+  const usable = await readGrant(store, now());
+  // One the server refused, or for another host, is only deleted.
+  const strays =
+    usable === "unreadable"
+      ? []
+      : (await store.readAll(now())).grants.filter(
+          ({ refreshToken }) => refreshToken !== usable?.refreshToken,
+        );
   if (!lock.held()) return false;
   for (const stray of strays) await revoke(fetchFn, stray);
   if (!lock.held()) return false;

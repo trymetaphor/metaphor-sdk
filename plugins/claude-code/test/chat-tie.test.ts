@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runBackground } from "../src/background.ts";
 import { handle, setCapture } from "../src/capture.ts";
-import { ALLOW_PAGE, LEFT_OUT_CHAT, runCommand } from "../src/command.ts";
+import { ALLOW_PAGE, LEFT_OUT_CHAT, runCommand, startNewChat } from "../src/command.ts";
 import { type ControlsContext, runControls } from "../src/controls.ts";
 import { CLAUDE_CODE, type PromptId, type SessionId, spooled, useHost } from "../src/core.ts";
 import { RECALL_LOCK, TOOLS_LOCK } from "../src/grant-locks.ts";
@@ -36,7 +36,7 @@ import { runRecallCommand } from "../src/recall-command.ts";
 import { awaitVerdict, claimLate, dropLate } from "../src/recall-late.ts";
 import { runHook } from "../src/run.ts";
 import { runSender, STATE_FILE, sendBeforeReplaced, takeLock } from "../src/sender.ts";
-import { OTHER_CHATS, setUp, startNewChat, UNSENT_DELETED } from "../src/set-up.ts";
+import { OTHER_CHATS, setUp, UNSENT_DELETED } from "../src/set-up.ts";
 import {
   CHATS_DIR,
   joinChat,
@@ -234,7 +234,7 @@ describe("the page `allow` opens", () => {
     async (words) => {
       expect(await controls(words.replace("allow", "on"), OLD)).toContain(ALLOW_PAGE);
       const said = await controls(words, OLD);
-      expect(said).toContain("Metaphor is on: auto recall and auto capture.");
+      expect(said).toContain("Metaphor is on: auto recall and auto capture (Beta).");
       expect(said).toContain(OTHER_CHATS);
       expect(said).not.toMatch(/memory tools|metaphor:setup|Restart/);
       expect([slots(), pages(), live().length]).toEqual([["capture", "recall"], 1, 2]);
@@ -244,7 +244,7 @@ describe("the page `allow` opens", () => {
   );
 
   it.each([
-    { left: "recall", on: "auto capture", keeps: ["capture"], set: [true, false] },
+    { left: "recall", on: "auto capture (Beta)", keeps: ["capture"], set: [true, false] },
     { left: "capture", on: "auto recall", keeps: ["recall"], set: [false, true] },
   ])("lets the person leave $left off", async ({ left, on, keeps, set }) => {
     server.leftOff = [left];
@@ -315,7 +315,9 @@ describe("the page `allow` opens", () => {
   it("is the page for two where the mark can't be read and no tools were signed in", async () => {
     await controls("allow", OLD);
     writeFileSync(join(dataDir, SINCE_FILE), "{");
-    expect(await controls("allow", OLD)).toContain("Metaphor is on: auto recall and auto capture.");
+    expect(await controls("allow", OLD)).toContain(
+      "Metaphor is on: auto recall and auto capture (Beta).",
+    );
     expect([slots(), markedBy(dataDir)]).toEqual([["capture", "recall"], "allow"]);
     expect(live()).toHaveLength(2);
   });
@@ -381,7 +383,7 @@ describe("a chat, once `allow` has signed someone in", () => {
 
   it.each([
     { words: "allow", too: "Auto recall is on in this chat too." },
-    { words: "recall allow", too: "Auto capture is on in this chat too." },
+    { words: "recall allow", too: "Auto capture (Beta) is on in this chat too." },
   ])("with no tie goes on with no page once `$words` is run in it", async ({ words, too }) => {
     await controls("allow", OLD);
     const said = await controls(words, NEW);
@@ -417,7 +419,7 @@ describe("a chat, once `allow` has signed someone in", () => {
   it("started with METAPHOR_CAPTURE=off isn't told that capture is on", async () => {
     await controls("allow", OLD);
     const off = { env: { ...env(), METAPHOR_CAPTURE: "off" } };
-    expect(await controls("recall allow", NEW, off)).not.toContain("Auto capture is on");
+    expect(await controls("recall allow", NEW, off)).not.toContain("Auto capture (Beta) is on");
   });
 
   it("tied to another sign-in isn't moved by `allow` while one is kept", async () => {
@@ -1101,7 +1103,7 @@ describe("turns still waiting as another sign-in is made", () => {
     );
     const said =
       words === "allow" ? await controls("allow", OLD) : await controls("recall allow", OLD);
-    expect(said).toContain("Metaphor is on: auto recall and auto capture.");
+    expect(said).toContain("Metaphor is on: auto recall and auto capture (Beta).");
     expect(said).not.toContain(UNSENT_DELETED);
     expect(texts()).toEqual([asked]);
     // With that sign-in's token, before it ended.
@@ -1125,7 +1127,7 @@ describe("turns still waiting as another sign-in is made", () => {
       Response.json({ error: { code: "capture-off" } }, { status: 403 }),
     );
     const said = await controls("recall allow", OLD);
-    expect(said).toContain("Metaphor is on: auto recall and auto capture.");
+    expect(said).toContain("Metaphor is on: auto recall and auto capture (Beta).");
     expect(said).toContain(UNSENT_DELETED);
   });
 

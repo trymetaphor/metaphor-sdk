@@ -5,14 +5,14 @@
 //   src/recall-hook.ts a7faa7aaab4762d7b54fa4c7ee355b00323d1108
 //   src/run.ts c93ac21d7624a801f6f5e000d438c03c24ccbd85
 
-import { At as noteBegun, Gt as readRemotes, Kt as remotesNeeded, Mt as processStart, Nt as signInMark, Wt as readControls, X as handle, Xt as host, Y as dataDirOf, Zt as useHost, it as isSmallTalk, qt as remotesRootOf, ut as PLUGIN_VERSION } from "./sender.mjs";
-import { St as claimNotice, a as addedBefore, h as pick, kt as signInKept, m as noteAdded, mt as discardCached, p as marked, s as blockOf, u as dropCache, v as recallAllowed, x as recallWith, xt as claimDroppedDaily, y as recallOn } from "./recall.mjs";
-import { D as sessionIdOf, E as recallHookInputOf, T as otherAgentRan, l as count, w as hookInputOf } from "./spool.mjs";
+import { $ as handle, Ft as processStart, It as signInMark, Jt as readRemotes, Nt as noteBegun, Q as dataDirOf, Xt as remotesRootOf, Yt as remotesNeeded, en as host, pt as PLUGIN_VERSION, qt as readControls, st as isSmallTalk, tn as useHost } from "./sender.mjs";
+import { Ct as claimDroppedDaily, Nt as signInKept, a as addedBefore, gt as discardCached, h as pick, m as noteAdded, p as marked, s as blockOf, u as dropCache, v as recallAllowed, wt as claimNotice, x as recallWith, y as recallOn } from "./recall.mjs";
+import { A as hookInputOf, D as setupOffered, M as recallHookInputOf, N as sessionIdOf, j as otherAgentRan, l as count } from "./spool.mjs";
 import { n as BRIEF_NOTE } from "./brief.mjs";
 import { n as takeHookStats, r as wholeOf, t as recordHookRun } from "./hook-stats.mjs";
-import { A as takeCarry, T as readBrief, a as eraseChecks, c as newLateToken, f as LATE_DIR, g as dropCarry, h as currentGrantId, i as dropLate, l as noteTurn, n as claimLate, p as briefFailedAt, s as forgotten } from "./recall-late.mjs";
+import { E as readBrief, _ as dropCarry, a as eraseChecks, c as newLateToken, f as LATE_DIR, h as currentGrantId, i as dropLate, j as takeCarry, l as noteTurn, n as claimLate, p as briefFailedAt, s as forgotten } from "./recall-late.mjs";
 import { n as sessionContextOf } from "./session-context.mjs";
-import { a as setupLine, o as setupOffered } from "./setup-line.mjs";
+import { a as setupLine } from "./setup-line.mjs";
 import { i as pruneStale, n as dropTyped, o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";

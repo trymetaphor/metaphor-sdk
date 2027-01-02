@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { turnOff } from "./capture.ts";
 import { type DropResult, dropWaiting } from "./forget.ts";
-import { endKept, keepOne, type Left } from "./grant-locks.ts";
+import { endKept, keepOne, type Left, OffNotNotedError } from "./grant-locks.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { deleteLedgers } from "./ledger.ts";
 import { REQUESTED_SCOPE, type SignInOptions, signIn } from "./oauth.ts";
@@ -123,6 +123,6 @@ export async function disconnectCapture(
     ...(options.now ? { now: options.now } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });
-  if (notOff !== undefined) throw notOff.error;
+  if (notOff !== undefined) throw new OffNotNotedError(notOff.error, confirmed);
   return { confirmed, waiting, ...(left === undefined ? {} : { left }) };
 }

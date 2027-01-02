@@ -21,10 +21,8 @@ import { PROMPT_DEADLINE_MS } from "./prompt-wait.ts";
 import { recallOn } from "./recall.ts";
 import { recallStanding, runRecallCommand } from "./recall-command.ts";
 import { clearedAround, forgotten } from "./recall-late.ts";
-import { type SetUpContext, setUp } from "./set-up.ts";
+import { type SetUpContext, signInOnce } from "./set-up.ts";
 import { setupOffered } from "./setup-line.ts";
-import { joinChat, markedBy, mayUseSignIn } from "./signed-in-since.ts";
-import { recallSignedIn, toolsSignedIn } from "./token-store.ts";
 import { takeTyped } from "./typed.ts";
 
 export interface ControlsContext {
@@ -60,54 +58,26 @@ export async function runControls(
   const [verb = "", ...rest] = typed;
   const named = verb.toLowerCase();
   const { storeOf, origin, open } = context;
-  const once = (use: string) => {
-    if (storeOf === undefined) return {};
-    const command = `${use} allow`;
-    // Also where setup has run though it isn't offered now: it signed the memory tools in too.
-    // A mark that can't be read doesn't say, so the memory tools' own note does: left out, their
-    // sign-in would stay live with nothing here to use it.
-    const page = markedBy(dataDir);
-    const setup =
-      (context.setupOffered ?? setupOffered()) ||
-      page === "setup" ||
-      (page === "unreadable" && toolsSignedIn(dataDir));
-    return {
-      oneSignIn: {
-        setup,
-        change: setup ? "/metaphor:setup" : `${use} off, then ${command}`,
-        // Asked as it is said: another setup may end while the command runs.
-        get leftOut() {
-          return (
-            context.session !== undefined &&
-            !mayUseSignIn(dataDir, context.session, context.env ?? process.env)
-          );
-        },
-        get recalls() {
-          return recallOn(dataDir) && recallSignedIn(dataDir);
-        },
-        join: (under: string) =>
-          context.session !== undefined && joinChat(dataDir, context.session, under),
-        signIn: () =>
-          setUp({
-            dataDir,
-            session: context.session,
-            storeOf,
-            ...(setup ? {} : { tools: false }),
-            again: {
-              setUp: command,
-              recall: `${host().command} recall allow`,
-              capture: `${host().command} allow`,
+  const once = (use: string) =>
+    storeOf === undefined
+      ? {}
+      : {
+          oneSignIn: signInOnce(
+            {
+              dataDir,
+              session: context.session,
+              storeOf,
+              ...(context.env === undefined ? {} : { env: context.env }),
+              ...(origin === undefined ? {} : { origin }),
+              ...(open === undefined ? {} : { open }),
+              ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
+              ...(context.now === undefined ? {} : { now: context.now }),
+              ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
             },
-            ...(context.env === undefined ? {} : { env: context.env }),
-            ...(origin === undefined ? {} : { origin }),
-            ...(open === undefined ? {} : { open }),
-            ...(context.onNotice === undefined ? {} : { onNotice: context.onNotice }),
-            ...(context.now === undefined ? {} : { now: context.now }),
-            ...(context.fetch === undefined ? {} : { fetch: context.fetch }),
-          }),
-      },
-    };
-  };
+            use,
+            context.setupOffered ?? setupOffered(),
+          ),
+        };
   const recall = (recallWords: readonly string[]) =>
     runRecallCommand(recallWords, {
       dataDir,
@@ -198,7 +168,7 @@ export async function commandOutput(
       ...(onNotice === undefined || !mayBeRead(env) ? {} : { onNotice }),
       now,
     });
-  } catch {
-    return failedText(dataDir, recallStanding(dataDir));
+  } catch (error) {
+    return failedText(dataDir, recallStanding(dataDir), error);
   }
 }

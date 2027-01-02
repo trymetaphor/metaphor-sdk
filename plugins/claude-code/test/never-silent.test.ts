@@ -170,7 +170,7 @@ describe("the line about turns deleted unsent", () => {
     server.captureScript.push(() => capture403());
     expect(await send()).toBe("capture-off");
     say("a prompt typed while it is off");
-    expect(await command("allow")).toContain("Automatic capture is on");
+    expect(await command("allow")).toContain("Auto capture (Beta) is on");
     expect(droppedLine(dataDir)).toContain("1 captured turn was deleted here");
   });
 
@@ -298,7 +298,7 @@ describe("a sign-in that ends with nobody asking", () => {
     hooks.onWrite = async () => {
       clock += 4 * 60_000;
       await command("off", kept);
-      expect(await command("allow", kept)).toContain("Automatic capture is on");
+      expect(await command("allow", kept)).toContain("Auto capture (Beta) is on");
     };
     await send(kept);
     expect(kept.noted()).toBe(false);

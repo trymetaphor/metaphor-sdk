@@ -3,9 +3,9 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
 
-import { k as PRODUCTION_ORIGIN, lt as request, v as GrantStore } from "./sender.mjs";
-import { C as signInNow, E as usableGrant, O as within, c as bounded, d as erasedOf, f as markRefused, vt as BRIEF_OUTCOMES_FIELD, w as startRefresh, y as recallOn } from "./recall.mjs";
-import { C as noteSaysWhy, S as noteFirstGrantId, _ as forgetMark, h as currentGrantId, i as dropLate, m as clearRecallContent, o as erased, v as forgotSince, w as putBrief, x as noteBriefFailed, y as grantIdOf } from "./recall-late.mjs";
+import { M as PRODUCTION_ORIGIN, ft as request, v as GrantStore } from "./sender.mjs";
+import { C as signInNow, E as usableGrant, O as within, bt as BRIEF_OUTCOMES_FIELD, c as bounded, d as erasedOf, f as markRefused, w as startRefresh, y as recallOn } from "./recall.mjs";
+import { C as noteFirstGrantId, S as noteBriefFailed, T as putBrief, b as grantIdOf, h as currentGrantId, i as dropLate, m as clearRecallContent, o as erased, v as forgetMark, w as noteSaysWhy, y as forgotSince } from "./recall-late.mjs";
 
 // src/brief.ts
 /** Where the server serves the brief, on the MCP host. */

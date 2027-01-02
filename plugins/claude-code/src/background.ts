@@ -2,7 +2,8 @@
 // `node dist/background-main.mjs`. Claude Code starts each beside the event's own hook, with the
 // same input, and doesn't wait for it, so it does the slow work no prompt should wait on:
 //
-// - SessionStart: prunes conversations' old caches, and fetches a newer brief for the next
+// - SessionStart: prunes conversations' old caches, deletes the brief of a sign-in that isn't used
+//   any more, and fetches a newer brief for the next
 //   session (brief.ts) when the sign-in's cached one is old.
 // - UserPromptSubmit: runs the late recall the prompt hook named (recall-late.ts), and renews
 //   recall's sign-in when the prompt hook asked (refresh.ts).
@@ -23,7 +24,7 @@ import { takeHookStats } from "./hook-stats.ts";
 import { host } from "./host.ts";
 import { hookInputOf, otherAgentRan, recallHookInputOf } from "./payload.ts";
 import { pruneCaches, questionOf, recallAllowed, recallOn } from "./recall.ts";
-import { readBrief } from "./recall-cache.ts";
+import { dropBriefs, readBrief } from "./recall-cache.ts";
 import { awaitVerdict, type LateOutcome, runLate, type VerdictWait } from "./recall-late.ts";
 import { type RefreshOutcome, refreshRecall } from "./refresh.ts";
 import { noteBegun, processStart } from "./signed-in-since.ts";
@@ -137,6 +138,7 @@ class Work {
   async sessionStart(session: SessionId, cwd: string | undefined): Promise<BackgroundResult> {
     const now = this.#clock();
     pruneCaches(this.dataDir, now);
+    if (!recallSignedIn(this.dataDir)) dropBriefs(this.dataDir);
     const home = this.options.home ?? homedir();
     if (cwd === undefined) return {};
     if (!recallAllowed({ dataDir: this.dataDir, env: this.env, home, now }, session, cwd)) {

@@ -1,17 +1,17 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/one-allow.ts 6e7a194e1086d630e066bcff6595b50d16936042
-//   src/recall-command.ts 334c838991a4c0230881dbf3425c815e038d0df6
-//   src/set-up.ts 0ee88d0127533b3b8473f23b72252f8e914229f2
+//   src/one-allow.ts cb64cfdd9352eb2e60b9e24dea7c791bc5bd6201
+//   src/recall-command.ts e4de7f11603f0a47730ba27dddfe4fc9ea33cbc7
+//   src/set-up.ts a372859c97ee87a99dc43ea5e5d3e9623fb4bb33
 
-import { At as takeGrantLocks, B as heldText, Ct as ALL_LOCKS, Dt as keepOne, Et as endKept, F as alreadyOnText, G as notKnownText, H as leftOutText, J as recallOffText, L as captureHeldText, N as UNCONFIRMED, Ot as probe, P as alreadyOnAloneText, Q as signedInSinceText, R as captureOffText, S as setRecall, Tt as RECALL_LOCK, V as holdsOff, W as notDeletedText, Z as setUpSinceText, at as unreadableText, ct as refusedText, dt as RECALL_CACHE_DIR, lt as withoutNothingChanged, ot as afterRefused, q as pageText, r as RECALL_DEADLINE_MS, rt as turnCaptureOn, st as endRefused, ut as disconnectCapture, wt as LocksLostError, y as recallOn } from "./recall.mjs";
+import { $ as signedInSinceText, At as keepOne, Dt as OffNotNotedError, Et as LocksLostError, F as alreadyOnAloneText, Ft as endAside, G as notDeletedText, H as holdsOff, I as alreadyOnText, It as noteUnended, J as pageText, K as notKnownText, Lt as putAside, Mt as probe, N as CAPTURE_ON, Ot as RECALL_LOCK, P as UNCONFIRMED, Pt as takeGrantLocks, Q as setUpSinceText, R as captureHeldText, Rt as sayUnconfirmed, S as setRecall, Tt as ALL_LOCKS, U as leftOutText, V as heldText, Y as recallOffText, at as turnCaptureOn, ct as afterRefused, dt as withoutNothingChanged, ft as disconnectCapture, kt as endKept, lt as endRefused, pt as RECALL_CACHE_DIR, r as RECALL_DEADLINE_MS, st as unreadableText, tt as startNewChat, ut as refusedText, y as recallOn, z as captureOffText } from "./recall.mjs";
 import { r as refreshBrief } from "./brief.mjs";
-import { A as RECALL_REQUESTED_SCOPE, B as pkcePair, E as recallSignedIn, F as authorizeUrl, Ft as toolsServeAll, G as saidNo, H as register, Ht as captureEnvOff, I as discover, J as openBrowser, Jt as signedIn, K as signIn, L as exchange, M as REQUESTED_SCOPE, N as SIGN_IN_TIMEOUT_MS, Nt as signInMark, O as CAPTURE_SCOPE, P as answerIn, Pt as tiesFolder, Q as turnOff, R as newState, St as CHATS_DIR, U as resourceOf, W as revoke, Wt as readControls, Xt as host, _ as GrantReplacedError, ct as CaptureError, et as forgetTold, ft as deleteLedgers, jt as noteNotKept, k as PRODUCTION_ORIGIN, kt as mayUseTools, p as sendBeforeReplaced, q as listenLoopback, rt as toldLine, tt as markTold, v as GrantStore, wt as markSignIn, y as GrantUnreadableError, z as originOf$1 } from "./sender.mjs";
-import { D as recallContentGone, T as readBrief, i as dropLate, j as useGrantId, m as clearRecallContent, y as grantIdOf } from "./recall-late.mjs";
+import { $t as agentSetup, B as exchange, Dt as markSignIn, Et as joinChat, F as REQUESTED_SCOPE, G as register, Gt as captureEnvOff, H as originOf$1, I as SIGN_IN_TIMEOUT_MS, It as signInMark, J as saidNo, K as resourceOf, L as answerIn, Lt as tiesFolder, M as PRODUCTION_ORIGIN, Mt as mayUseTools, N as RECALL_REQUESTED_SCOPE, O as recallSignedIn, Pt as noteNotKept, R as authorizeUrl, Rt as toolsServeAll, Tt as CHATS_DIR, U as pkcePair, V as newState, X as listenLoopback, Y as signIn, Z as openBrowser, Zt as signedIn, _ as GrantReplacedError, dt as CaptureError, en as host, ht as deleteLedgers, it as markTold, j as CAPTURE_SCOPE, jt as mayUseSignIn, k as toolsSignedIn, kt as markedBy, ot as toldLine, p as sendBeforeReplaced, q as revoke, qt as readControls, rt as forgetTold, tt as turnOff, v as GrantStore, y as GrantUnreadableError, z as discover } from "./sender.mjs";
+import { E as readBrief, M as useGrantId, O as recallContentGone, b as grantIdOf, i as dropLate, m as clearRecallContent } from "./recall-late.mjs";
 import { S as waitingHere, d as deleteSpool, h as forgetDropped } from "./spool.mjs";
 import { t as captureOn } from "./session-context.mjs";
-import { c as toolsOwner, n as noteSetUp, r as noteSignedIn, s as ownTools } from "./setup-line.mjs";
+import { n as noteSetUp, o as ownTools, r as noteSignedIn, s as toolsOwner } from "./setup-line.mjs";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 
@@ -163,7 +163,7 @@ async function allow(context) {
 	const joined = mark !== void 0 && once?.join(mark) === true;
 	const captures = readControls(dataDir).on && signedIn(dataDir);
 	const held = heldText(dataDir, void 0, now());
-	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? ["Auto capture is on in this chat too."] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
+	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? [`${CAPTURE_ON} is on in this chat too.`] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {
@@ -179,7 +179,10 @@ async function off(context) {
 	}
 	if (left !== void 0) return `Recall is off. ${notDeletedText(left, again)}`;
 	const lines = ["Recall is off, and this machine is signed out of recall."];
-	if (!confirmed) lines.push(UNCONFIRMED);
+	if (!confirmed) {
+		sayUnconfirmed(context.store);
+		lines.push(UNCONFIRMED);
+	}
 	return lines.join("\n");
 }
 /** Turns recall off, and ends its sign-in. */
@@ -208,7 +211,7 @@ async function endRecall(context) {
 			if (notOff === void 0 && recallOn(dataDir)) setRecall(dataDir, false);
 		}
 	});
-	if (notOff !== void 0) throw notOff.error;
+	if (notOff !== void 0) throw new OffNotNotedError(notOff.error, off.confirmed);
 	return off;
 }
 /** What `recall …` prints for `words`, the words after `recall`. */
@@ -266,6 +269,8 @@ const REMOVED = [
 	"tools"
 ];
 const wantedOf = ({ tools }) => GRANTS.filter(({ slot }) => tools !== false || slot !== "tools");
+/** Whether a swap that failed is known to have left no sign-in at the server. */
+const noneGiven = (error) => error instanceof CaptureError && /^exchange-|-not-granted$/.test(error.code) && !error.maybeLive;
 /**
 * Signs the person in through one page and returns a grant for each thing they allowed. Throws a
 * CaptureError when they say no, the time runs out or the server refuses: `scope-not-served` is a
@@ -345,13 +350,22 @@ async function signInAll(options = {}) {
 		for (const { slot, required } of wanted) {
 			const found = codes.get(slot);
 			if (found === void 0) continue;
-			got.set(slot, await exchange(fetchFn, origin, metadata, {
-				clientId,
-				...found,
-				redirectUri,
-				now: now(),
-				required
-			}));
+			options.aside?.asking(slot, clientId);
+			let grant;
+			try {
+				grant = await exchange(fetchFn, origin, metadata, {
+					clientId,
+					...found,
+					redirectUri,
+					now: now(),
+					required
+				});
+			} catch (error) {
+				if (noneGiven(error)) await options.aside?.refused(slot);
+				throw error;
+			}
+			got.set(slot, grant);
+			await options.aside?.got(slot, grant);
 		}
 		const tools = got.get("tools");
 		const recall = got.get("recall");
@@ -364,12 +378,14 @@ async function signInAll(options = {}) {
 			...capture === void 0 ? {} : { capture }
 		};
 	} catch (error) {
-		await revokeEach(fetchFn, [...got.values()]);
+		await revokeEach(fetchFn, [...got.values()], options.aside);
 		throw error;
 	}
 }
-async function revokeEach(fetchFn, grants) {
-	await Promise.all(grants.map((grant) => revoke(fetchFn, grant)));
+async function revokeEach(fetchFn, grants, aside) {
+	await Promise.all(grants.map(async (grant) => {
+		if (await revoke(fetchFn, grant)) await aside?.settled(grant);
+	}));
 }
 /** Where each grant is kept. The first asked for warns: its warning speaks for them all. */
 function storesOf(dataDir, options) {
@@ -407,7 +423,7 @@ async function keepAll(dataDir, grants, options = {}) {
 	try {
 		return await swapAll(dataDir, fresh, storeOf, options);
 	} catch (error) {
-		await revokeEach(options.fetch ?? fetch, fresh.map(({ grant }) => grant));
+		await revokeEach(options.fetch ?? fetch, fresh.map(({ grant }) => grant), options.aside);
 		for (const { grant, store } of fresh) await store.removeEnded(grant);
 		throw error;
 	}
@@ -447,7 +463,11 @@ async function swapAll(dataDir, fresh, storeOf, options) {
 		dropLate(dataDir);
 		forgetTold(dataDir);
 		options.onMarked?.();
-		const confirmed = await Promise.all(old.map(({ grant }) => revoke(options.fetch ?? fetch, grant)));
+		const confirmed = await Promise.all(old.map(async ({ slot, grant }) => {
+			const ended = await revoke(options.fetch ?? fetch, grant);
+			if (!ended) noteUnended(storeOf(slot), grant.clientId, now());
+			return ended;
+		}));
 		unconfirmed = GRANTS.map(({ slot }) => slot).filter((slot) => old.some((each, at) => each.slot === slot && confirmed[at] !== true));
 		try {
 			for (const slot of removed) await removeFor(storeOf(slot), now(), locks);
@@ -543,7 +563,51 @@ async function connectAll(dataDir, options = {}) {
 	const now = options.now ?? Date.now;
 	const storeOf = storesOf(dataDir, options);
 	for (const { slot } of wantedOf(options)) if ((await storeOf(slot).readAll(now())).unreadable) throw new CaptureError("keychain-locked");
-	const grants = await signInAll(options);
+	for (const { slot } of GRANTS) await endAside(storeOf(slot), now(), options);
+	const waiting = /* @__PURE__ */ new Map();
+	const slots = /* @__PURE__ */ new Map();
+	const settle = async (slot) => {
+		if (slot === void 0) return;
+		await waiting.get(slot)?.settled();
+		waiting.delete(slot);
+	};
+	const aside = {
+		asking: (slot, clientId) => {
+			waiting.set(slot, putAside(storeOf(slot), clientId, now()));
+		},
+		got: async (slot, grant) => {
+			slots.set(grant, slot);
+			await waiting.get(slot)?.got(grant);
+		},
+		refused: settle,
+		settled: (grant) => settle(slots.get(grant))
+	};
+	try {
+		const grants = await signInAll({
+			...options,
+			aside
+		});
+		const unconfirmed = await keepAnswered(dataDir, grants, {
+			...options,
+			aside
+		});
+		for (const slot of [...waiting.keys()]) await settle(slot);
+		const lost = [];
+		for (const { slot } of GRANTS) if (!await endAside(storeOf(slot), now(), {
+			...options,
+			last: true
+		})) lost.push(slot);
+		return {
+			...grants,
+			unconfirmed: [.../* @__PURE__ */ new Set([...unconfirmed, ...lost])]
+		};
+	} catch (error) {
+		for (const each of waiting.values()) each.left();
+		throw error;
+	}
+}
+/** Runs `beforeKeep`, then keeps `grants`. */
+async function keepAnswered(dataDir, grants, options) {
 	try {
 		await options.beforeKeep?.(grants);
 	} catch (error) {
@@ -551,21 +615,46 @@ async function connectAll(dataDir, options = {}) {
 			grants.tools,
 			grants.recall,
 			grants.capture
-		].filter((grant) => grant !== void 0));
+		].filter((grant) => grant !== void 0), options.aside);
 		throw error;
 	}
-	const unconfirmed = await keepAll(dataDir, grants, options);
-	return {
-		...grants,
-		unconfirmed
-	};
+	return keepAll(dataDir, grants, options);
 }
 
 // src/set-up.ts
 /** How long it waits for the browser: under the two minutes Claude Code gives a skill's command. */
 const SET_UP_TIMEOUT_MS = 1e5;
-/** Brings the tools' connection up to date in a session already open. */
-const RECONNECT_COMMAND = "/mcp reconnect plugin:metaphor:metaphor";
+/**
+* The one sign-in, as the controls for `use` go through it, such as `/metaphor:capture recall`.
+* `offered` says whether setup is offered here.
+*/
+function signInOnce(context, use, offered) {
+	const { dataDir, session, env = process.env } = context;
+	const command = `${use} allow`;
+	const page = markedBy(dataDir);
+	const setup = offered || page === "setup" || page === "unreadable" && toolsSignedIn(dataDir);
+	return {
+		setup,
+		change: setup ? agentSetup().command : `${use} off, then ${command}`,
+		get leftOut() {
+			return session !== void 0 && !mayUseSignIn(dataDir, session, env);
+		},
+		noChat: session === void 0,
+		get recalls() {
+			return recallOn(dataDir) && recallSignedIn(dataDir);
+		},
+		join: (under) => session !== void 0 && joinChat(dataDir, session, under),
+		signIn: () => setUp({
+			...context,
+			...setup ? {} : { tools: false },
+			again: {
+				setUp: command,
+				recall: `${host().command} recall allow`,
+				capture: `${host().command} allow`
+			}
+		})
+	};
+}
 const failedTexts = (command) => ({
 	"sign-in-timed-out": `The sign-in didn't finish in time. Run ${command} again.`,
 	"sign-in-closed": `The sign-in didn't finish. Run ${command} again.`,
@@ -583,22 +672,16 @@ const failedTexts = (command) => ({
 	"metadata-unavailable": "Metaphor couldn't be reached. Nothing has changed. Try again later."
 });
 const FAILED_OTHERWISE = "The sign-in failed, so nothing has changed.";
-/** Ends a sign-in Claude Code itself made from `/mcp`, before setup. */
-const LOGOUT_COMMAND = "claude mcp logout plugin:metaphor:metaphor";
-/** A new sign-in is for the window it was made in and those started after it. */
-const RESTART_OTHERS = "Restart any other Claude Code window that is open. Until then it recalls and saves nothing.";
-/** The same where the memory tools can't tell which windows started after setup. */
-const RESTART_OTHERS_FIRST = "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+/** How the new sign-in stands in the window setup ran in, and in others. */
+const signedInNow = ({ dataDir, env }, tools) => ({
+	tools,
+	here: tools && mayUseTools(dataDir, env ?? process.env),
+	everywhere: toolsServeAll(dataDir)
+});
 /** What `allow` says of the chats open since before it, which its sign-in isn't for. */
 const OTHER_CHATS = "Any other chat that is open recalls and saves nothing. Type /clear there, or start a new chat.";
-/** The same where it can't tell which chat it runs in, as in a terminal. */
-const startNewChat = () => `${host().newChat} to use it.`;
-/** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
-const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
 /** Said when turns typed under the last sign-in couldn't be sent before it ended, or weren't to be. */
 const UNSENT_DELETED = "Messages still waiting here were deleted. They won't be sent again.";
-/** How to use the memory tools in the window setup ran in. */
-const hereText = ({ dataDir, env }) => mayUseTools(dataDir, env ?? process.env) ? `To use the memory tools in this session, run ${RECONNECT_COMMAND}.` : "To use the memory tools in this window, restart Claude Code.";
 /** Said when nothing setup kept is still there as it ends. */
 const endedElsewhere = (command) => `Metaphor was turned off or set up in another session meanwhile, so this sign-in has ended. Run ${command} to sign in again.`;
 const SLOTS = [
@@ -639,7 +722,11 @@ async function setUp(context) {
 		if (left !== void 0) notDeleted.push(slot);
 		else if (!confirmed) notEnded.push(slot);
 	};
-	const unconfirmed = (rest) => unconfirmedText(SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot)));
+	const unconfirmed = (rest) => {
+		const slots = SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot));
+		for (const slot of slots) sayUnconfirmed(storeOf(slot));
+		return unconfirmedText(slots);
+	};
 	let turningOff = false;
 	let unsentDeleted = false;
 	try {
@@ -703,7 +790,7 @@ async function setUp(context) {
 			lines.push(`${listed(leftOff)} ${are} off, as you chose on the page.`);
 		}
 		if (notDeleted.length > 0) {
-			const offs = withTools ? ["/metaphor:setup off"] : notDeleted.map((slot) => `${host().command} ${slot === "recall" ? "recall off" : "off"}`);
+			const offs = withTools ? [`${agentSetup().command} off`] : notDeleted.map((slot) => `${host().command} ${slot === "recall" ? "recall off" : "off"}`);
 			lines.push(`The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. ${listed(offs)} ${offs.length === 1 ? "ends" : "end"} it.`);
 		}
 		lines.push(...unconfirmed(error instanceof SignedOutError ? error.unconfirmed : []));
@@ -727,12 +814,17 @@ async function setUp(context) {
 	const recall = recallHeld && recallOn(dataDir);
 	const capture = captureHeld && readControls(dataDir).on;
 	if (!tools && !recall && !capture) return [endedElsewhere(again.setUp), ...unconfirmed(grants.unconfirmed)].join("\n");
-	const lines = [`Metaphor is on: ${listed([
+	const names = [
 		...tools ? ["memory tools"] : [],
 		...recall ? ["auto recall"] : [],
-		...capture ? ["auto capture"] : []
-	])}.${tools ? ` ${hereText(context)}` : ""}`];
-	lines.push(!withTools ? context.session === void 0 ? startNewChat() : OTHER_CHATS : toolsServeAll(dataDir) ? RESTART_OTHERS_FIRST : RESTART_OTHERS, ...unconfirmed(grants.unconfirmed), ...claudes ? [OLD_TOOLS_SIGN_IN] : []);
+		...capture ? ["auto capture (Beta)"] : []
+	];
+	const start = withTools ? agentSetup().startUsing(signedInNow(context, tools)) : {
+		same: "",
+		next: context.session === void 0 ? startNewChat() : OTHER_CHATS
+	};
+	const lines = [`Metaphor is on: ${listed(names)}.${start.same}`];
+	lines.push(start.next, ...unconfirmed(grants.unconfirmed), ...claudes ? [agentSetup().endOld] : []);
 	if (withTools && !tools) lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);
 	if (unsentDeleted) lines.push(UNSENT_DELETED);
 	if (!recall) lines.push(recallOffText(again.recall));
@@ -788,5 +880,5 @@ async function captureOff(context) {
 	};
 }
 
-export { runRecallCommand as a, recallStanding as i, OLD_TOOLS_SIGN_IN as n, setUp as r, LOGOUT_COMMAND as t };
+export { runRecallCommand as i, signInOnce as n, recallStanding as r, setUp as t };
 //# sourceMappingURL=set-up.mjs.map

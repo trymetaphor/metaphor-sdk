@@ -596,7 +596,7 @@ describe("the session's instructions", () => {
       sessionID: SESSION,
       key: METADATA_KEY,
     });
-    expect(host.instructions[0]?.value).toContain("automatic capture is on");
+    expect(host.instructions[0]?.value).toContain("auto capture is on");
     rmSync(join(dataDir, "capture.json"));
     await host.hooks.prompt?.(prompt());
     expect(host.instructions[1]).toEqual({ op: "remove", sessionID: SESSION, key: METADATA_KEY });

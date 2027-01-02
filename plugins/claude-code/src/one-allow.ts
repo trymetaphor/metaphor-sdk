@@ -18,6 +18,7 @@
 // Nothing here turns recall or capture on: set-up.ts does, as the person left the page.
 
 import { join } from "node:path";
+import { endAside, noteUnended, type PutAside, putAside } from "./aside.ts";
 import {
   ALL_LOCKS,
   type GrantLocks,
@@ -93,6 +94,10 @@ export interface Uses {
 const wantedOf = ({ tools }: Uses): typeof GRANTS =>
   GRANTS.filter(({ slot }) => tools !== false || slot !== "tools");
 
+/** Whether a swap that failed is known to have left no sign-in at the server. */
+const noneGiven = (error: unknown): boolean =>
+  error instanceof CaptureError && /^exchange-|-not-granted$/.test(error.code) && !error.maybeLive;
+
 /**
  * What the person allowed. The memory tools come with every yes where they were asked for; the
  * others may be left off.
@@ -111,12 +116,26 @@ interface Asked {
 }
 
 /**
+ * What is told of each new grant, so one that is neither kept nor ended can be ended later
+ * (aside.ts).
+ */
+interface Aside {
+  /** The server is asked for it next. A kill from here on, or a lost answer, may leave it live. */
+  readonly asking: (slot: Slot, clientId: string) => void;
+  readonly got: (slot: Slot, grant: Grant) => Promise<void>;
+  /** The server gave none. */
+  readonly refused: (slot: Slot) => Promise<void>;
+  /** The grant is kept for good, or the server has confirmed that it ended it. */
+  readonly settled: (grant: Grant) => Promise<void>;
+}
+
+/**
  * Signs the person in through one page and returns a grant for each thing they allowed. Throws a
  * CaptureError when they say no, the time runs out or the server refuses: `scope-not-served` is a
  * server from before the recall scope. Every grant got before a failure is revoked.
  */
 export async function signInAll(
-  options: Omit<SignInOptions, "scope"> & Uses = {},
+  options: Omit<SignInOptions, "scope"> & Uses & { readonly aside?: Aside } = {},
 ): Promise<Grants> {
   const wanted = wantedOf(options);
   const fetchFn = options.fetch ?? fetch;
@@ -196,16 +215,22 @@ export async function signInAll(
     for (const { slot, required } of wanted) {
       const found = codes.get(slot);
       if (found === undefined) continue;
-      got.set(
-        slot,
-        await exchange(fetchFn, origin, metadata, {
+      options.aside?.asking(slot, clientId);
+      let grant: Grant;
+      try {
+        grant = await exchange(fetchFn, origin, metadata, {
           clientId,
           ...found,
           redirectUri,
           now: now(),
           required,
-        }),
-      );
+        });
+      } catch (error) {
+        if (noneGiven(error)) await options.aside?.refused(slot);
+        throw error;
+      }
+      got.set(slot, grant);
+      await options.aside?.got(slot, grant);
     }
     const tools = got.get("tools");
     const recall = got.get("recall");
@@ -219,13 +244,21 @@ export async function signInAll(
       ...(capture === undefined ? {} : { capture }),
     };
   } catch (error) {
-    await revokeEach(fetchFn, [...got.values()]);
+    await revokeEach(fetchFn, [...got.values()], options.aside);
     throw error;
   }
 }
 
-async function revokeEach(fetchFn: Fetch, grants: readonly Grant[]): Promise<void> {
-  await Promise.all(grants.map((grant) => revoke(fetchFn, grant)));
+async function revokeEach(
+  fetchFn: Fetch,
+  grants: readonly Grant[],
+  aside: Aside | undefined,
+): Promise<void> {
+  await Promise.all(
+    grants.map(async (grant) => {
+      if (await revoke(fetchFn, grant)) await aside?.settled(grant);
+    }),
+  );
 }
 
 export interface KeepOptions extends Uses {
@@ -247,6 +280,7 @@ export interface KeepOptions extends Uses {
   readonly onKept?: () => void;
   /** Overrides where each grant is kept, for tests. */
   readonly storeOf?: (slot: Slot) => GrantStore;
+  readonly aside?: Aside;
 }
 
 /** Where each grant is kept. The first asked for warns: its warning speaks for them all. */
@@ -299,6 +333,7 @@ export async function keepAll(
     await revokeEach(
       options.fetch ?? fetch,
       fresh.map(({ grant }) => grant),
+      options.aside,
     );
     // One that was kept before the failure would pass for a sign-in that works.
     for (const { grant, store } of fresh) await store.removeEnded(grant);
@@ -361,7 +396,12 @@ async function swapAll(
     // Revoked first: one removed first would stay live, with nothing here to end it by, if the
     // process died between the two.
     const confirmed = await Promise.all(
-      old.map(({ grant }) => revoke(options.fetch ?? fetch, grant)),
+      old.map(async ({ slot, grant }) => {
+        const ended = await revoke(options.fetch ?? fetch, grant);
+        // Said by the next setup or off, where this one is killed before it says so.
+        if (!ended) noteUnended(storeOf(slot), grant.clientId, now());
+        return ended;
+      }),
     );
     unconfirmed = GRANTS.map(({ slot }) => slot).filter((slot) =>
       old.some((each, at) => each.slot === slot && confirmed[at] !== true),
@@ -485,16 +525,57 @@ export async function connectAll(
   for (const { slot } of wantedOf(options)) {
     if ((await storeOf(slot).readAll(now())).unreadable) throw new CaptureError("keychain-locked");
   }
-  const grants = await signInAll(options);
+  // Best effort: what a setup that is gone left live. One the server doesn't confirm waits.
+  for (const { slot } of GRANTS) await endAside(storeOf(slot), now(), options);
+  const waiting = new Map<Slot, PutAside>();
+  const slots = new Map<Grant, Slot>();
+  const settle = async (slot: Slot | undefined): Promise<void> => {
+    if (slot === undefined) return;
+    await waiting.get(slot)?.settled();
+    waiting.delete(slot);
+  };
+  const aside: Aside = {
+    asking: (slot, clientId) => {
+      waiting.set(slot, putAside(storeOf(slot), clientId, now()));
+    },
+    got: async (slot, grant) => {
+      slots.set(grant, slot);
+      await waiting.get(slot)?.got(grant);
+    },
+    refused: settle,
+    settled: (grant) => settle(slots.get(grant)),
+  };
+  try {
+    const grants = await signInAll({ ...options, aside });
+    const unconfirmed = await keepAnswered(dataDir, grants, { ...options, aside });
+    for (const slot of [...waiting.keys()]) await settle(slot);
+    // Asked again now that there is an answer to say it in: a setup that fails leaves it for the next.
+    const lost: Slot[] = [];
+    for (const { slot } of GRANTS) {
+      if (!(await endAside(storeOf(slot), now(), { ...options, last: true }))) lost.push(slot);
+    }
+    return { ...grants, unconfirmed: [...new Set([...unconfirmed, ...lost])] };
+  } catch (error) {
+    for (const each of waiting.values()) each.left();
+    throw error;
+  }
+}
+
+/** Runs `beforeKeep`, then keeps `grants`. */
+async function keepAnswered(
+  dataDir: string,
+  grants: Grants,
+  options: KeepOptions & { readonly beforeKeep?: (grants: Grants) => Promise<void> },
+): Promise<readonly Slot[]> {
   try {
     await options.beforeKeep?.(grants);
   } catch (error) {
     await revokeEach(
       options.fetch ?? fetch,
       [grants.tools, grants.recall, grants.capture].filter((grant) => grant !== undefined),
+      options.aside,
     );
     throw error;
   }
-  const unconfirmed = await keepAll(dataDir, grants, options);
-  return { ...grants, unconfirmed };
+  return keepAll(dataDir, grants, options);
 }

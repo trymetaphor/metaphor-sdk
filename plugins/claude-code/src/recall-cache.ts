@@ -477,6 +477,15 @@ export function putBrief(
   return true;
 }
 
+/**
+ * Deletes every brief kept. For a machine signed out of recall, where none is shown again: an
+ * update can sign it out with no command that clears them.
+ */
+export function dropBriefs(dataDir: string): void {
+  const root = cacheDir(dataDir);
+  if (root !== undefined) discard(join(root, BRIEF_DIR));
+}
+
 /** A brief as kept: its lines and when they were fetched. */
 export interface Brief {
   readonly lines: string[];

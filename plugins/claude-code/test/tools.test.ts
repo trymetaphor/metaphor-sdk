@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { asideLeft } from "../src/aside.ts";
 import { claimSpend, type Grant, GrantStore, takeLock } from "../src/core.ts";
 import { TOOLS_LOCK } from "../src/grant-locks.ts";
 import { SIGNED_OUT_TOKEN, toolsHeaders } from "../src/headers.ts";
 import { CLAUDE_CODE, useHost } from "../src/host.ts";
 import { markSignIn, SINCE_FILE } from "../src/signed-in-since.ts";
 import type { Backend } from "../src/token-store.ts";
-import { renewTools, toolsToken } from "../src/tools.ts";
+import { REFUSED_ENV, refusedIn, renewTools, toolsToken } from "../src/tools.ts";
 import { OWNER_FILE, ownTools, toolsOwner } from "../src/tools-owner.ts";
 import { j } from "./recall-fixtures.ts";
 
@@ -281,6 +282,41 @@ async function token(renewal?: () => Promise<unknown>): Promise<{ got?: string; 
   });
   return { ...(got === undefined ? {} : { got }), started };
 }
+
+describe("a token the server refused before its end", () => {
+  const until = NOW + HOUR;
+  const again = (refused?: number) =>
+    renewTools({
+      dataDir,
+      store,
+      fetch: tokens(),
+      now: () => NOW,
+      ...(refused === undefined ? {} : { refused }),
+    });
+
+  it("is renewed, and no other", async () => {
+    await store.write(grant({ accessExpiresAt: until }));
+    expect([await again(), await again(until - 1), asked]).toEqual(["fresh", "fresh", 0]);
+    expect([await again(until), asked, await heldToken()]).toEqual(["refreshed", 1, NEW]);
+  });
+
+  it("is named to the renewer by a time alone", () => {
+    expect(refusedIn({ [REFUSED_ENV]: String(until) })).toBe(until);
+    for (const each of [undefined, "", "-1", "1e3", "x", "1".repeat(16)]) {
+      expect(refusedIn({ [REFUSED_ENV]: each })).toBeUndefined();
+    }
+  });
+});
+
+it("a renewed sign-in that is lost, and that the server may still hold, is noted", async () => {
+  await store.write(grant());
+  const down = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith("/revoke")) throw new TypeError("fetch failed");
+    return tokens("memory offline_access", 200, () => store.remove())(input, init);
+  }) as typeof fetch;
+  expect(await renew(down)).toBe("replaced");
+  expect(asideLeft(store)).toBe(true);
+});
 
 describe("the token given to Claude Code", () => {
   it("is the kept one while it has long to live, with no renewal", async () => {

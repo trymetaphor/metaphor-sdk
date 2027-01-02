@@ -1,14 +1,19 @@
 // The ID a data folder's keychain entries are named by (src/keychain-entry.ts). That two people's
 // folders never share one is in two-people-two-folders.test.ts.
 
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claimEntry, ENTRY_FILE, entryOf, entryUnclear } from "../src/keychain-entry.ts";
 
-/** Runs once, just before the next file is written with node's own call. */
-const race = vi.hoisted(() => ({ before: undefined as (() => void) | undefined }));
+/** Run once at the next file written with node's own call: just before it, or once it is made, still empty. */
+const race = vi.hoisted(() => ({
+  before: undefined as (() => void) | undefined,
+  inside: undefined as (() => void) | undefined,
+  /** Run once just before the next file is renamed. */
+  moving: undefined as (() => void) | undefined,
+}));
 /** Stands in for what the disk says of the folder. */
 const disk = vi.hoisted(() => ({
   stat: undefined as (() => { ino: bigint; birthtimeNs: bigint }) | undefined,
@@ -16,14 +21,25 @@ const disk = vi.hoisted(() => ({
 vi.mock("node:fs", async (load) => {
   const real = await load<typeof import("node:fs")>();
   const write: typeof real.writeFileSync = (...args) => {
-    const { before } = race;
+    const { before, inside } = race;
     race.before = undefined;
+    race.inside = undefined;
     before?.();
-    real.writeFileSync(...args);
+    if (inside === undefined) return real.writeFileSync(...args);
+    const [path, text] = args;
+    real.writeFileSync(path, "", args[2]);
+    inside();
+    real.writeFileSync(path, text);
+  };
+  const rename: typeof real.renameSync = (...args) => {
+    const { moving } = race;
+    race.moving = undefined;
+    moving?.();
+    real.renameSync(...args);
   };
   const stat = (path: string, options: { bigint: true }) =>
     disk.stat?.() ?? real.statSync(path, options);
-  return { ...real, writeFileSync: write, statSync: stat };
+  return { ...real, writeFileSync: write, renameSync: rename, statSync: stat };
 });
 
 let folder: string;
@@ -34,6 +50,8 @@ beforeEach(() => {
 
 afterEach(() => {
   race.before = undefined;
+  race.inside = undefined;
+  race.moving = undefined;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -44,14 +62,47 @@ it("is made at the first sign-in, and stays", () => {
   expect([entryOf(folder), claimEntry(folder)]).toEqual([id, id]);
 });
 
-it("is one for two uses that sign in at the same moment", () => {
-  let first: string | undefined;
-  race.before = () => {
+it("is still this folder's while another claim has it moved aside, or was killed there", () => {
+  const id = claimEntry(folder);
+  renameSync(join(folder, ENTRY_FILE), join(folder, `${ENTRY_FILE}.${"a".repeat(32)}.old`));
+  expect([entryOf(folder), claimEntry(folder), entryUnclear(folder)]).toEqual([id, id, false]);
+});
+
+it("is one for three claims at once, two of which move the file", () => {
+  const path = join(folder, ENTRY_FILE);
+  writeFileSync(path, "{");
+  let first = "";
+  race.moving = () => {
     first = claimEntry(folder);
+    renameSync(path, `${path}.${"b".repeat(32)}.old`);
   };
-  const second = claimEntry(folder);
-  expect(first).toBeDefined();
-  expect([second, entryOf(folder)]).toEqual([first, first]);
+  expect(claimEntry(folder)).toBe(first);
+  expect(entryOf(folder)).toBe(first);
+});
+
+it("is never taken from another folder's that was moved aside", () => {
+  const other = JSON.stringify({ id: "0".repeat(32), folder: "1" });
+  writeFileSync(join(folder, `${ENTRY_FILE}.${"a".repeat(32)}.old`), other);
+  expect(entryOf(folder)).toBeUndefined();
+  expect(claimEntry(folder)).not.toBe("0".repeat(32));
+});
+
+describe.each([
+  ["with no file yet", undefined],
+  ["over a damaged file", "{"],
+  ["over another folder's", JSON.stringify({ id: "0".repeat(32), folder: "1" })],
+])("is one for two uses that sign in at the same moment, %s", (_what, text) => {
+  it.each(["before", "inside"] as const)("%s the first's write", (when) => {
+    if (text !== undefined) writeFileSync(join(folder, ENTRY_FILE), text);
+    let first: string | undefined;
+    race[when] = () => {
+      first = claimEntry(folder);
+    };
+    const second = claimEntry(folder);
+    expect(first).toBeDefined();
+    expect([second, entryOf(folder)]).toEqual([first, first]);
+    expect(readdirSync(folder)).toEqual([ENTRY_FILE]);
+  });
 });
 
 it.each([

@@ -4,6 +4,7 @@
 
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { agentSetup } from "./host.ts";
 import { anyFile, OLDER_SIGNED_IN_FILE, signedIn, turnedOff } from "./policy.ts";
 import { writeAtomic } from "./spool.ts";
 import {
@@ -15,12 +16,7 @@ import {
 } from "./token-store.ts";
 import { toolsOwner } from "./tools-owner.ts";
 
-/**
- * Whether the plugin offers setup here: on macOS only, for now. Elsewhere the plugin can't always
- * tell which windows started after setup, and Claude Code hasn't been seen to run the tools' helper.
- */
-export const setupOffered = (platform: NodeJS.Platform = process.platform): boolean =>
-  platform === "darwin";
+export { setupOffered } from "./setup-offered.ts";
 
 /** What `/metaphor:setup` answers where it isn't offered, whatever was typed after it. */
 export const NOT_OFFERED =
@@ -33,15 +29,16 @@ const SIGNED_OUT_TOLD_FILE = "signed-out-told";
 /** Present once setup has signed the tools in on this machine. */
 const SET_UP_FILE = "set-up";
 
-export const NOT_SET_UP = "Metaphor isn't set up yet. Run /metaphor:setup to sign in.";
-export const NEW_SETUP =
-  "Metaphor can now recall and save by itself. Run /metaphor:setup to see what it sends and turn it on.";
-export const SIGNED_OUT =
-  "Metaphor is signed out, so it isn't recalling or saving. Run /metaphor:setup to sign in again.";
+export const notSetUpText = (): string =>
+  `Metaphor isn't set up yet. Run ${agentSetup().command} to sign in.`;
+export const newSetupText = (): string =>
+  `Metaphor can now recall and save by itself. Run ${agentSetup().command} to see what it sends and turn it on.`;
+export const signedOutText = (): string =>
+  `Metaphor is signed out, so it isn't recalling or saving. Run ${agentSetup().command} to sign in again.`;
 
 /** Said once when auto recall or auto capture is signed out and the memory tools are not. */
 export const lostText = (uses: string): string =>
-  `Metaphor is signed out of ${uses}. Run /metaphor:setup to sign in again.`;
+  `Metaphor is signed out of ${uses}. Run ${agentSetup().command} to sign in again.`;
 
 const present = (dataDir: string, name: string): boolean => {
   try {
@@ -97,45 +94,58 @@ function lostLine(dataDir: string): SetupLine | undefined {
   };
 }
 
-/** The line for a session starting now, or undefined when there is nothing to say. */
-export function setupLine(dataDir: string, pluginRoot: string): SetupLine | undefined {
-  const once = (line: string, file: string): SetupLine | undefined =>
-    present(dataDir, file)
-      ? undefined
-      : {
-          line,
-          done(shown) {
-            if (shown) writeAtomic(join(dataDir, file), "");
-          },
-        };
-  const tools = present(dataDir, TOOLS_SIGNED_IN_FILE);
-  const lost = lostLine(dataDir);
-  if (!tools && present(dataDir, SET_UP_FILE)) {
-    const all = once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
-    if (all === undefined) return lost;
-    // It says that recall and capture are off too.
-    return {
-      line: all.line,
-      done(shown) {
-        all.done(shown);
-        lost?.done(shown);
-      },
-    };
-  }
-  if (lost !== undefined || tools) return lost;
+const once = (dataDir: string, line: string, file: string): SetupLine | undefined =>
+  present(dataDir, file)
+    ? undefined
+    : {
+        line,
+        done(shown) {
+          if (shown) writeAtomic(join(dataDir, file), "");
+        },
+      };
+
+/** Whether someone was signed in here and nobody is now. */
+function signedOutHere(dataDir: string): boolean {
+  if (present(dataDir, TOOLS_SIGNED_IN_FILE)) return false;
+  if (present(dataDir, SET_UP_FILE)) return true;
   // Signed in with an earlier version, whose sign-in isn't used any more.
   const older = [OLDER_SIGNED_IN_FILE, OLDER_RECALL_SIGNED_IN_FILE];
-  if (anyFile(dataDir, older) && !signedIn(dataDir) && !recallSignedIn(dataDir)) {
-    return once(SIGNED_OUT, SIGNED_OUT_TOLD_FILE);
+  return anyFile(dataDir, older) && !signedIn(dataDir) && !recallSignedIn(dataDir);
+}
+
+/**
+ * The line that says so, until it has been said once or the person signed out themselves. It says
+ * that recall and capture are off too, so with one of theirs lost as well there is one line, not two.
+ */
+export function signedOutLine(dataDir: string): SetupLine | undefined {
+  const lost = lostLine(dataDir);
+  const all = signedOutHere(dataDir)
+    ? once(dataDir, signedOutText(), SIGNED_OUT_TOLD_FILE)
+    : undefined;
+  if (all === undefined) return lost;
+  return {
+    line: all.line,
+    done(shown) {
+      all.done(shown);
+      lost?.done(shown);
+    },
+  };
+}
+
+/** The line for a session starting now, or undefined when there is nothing to say. */
+export function setupLine(dataDir: string, pluginRoot: string): SetupLine | undefined {
+  const line = signedOutLine(dataDir);
+  if (line !== undefined || present(dataDir, TOOLS_SIGNED_IN_FILE) || signedOutHere(dataDir)) {
+    return line;
   }
   if (
     toolsOwner(dataDir, pluginRoot) === "claude" ||
     signedIn(dataDir) ||
     recallSignedIn(dataDir)
   ) {
-    return once(NEW_SETUP, OFFERED_FILE);
+    return once(dataDir, newSetupText(), OFFERED_FILE);
   }
   // Signed out by hand before ever setting up: they know.
   if (present(dataDir, SIGNED_OUT_TOLD_FILE)) return undefined;
-  return { line: NOT_SET_UP, done: () => {} };
+  return { line: notSetUpText(), done: () => {} };
 }

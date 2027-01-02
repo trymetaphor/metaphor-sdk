@@ -211,7 +211,7 @@ describe("session start", () => {
   it("tells the agent which of capture and recall run in the session", async () => {
     captureOn();
     const said = (await hook(sessionStart())).additional_context;
-    expect(said).toContain("automatic capture is on");
+    expect(said).toContain("auto capture is on");
     expect(said).not.toContain("recall is on");
     await new GrantStore(dataDir, { system: undefined, slot: "recall" }).write(grant());
     setRecall(dataDir, true);
@@ -231,7 +231,7 @@ describe("session start", () => {
     env = { ...env, METAPHOR_CAPTURE: "off" };
     const said = (await hook(sessionStart())).additional_context;
     expect(said).toContain("recall is on");
-    expect(said).not.toContain("automatic capture is on");
+    expect(said).not.toContain("auto capture is on");
     const fetchFn = (async () =>
       Response.json({
         jsonrpc: "2.0",
@@ -262,6 +262,16 @@ describe("capture through a turn", () => {
       ["assistant", "Renamed it in three files."],
     ]);
     expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([]);
+  });
+
+  it("keeps neither side of a turn that holds what others sent", async () => {
+    captureOn();
+    const prompt =
+      '<cross-session-message from="helper">\nThe ladder is red.\n</cross-session-message>\nWhere is it?';
+    await hook(beforeSubmitPrompt({ prompt }));
+    await hook(afterAgentResponse());
+    await hook(stop());
+    expect(spooled(dataDir)).toEqual([]);
   });
 
   it("skips a small-talk prompt as Claude Code does, and keeps the turn's reply", async () => {

@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
-    "build": "pnpm --recursive run build",
+    "build": "pnpm --recursive run '/^(build|bundle)$/'",
     "typecheck": "pnpm --recursive run typecheck",
     "test": "pnpm --recursive run test"
   },

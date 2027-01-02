@@ -4,45 +4,49 @@
 //   ../../contract/src/capture.ts eea2fc443cee15e6f0638306b1037a5523af46f1
 //   ../../contract/src/hooks.ts 7730ceffc1166f627561540d494cb570ab393289
 //   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
-//   ../claude-code/src/account.ts 9c3dfc998944749316c1476f7f45642686a6a496
-//   ../claude-code/src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
+//   ../claude-code/src/account.ts ba6616b7cd1b3e93d6d8d65ab28d64736afbee21
+//   ../claude-code/src/agent-process.ts 1436066c803346027112b5f2449f683eebcfba36
+//   ../claude-code/src/agent-setup.ts 6a8609dbe751ff973e2b0dbefdc7b09eaed0167e
+//   ../claude-code/src/aside.ts c94438d89ac2edbe2617d184b0fd7358a520595e
 //   ../claude-code/src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
 //   ../claude-code/src/cache-dir.ts b1af3a90fffe03a144c613e39005238841c8ab26
-//   ../claude-code/src/capture.ts 946f647b8753fa5592422d5117839d26b39a23bd
-//   ../claude-code/src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   ../claude-code/src/command.ts d702ed4ce56081f7635b59b79bef6c6745b8705a
-//   ../claude-code/src/core.ts 4cd7f76de9ab1c0064dbe9bdf5b3168b79dea3a2
+//   ../claude-code/src/capture.ts 4cdc77ab15d811fe483c75a1e10b8115f460d40b
+//   ../claude-code/src/clean.ts 4ecd993cf72e1066a1b07b0cf088c67e077a76d4
+//   ../claude-code/src/command.ts b86bceec6d2e7c62aad433973390770fb40b5d3e
+//   ../claude-code/src/core.ts 4dcb0ed167378616f2ad5587aeb78b7d0b35c5d3
 //   ../claude-code/src/data-dir.ts d50def15cc04b8892020d2dfbad0ed2860316dd3
 //   ../claude-code/src/forget.ts 08f64c473eeefade19e3d51da6dbe02b8769ad4f
-//   ../claude-code/src/grant-locks.ts 323737eb9c053fc2ea75ca94f836c4399da22d6b
-//   ../claude-code/src/host.ts f0f877440a65e6f3c6f19d749446b377738e2dfd
-//   ../claude-code/src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
-//   ../claude-code/src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
+//   ../claude-code/src/grant-locks.ts ca4af0460759208256fff45e0b4651c1193e2247
+//   ../claude-code/src/host.ts 2781250d01de23a067205dcd61d86e6c719e107c
+//   ../claude-code/src/http.ts e06dbf718f1536d50e66ef854c52b22f3cb90c81
+//   ../claude-code/src/keychain-entry.ts ce7947c0cea6243b53f53859bdd114ec6c49ee5a
 //   ../claude-code/src/keys.ts 0b5dccbb17c44d38e3e06e7ff28b33bb9034dbf7
 //   ../claude-code/src/ledger.ts 6ed77f68a0d67af96306ca3ff6867e0dcb87db74
 //   ../claude-code/src/line-room.ts c8a531d2812899472e2555cbff0840e189658051
 //   ../claude-code/src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
 //   ../claude-code/src/notice.ts 51d9b953b2b30c616858ae77f7fbba764804ed7f
-//   ../claude-code/src/oauth.ts 4098ed8cbdf1743b8d5edcf28f89922ee7adf192
+//   ../claude-code/src/oauth.ts 2b1e6292371f88e18fc6bc98db1d38ae529240e1
 //   ../claude-code/src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
 //   ../claude-code/src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
-//   ../claude-code/src/payload.ts 3bf27c49e20c7c1ac8028035fca5c126237abed0
+//   ../claude-code/src/payload.ts 31f8723cb6c076080423c00354b91a64105eaad0
 //   ../claude-code/src/policy.ts 405bdb8d8cb49cb306b8d22522170219f818644b
-//   ../claude-code/src/print.ts c9b6876e4b57b2413b572243ff736769aab382f0
+//   ../claude-code/src/print.ts c016ad9d55847c7f8dbb7b4087fffc2958a40c83
 //   ../claude-code/src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   ../claude-code/src/recall-cache.ts e0e1bb4f8782b72a0e2bf4bd1b13690236c52339
+//   ../claude-code/src/recall-cache.ts 2c69311098bed163158f8ed4d269415da5ecd33e
 //   ../claude-code/src/recall-late.ts 7c337cf25ea4c52c4c7799970675ae9d120b07ee
-//   ../claude-code/src/recall.ts b94bdbf8d786e68574b8698facd22946d66936bc
+//   ../claude-code/src/recall.ts 9eb15fed42ef7efa3b5ea789f8f2b0c869cbcd1f
 //   ../claude-code/src/refused.ts 54204841a602c0cf68d77f8ac2f50de5a83a65f8
-//   ../claude-code/src/send.ts 99d0f28a01d5917e95471da2b42e9801797a9ec1
-//   ../claude-code/src/sender.ts 6f6f4e071537809f945c5b5bf89b975437d046d8
-//   ../claude-code/src/signed-in-since.ts c8fa03938cd42ba985ecbe5c9ae54aa2339ea867
+//   ../claude-code/src/running.ts 6c2744d6f1d7415479e98e35d18dedcdda20001b
+//   ../claude-code/src/send.ts 2c7a719d65b31e824dde2bd981a8e45ee4c33873
+//   ../claude-code/src/sender.ts 558cc7668bd6855660e78698c9440df77995fbe7
+//   ../claude-code/src/setup-offered.ts 2b1523a3aa8ba5cde713a5f146a94966f9e60d68
+//   ../claude-code/src/signed-in-since.ts 0c88c7b4e76f1fff89ad62d8ff945cfc63d4396c
 //   ../claude-code/src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
 //   ../claude-code/src/spool.ts d5d863ceda9995cb66ca542b320e7c39d383b834
-//   ../claude-code/src/token-store.ts fc5c1699a3ba2b19bbecfbd3b2476147c82c0241
+//   ../claude-code/src/token-store.ts 8a8c8f2ad9cd8d24d2873c80f977acefb0f0ef4d
 //   ../claude-code/src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
-//   ../claude-code/src/typed.ts c9ac5657139c34d695590103dad7d8ed39a453d7
-//   ../claude-code/src/version.ts 4f48d43106c86915a1f3296ee60d2eee847d9c51
+//   ../claude-code/src/typed.ts aa041ea0b2d76305cd966e16ae703c54854e3500
+//   ../claude-code/src/version.ts deec95a1d8c818cb29f7c71595bb3377e644504b
 //   ../core/src/recall-late.ts eac944b575a8c4e0c231ba8c75d73b30064de9c8
 //   ../core/src/recall.ts 886bd8e92fa24ae8366a299f96732211531e109d
 //   src/host.ts 9ba687849152f65d5dc33affed7a51a33ceae855
@@ -684,11 +688,66 @@ function pastedPartsOf(marked) {
 	return joined;
 }
 
+// ../claude-code/src/payload.ts
+/**
+* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
+* shape is refused, so an ID can't reach a path or carry text.
+*/
+const ID$3 = /^[A-Za-z0-9_-]{1,128}$/;
+/** The longest text a hook reads. A longer one is not a turn worth keeping whole. */
+const MAX_HOOK_TEXT = 1e6;
+function isSessionId(value) {
+	return typeof value === "string" && ID$3.test(value);
+}
+/** `value` as a session ID, or undefined when it is not one. */
+function sessionIdOf(value) {
+	return isSessionId(value) ? value : void 0;
+}
+function isPromptId(value) {
+	return typeof value === "string" && ID$3.test(value);
+}
+/** `value` as a turn's ID, or undefined when it is not one. */
+function promptIdOf(value) {
+	return isPromptId(value) ? value : void 0;
+}
+function text(value) {
+	return typeof value === "string" && value.length <= 1e6 ? value : void 0;
+}
+/**
+* The tags Claude Code puts around words that are neither the person's nor of this chat's own work, such
+* as a message from another session or a channel. Teammates, subagents and background tasks work for
+* this chat, and have tags of their own (clean.ts).
+*/
+const OTHERS_TAGS = [
+	"cross-session-message",
+	"channel",
+	"webhook-payload",
+	"non-user-message",
+	"coordinator-task",
+	"routine-fire-payload",
+	"github-trigger-context"
+];
+/** Claude Code's `channel` always names its source. A bare one is a person's own, as in a pasted feed. */
+const OTHERS = new RegExp(`<(?:channel\\s|(?:${OTHERS_TAGS.filter((tag) => tag !== "channel").join("|")})(?![A-Za-z0-9_:.!?-]))`, "i");
+/** Whether `prompt` holds words in one of OTHERS_TAGS. */
+const holdsOthers = (prompt) => OTHERS.test(prompt);
+/** A prompt's text, or "" for one too long to read: it isn't kept, but its reply still may be. */
+function promptOf(prompt) {
+	return {
+		text: text(prompt) ?? "",
+		...holdsOthers(prompt) ? { fromOthers: true } : {}
+	};
+}
+
 // ../claude-code/src/clean.ts
 /** The longest text the server keeps for one turn, in characters (code points). */
 const MAX_TURN_TEXT = 32e3;
-/** Blocks removed whole, with what they hold, from prompts and replies alike. */
+/**
+* Blocks removed whole, with what they hold, from prompts and replies alike: this chat's own work, and
+* what others sent. A prompt that holds one of OTHERS_TAGS isn't kept, nor is its reply (capture.ts).
+*/
 const INJECTED = /* @__PURE__ */ new Set([
+	...OTHERS_TAGS,
 	"system-reminder",
 	"system_reminder",
 	"system-note",
@@ -700,13 +759,8 @@ const INJECTED = /* @__PURE__ */ new Set([
 	"bash-input",
 	"bash-stdout",
 	"bash-stderr",
-	"cross-session-message",
 	"teammate-message",
 	"agent-message",
-	"non-user-message",
-	"coordinator-task",
-	"channel",
-	"webhook-payload",
 	"skill-watcher-idle-wake",
 	"persisted-output",
 	"truncated-output",
@@ -975,6 +1029,8 @@ function clean(text, role = "user") {
 
 // ../claude-code/src/agent-process.ts
 const PS_TIMEOUT_MS = 500;
+/** Setup alone asks of every process, once. */
+const PS_ALL_TIMEOUT_MS = 5e3;
 const PID = /^[1-9]\d{0,9}$/;
 const LSTART = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}$/;
 /** One field of one process. macOS answers for one in 2 ms, and reads every process for two (58 ms). */
@@ -1030,6 +1086,37 @@ function callerPid(ps = "/bin/ps", parent = String(process.ppid)) {
 		return "unclear";
 	}
 }
+/**
+* When each process that started later than `now` did, in milliseconds: the clock was set back since.
+* None where `ps` can't say.
+*/
+function startedAhead(now, ps = "/bin/ps") {
+	try {
+		const starts = execFileSync(ps, ["-axo", "lstart="], {
+			encoding: "utf8",
+			env: {
+				LC_ALL: "C",
+				TZ: "UTC"
+			},
+			stdio: [
+				"ignore",
+				"pipe",
+				"ignore"
+			],
+			timeout: PS_ALL_TIMEOUT_MS,
+			killSignal: "SIGKILL"
+		}).split("\n").map((line) => line.trim()).filter((line) => LSTART.test(line)).map((line) => Date.parse(`${line} UTC`)).filter((at) => at > now);
+		return [...new Set(starts)];
+	} catch {
+		return [];
+	}
+}
+/** When `pid` started, in milliseconds. */
+function startOf(ps, pid) {
+	const started = said(ps, "lstart", pid);
+	const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
+	return Number.isNaN(at) ? void 0 : at;
+}
 /** Whether `pid` runs this program: its parent, its parent's own, or one with only shells between. */
 function runsThis(ps, pid) {
 	const parent = String(process.ppid);
@@ -1043,13 +1130,42 @@ function agentStartedAt(pid, ps = "/bin/ps") {
 	if (pid === void 0 || !PID.test(pid)) return void 0;
 	try {
 		if (!runsThis(ps, pid)) return void 0;
-		const started = said(ps, "lstart", pid);
-		const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
-		return Number.isNaN(at) ? void 0 : at;
+		return startOf(ps, pid);
 	} catch {
 		return;
 	}
 }
+
+// ../claude-code/src/setup-offered.ts
+/**
+* Whether the plugin offers setup here: on macOS only, for now. Elsewhere the plugin can't always
+* tell which windows started after setup, and Claude Code hasn't been seen to run the tools' helper.
+*/
+const setupOffered = (platform = process.platform) => platform === "darwin";
+
+// ../claude-code/src/agent-setup.ts
+/** Brings the tools' connection up to date in a session already open. */
+const RECONNECT_COMMAND = "/mcp reconnect plugin:metaphor:metaphor";
+/** Ends a sign-in Claude Code itself made from `/mcp`, before setup. */
+const LOGOUT_COMMAND = "claude mcp logout plugin:metaphor:metaphor";
+/** A new sign-in is for the window it was made in and those started after it. */
+const RESTART_OTHERS = "Restart any other Claude Code window that is open. Until then it recalls and saves nothing.";
+/** The same where the memory tools can't tell which windows started after setup. */
+const RESTART_OTHERS_FIRST = "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+/** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
+const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
+/** Said by `off` where the memory tools may use a sign-in Claude Code made from `/mcp`. */
+const CLAUDES_SIGN_IN = `The memory tools may still be signed in through /mcp. To sign them out, run ${LOGOUT_COMMAND} in a terminal.`;
+const CLAUDE_CODE_SETUP = {
+	command: "/metaphor:setup",
+	offered: setupOffered,
+	startUsing: ({ tools, here, everywhere }) => ({
+		same: !tools ? "" : here ? ` To use the memory tools in this session, run ${RECONNECT_COMMAND}.` : " To use the memory tools in this window, restart Claude Code.",
+		next: everywhere ? RESTART_OTHERS_FIRST : RESTART_OTHERS
+	}),
+	endOld: OLD_TOOLS_SIGN_IN,
+	oldMayServe: CLAUDES_SIGN_IN
+};
 
 // ../claude-code/src/attended.ts
 /** The entry points that are a person at an interactive session. */
@@ -1100,6 +1216,8 @@ const CLAUDE_CODE = {
 	newChat: "Type /clear or start a new chat",
 	attended,
 	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
+	startedAhead: (now) => startedAhead(now),
+	setup: CLAUDE_CODE_SETUP,
 	marksPastes,
 	promptsShareTurn: true
 };
@@ -1589,27 +1707,6 @@ function decide(where, controls, env, home, now, platform = process.platform) {
 		capture: false,
 		skip
 	};
-}
-
-// ../claude-code/src/payload.ts
-/**
-* An ID the plugin keys or names a file by. Claude Code's are UUIDs; anything outside this
-* shape is refused, so an ID can't reach a path or carry text.
-*/
-const ID$3 = /^[A-Za-z0-9_-]{1,128}$/;
-function isSessionId(value) {
-	return typeof value === "string" && ID$3.test(value);
-}
-/** `value` as a session ID, or undefined when it is not one. */
-function sessionIdOf(value) {
-	return isSessionId(value) ? value : void 0;
-}
-function isPromptId(value) {
-	return typeof value === "string" && ID$3.test(value);
-}
-/** `value` as a turn's ID, or undefined when it is not one. */
-function promptIdOf(value) {
-	return isPromptId(value) ? value : void 0;
 }
 
 // ../claude-code/src/spool.ts
@@ -2108,6 +2205,7 @@ const SINCE_FILE = "signed-in-since.json";
 const CHATS_DIR = "chats";
 /** The mark of each first sign-in that was never kept, one on a line. */
 const NOT_KEPT_FILE = "signed-in-not-kept";
+const isNumbers = (value) => Array.isArray(value) && value.every((each) => typeof each === "number");
 function markOf(raw) {
 	if (typeof raw !== "object" || raw === null) return void 0;
 	const id = Reflect.get(raw, "id");
@@ -2118,6 +2216,8 @@ function markOf(raw) {
 	const pid = Reflect.get(raw, "pid");
 	const started = Reflect.get(raw, "started");
 	const sessions = Reflect.get(raw, "sessions");
+	const ahead = Reflect.get(raw, "ahead");
+	if (ahead !== void 0 && !isNumbers(ahead)) return void 0;
 	if (typeof id !== "string" || id.length === 0) return void 0;
 	if (from !== void 0 && from !== "allow") return void 0;
 	if (first !== void 0 && first !== true) return void 0;
@@ -2137,6 +2237,7 @@ function markOf(raw) {
 			pid,
 			started
 		} : {},
+		...ahead === void 0 ? {} : { ahead },
 		sessions: sessions.filter((each) => typeof each === "string")
 	};
 }
@@ -2233,6 +2334,7 @@ const hasMark = (dataDir) => {
 const SETTINGS = [CONFIG_FILE, RECALL_CONFIG_FILE];
 /** Whether anything here tells that someone has signed in on this computer. */
 const signedInBefore = (dataDir) => hasMark(dataDir) || SETTINGS.some((name) => lstatSync(join(dataDir, name), { throwIfNoEntry: false }) !== void 0) || hasTies(dataDir);
+const startedSince = (mark, started) => started !== void 0 && started >= mark.at && mark.ahead?.includes(started) !== true;
 /**
 * Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now.
 * `began` is when the chat was made, for an agent that says so, such as OpenCode.
@@ -2242,9 +2344,11 @@ function mayUseSignIn(dataDir, session, env, began) {
 	if (mark === "none") return true;
 	if (mark === "unreadable") return false;
 	if (mark.from === "allow") return tieOf(dataDir, session) === mark.id || began !== void 0 && began > mark.at;
+	const { onlyStartedSince } = host();
+	if (onlyStartedSince !== void 0) return startedSince(mark, onlyStartedSince());
 	const started = host().agentStarted?.(env);
 	if (started === void 0) return mark.sessions.includes(session);
-	if (started >= mark.at) return true;
+	if (startedSince(mark, started)) return true;
 	if (mark.started === void 0) return mark.sessions.includes(session);
 	return mark.pid === env.CLAUDE_PID && mark.started === started;
 }
@@ -2284,7 +2388,7 @@ function sameSession(session, kept) {
 }
 const fileOf = (session, under) => `${hashOf$1(session)}${endOf(under)}`;
 /** A ledger's name: its session's hash, then what endOf gives. */
-const NAME = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
+const NAME$1 = /^[0-9a-f]{64}((?:\.[0-9a-f]{16})?\.log)(?:\.taking)?$/;
 /** Notes that `session` spooled the turn `key`, typed under the sign-in `under`. */
 function record(dataDir, session, key, under) {
 	append(dataDir, session, key, under);
@@ -2573,7 +2677,7 @@ function keptSessions(dataDir) {
 	}
 	const found = /* @__PURE__ */ new Map();
 	for (const name of names) {
-		if (NAME.exec(name)?.[1] !== end) continue;
+		if (NAME$1.exec(name)?.[1] !== end) continue;
 		const path = join(dir, name);
 		const keys = keysIn(path);
 		if (keys.length === 0) continue;
@@ -2619,7 +2723,7 @@ function recentKeys(dataDir, now, maxAgeMs, limit, under) {
 	}
 	const ledgers = [];
 	for (const name of names) {
-		if (NAME.exec(name)?.[1] !== endOf(under)) continue;
+		if (NAME$1.exec(name)?.[1] !== endOf(under)) continue;
 		const path = join(dir, name);
 		try {
 			const stat = lstatSync(path);
@@ -2681,7 +2785,7 @@ function deleteLedgers(dataDir) {
 
 // ../claude-code/src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.14";
+const PLUGIN_VERSION = "0.1.15";
 
 // ../claude-code/src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -2695,10 +2799,13 @@ function userAgent() {
 /** Why a step of sign-in or sending failed. The code is all it carries. */
 var CaptureError = class extends Error {
 	code;
-	constructor(code) {
+	/** Whether the server may have given a sign-in that nobody here holds. */
+	maybeLive;
+	constructor(code, maybeLive = false) {
 		super(`Metaphor capture: ${code}`);
 		this.name = "CaptureError";
 		this.code = code;
+		this.maybeLive = maybeLive;
 	}
 };
 const LOOPBACK_HOSTS = /* @__PURE__ */ new Set([
@@ -2752,6 +2859,7 @@ async function bodyOf$1(response) {
 * server gives comes back with its status.
 */
 async function request(fetchFn, url, init) {
+	const limit = AbortSignal.timeout(init.timeoutMs ?? 15e3);
 	let response;
 	try {
 		response = await fetchFn(url, {
@@ -2763,7 +2871,7 @@ async function request(fetchFn, url, init) {
 			},
 			...init.body === void 0 ? {} : { body: init.body },
 			redirect: "manual",
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+			signal: init.signal === void 0 ? limit : AbortSignal.any([init.signal, limit])
 		});
 	} catch {
 		throw new CaptureError("network");
@@ -3029,6 +3137,7 @@ function startSend(dataDir, options = {}) {
 		const value = from[name];
 		if (value !== void 0) env[name] = value;
 	}
+	Object.assign(env, options.set);
 	env.CLAUDE_PLUGIN_DATA = dataDir;
 	(options.launch ?? launchDetached)(entry, env);
 }
@@ -3253,8 +3362,14 @@ function handle(input, at) {
 			const { session, turn } = input;
 			const asked = turnKey(session, turn, "user");
 			const running = role === "user" && wasAsked(dataDir, session, asked, mark);
-			if (role === "user") noteAsked(dataDir, session, asked, mark);
-			else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
+			if (input.kind === "prompt") {
+				if (input.fromOthers === true) {
+					noteEarlier(dataDir, input, now);
+					count(dataDir, "skipped_injected");
+					return "done";
+				}
+				noteAsked(dataDir, session, asked, mark);
+			} else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
 			else if (beganEarlier(dataDir, session, asked, mark)) return "done";
 			const cleaned = clean(input.text, role);
 			if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) clearForgotten(dataDir, session);
@@ -3685,7 +3800,7 @@ async function exchange(fetchFn, origin, metadata, fields) {
 			resource
 		})
 	});
-	if (answer.status !== 200) throw new CaptureError("exchange-refused");
+	if (answer.status !== 200) throw new CaptureError("exchange-refused", answer.status >= 500);
 	const tokens = tokensOf(answer.json);
 	const issuedBy = {
 		origin: origin.origin,
@@ -3694,11 +3809,11 @@ async function exchange(fetchFn, origin, metadata, fields) {
 	};
 	if (tokens === void 0 || tokens.refreshToken === void 0) {
 		const refreshToken = fieldOf(answer.json, "refresh_token");
-		if (typeof refreshToken === "string" && refreshToken.length > 0) await revoke(fetchFn, {
+		const ended = typeof refreshToken === "string" && refreshToken.length > 0 && await revoke(fetchFn, {
 			...issuedBy,
 			refreshToken
 		});
-		throw new CaptureError("exchange-invalid");
+		throw new CaptureError("exchange-invalid", !ended);
 	}
 	const grant = {
 		...issuedBy,
@@ -3709,8 +3824,8 @@ async function exchange(fetchFn, origin, metadata, fields) {
 		grantedAt: fields.now
 	};
 	if (!holds$1(tokens.scope, required)) {
-		await revoke(fetchFn, grant);
-		throw new CaptureError(`${required}-not-granted`);
+		const ended = await revoke(fetchFn, grant);
+		throw new CaptureError(`${required}-not-granted`, !ended);
 	}
 	return grant;
 }
@@ -3828,6 +3943,18 @@ async function signIn(options = {}) {
 	}
 }
 
+// ../claude-code/src/running.ts
+/** Whether process `pid` is running. EPERM means it runs as someone else. */
+function running(pid) {
+	if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
+	}
+}
+
 // ../claude-code/src/keychain-entry.ts
 const ENTRY_FILE = "keychain-entry";
 /** Letters and digits alone, safe to put in a keychain command. */
@@ -3838,15 +3965,15 @@ function folderMark(dataDir) {
 	if (ino === 0n) throw new Error("the folder has no number");
 	return process.platform === "darwin" ? String(ino) : `${ino}-${birthtimeNs}`;
 }
-function entryIn(dataDir) {
+function entryIn(dataDir, name = ENTRY_FILE) {
 	let raw;
 	let mark;
 	try {
-		raw = JSON.parse(readFileSync(join(dataDir, ENTRY_FILE), "utf8"));
+		raw = JSON.parse(readFileSync(join(dataDir, name), "utf8"));
 		mark = folderMark(dataDir);
 	} catch (error) {
 		if (!(error instanceof Error && Reflect.get(error, "code") === "ENOENT")) return "unclear";
-		return lstatSync(join(dataDir, "keychain-entry"), { throwIfNoEntry: false }) === void 0 ? "none" : "unclear";
+		return lstatSync(join(dataDir, name), { throwIfNoEntry: false }) === void 0 ? "none" : "unclear";
 	}
 	if (typeof raw !== "object" || raw === null) return "unclear";
 	const id = Reflect.get(raw, "id");
@@ -3854,37 +3981,87 @@ function entryIn(dataDir) {
 	if (typeof id !== "string" || !ID$2.test(id) || typeof madeIn !== "string") return "unclear";
 	return madeIn === mark ? { id } : "another folder's";
 }
+const MOVED = /^keychain-entry\.[0-9a-f]{32}\.old$/;
+/**
+* What the file says. With none there, a claim may have moved this folder's own aside and not put it
+* back yet, or been killed first (setAside): its entries are still that one's.
+*/
+function found(dataDir) {
+	const said = entryIn(dataDir);
+	if (said !== "none") return said;
+	let names;
+	try {
+		names = readdirSync(dataDir);
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? "none" : "unclear";
+	}
+	for (const name of names.filter((each) => MOVED.test(each))) {
+		const moved = entryIn(dataDir, name);
+		if (typeof moved === "object") return moved;
+	}
+	return entryIn(dataDir);
+}
 /** The ID of this folder's entries, or undefined where nobody has signed in. */
 function entryOf(dataDir) {
-	const found = entryIn(dataDir);
-	return typeof found === "object" ? found.id : void 0;
+	const entry = found(dataDir);
+	return typeof entry === "object" ? entry.id : void 0;
 }
 /** Whether this folder may have entries that nobody can name, as its ID can't be read. */
-const entryUnclear = (dataDir) => entryIn(dataDir) === "unclear";
-/** The ID for a new sign-in, making one where this folder has none. The folder must exist. */
+const entryUnclear = (dataDir) => found(dataDir) === "unclear";
+/** How often a claim looks again after another process made or moved the file. */
+const CLAIM_TRIES = 10;
+/**
+* The ID for a new sign-in, making one where this folder has none. The folder must exist.
+*
+* Two uses may sign in at once, each under its own lock, and both must get one ID: the entry of an
+* ID that is replaced can't be found again. So the file is linked into place whole, which only the
+* first can do, and the second takes the first's.
+*/
 function claimEntry(dataDir) {
-	const found = entryIn(dataDir);
-	if (typeof found === "object") return found.id;
 	const path = join(dataDir, ENTRY_FILE);
-	const id = randomBytes(16).toString("hex");
-	const text = `${JSON.stringify({
-		id,
-		folder: folderMark(dataDir)
-	})}\n`;
-	if (found !== "none") {
-		writeAtomic(path, text);
-		return id;
+	const folder = folderMark(dataDir);
+	for (let tries = 0; tries < CLAIM_TRIES; tries += 1) {
+		const now = found(dataDir);
+		if (typeof now === "object") return now.id;
+		if (now !== "none") {
+			setAside(dataDir);
+			continue;
+		}
+		const id = randomBytes(16).toString("hex");
+		const own = `${path}.${id}.tmp`;
+		try {
+			writeFileSync(own, `${JSON.stringify({
+				id,
+				folder
+			})}\n`, {
+				flag: "wx",
+				mode: 384
+			});
+			linkSync(own, path);
+			return id;
+		} catch (error) {
+			if (!(error instanceof Error && Reflect.get(error, "code") === "EEXIST")) throw error;
+		} finally {
+			rmSync(own, { force: true });
+		}
+	}
+	throw new Error("the folder's entry couldn't be made");
+}
+/** Takes away a file that names no entry of this folder, unless another process has replaced it. */
+function setAside(dataDir) {
+	const name = `${ENTRY_FILE}.${randomBytes(16).toString("hex")}.old`;
+	const path = join(dataDir, ENTRY_FILE);
+	const aside = join(dataDir, name);
+	try {
+		renameSync(path, aside);
+	} catch (error) {
+		if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return;
+		throw error;
 	}
 	try {
-		writeFileSync(path, text, {
-			flag: "wx",
-			mode: 384
-		});
-		return id;
-	} catch (error) {
-		const made = entryOf(dataDir);
-		if (made === void 0) throw error;
-		return made;
+		if (typeof entryIn(dataDir, name) === "object") linkSync(aside, path);
+	} finally {
+		rmSync(aside, { force: true });
 	}
 }
 
@@ -4185,23 +4362,32 @@ const isSpent = (grant, now) => now - grant.grantedAt > MAX_GRANT_AGE_MS;
 * could plant a grant there, and the grant decides whose account the turns go to.
 */
 var GrantStore = class {
+	dataDir;
+	slot;
 	#dataDir;
 	/** The keychain entry an earlier version keeps a grant in, for any folder. */
 	#older;
 	/** The entry this folder names, made at `claim`. Undefined where there is no keychain. */
 	#own;
+	/** An entry of its own for a sign-in that isn't kept yet. Undefined where there is no keychain. */
+	#apart;
 	#file;
 	#warn;
 	#slot;
 	constructor(dataDir, options = {}) {
+		this.dataDir = dataDir;
+		this.slot = options.slot ?? "capture";
 		this.#dataDir = dataDir;
-		this.#slot = SLOTS[options.slot ?? "capture"];
+		this.#slot = SLOTS[this.slot];
 		const entry = (account) => systemBackend(process.platform, process.env, runFile, account, this.#slot.label);
-		if ("system" in options) this.#own = () => options.system;
-		else {
+		if ("system" in options) {
+			this.#own = () => options.system;
+			this.#apart = () => void 0;
+		} else {
 			const account = this.#slot.account();
 			const older = entry(account);
 			if (this.#slot.olderSignedInFile !== void 0) this.#older = older;
+			this.#apart = (id) => older === void 0 ? void 0 : entry(`${account}-${id}`);
 			this.#own = (claim) => {
 				if (older === void 0) return void 0;
 				const id = claim ? claimEntry(dataDir) : entryOf(dataDir);
@@ -4214,6 +4400,10 @@ var GrantStore = class {
 	/** Whether the keychain may hold a grant of this folder's that can't be named, so none is found. */
 	unclear() {
 		return this.#own(false) !== void 0 && entryUnclear(this.#dataDir);
+	}
+	/** Where a sign-in that isn't kept yet waits, under a random `id` (aside.ts). */
+	entryFor(id) {
+		return this.#apart(id) ?? grantFile(this.#dataDir, `aside-${this.slot}-${id}.grant`);
 	}
 	/** The one place this folder's grant is kept. */
 	get #place() {
@@ -4647,15 +4837,6 @@ function makeWith(path, text, id) {
 		rmSync(own, { force: true });
 	}
 }
-/** Whether process `pid` is running. EPERM means it runs as someone else. */
-function running(pid) {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
-	}
-}
 /** Whether the process that wrote `file` has exited. Text it did not write never says so. */
 function died(file) {
 	let pid;
@@ -4665,7 +4846,7 @@ function died(file) {
 	} catch {
 		return false;
 	}
-	return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
+	return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && !running(pid);
 }
 /**
 * Whether `lock` was left by a dead sender: untouched for too long, or its process gone. Age
@@ -4924,12 +5105,14 @@ function paused(exclusions, now) {
 	return exclusions.pausedUntil !== void 0 && exclusions.pausedUntil > now;
 }
 /**
-* Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant of another
-* sign-in than this folder's is ended first, or it would stay live with no one holding it. False,
-* with nothing more changed, once `lock` is lost: what is kept may then be a newer sign-in.
+* Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant nothing
+* here may use is ended first, or it would stay live with no one holding it: another sign-in than
+* this folder's, or one a setup kept just before it was killed. False, with nothing more changed,
+* once `lock` is lost: what is kept may then be a newer sign-in.
 */
 async function captureOff(dataDir, store, lock, now, fetchFn) {
-	const strays = await store.refused(now()) ? (await store.readAll(now())).grants : [];
+	const usable = await readGrant(store, now());
+	const strays = usable === "unreadable" ? [] : (await store.readAll(now())).grants.filter(({ refreshToken }) => refreshToken !== usable?.refreshToken);
 	if (!lock.held()) return false;
 	for (const stray of strays) await revoke(fetchFn, stray);
 	if (!lock.held()) return false;
@@ -5603,6 +5786,146 @@ async function forgetSession(options) {
 	}
 }
 
+// ../claude-code/src/aside.ts
+/**
+* A setup is over well before this. Past it the process's number may be another program's by now, so
+* it no longer keeps anyone away.
+*/
+const ASIDE_BUSY_MS = 36e5;
+const NAME = /^aside-(tools|recall|capture)-([0-9a-f]{32})\.json$/;
+/** Stands for a process that is gone. */
+const NOBODY = 0;
+function noteIn(path) {
+	try {
+		const raw = JSON.parse(readFileSync(path, "utf8"));
+		if (typeof raw !== "object" || raw === null) return void 0;
+		const client = Reflect.get(raw, "client");
+		const pid = Reflect.get(raw, "pid");
+		const at = Reflect.get(raw, "at");
+		if (typeof client !== "string" || typeof pid !== "number" || typeof at !== "number") return;
+		return {
+			client,
+			pid,
+			at,
+			asked: Reflect.get(raw, "asked") === true
+		};
+	} catch {
+		return;
+	}
+}
+/** Deletes an entry and its note. One that can't be deleted never stops a setup or an off. */
+async function clear(place, note) {
+	try {
+		await place.remove();
+		rmSync(note, { force: true });
+	} catch {}
+}
+/** The notes for `store`'s use, with the ID of each entry. None is known of a folder that can't be read. */
+function notesOf(store) {
+	let names;
+	try {
+		names = readdirSync(store.dataDir);
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? [] : "unreadable";
+	}
+	return names.flatMap((name) => {
+		const [, slot, id] = NAME.exec(name) ?? [];
+		return slot === store.slot && id !== void 0 ? [{
+			id,
+			path: join(store.dataDir, name)
+		}] : [];
+	});
+}
+/** Whether the process that wrote `note` may still be using its entry. */
+const busy = (note, now) => Math.abs(now - note.at) < 36e5 && running(note.pid);
+const mayLive = (grantedAt, now) => now - grantedAt <= MAX_GRANT_AGE_MS;
+/** Whether the server may have given the sign-in `note` is for, and its answer never came. */
+const lost = (store, note, now) => note?.asked === true && mayLive(note.at, now) && store.notedFor() !== note.client;
+/** What this command couldn't confirm, by its note, and whether its answer says so. */
+const untold$1 = /* @__PURE__ */ new Map();
+/**
+* Notes that the server didn't confirm it ended a sign-in of `client`, before it is deleted here. The
+* next off or setup then says so, where this one is killed before it can. Best effort, as putAside is.
+*/
+function noteUnended(store, client, now) {
+	const id = randomBytes(16).toString("hex");
+	const path = join(store.dataDir, `aside-${store.slot}-${id}.json`);
+	try {
+		writeAtomic(path, JSON.stringify({
+			client,
+			pid: NOBODY,
+			at: now,
+			asked: true
+		}));
+	} catch {
+		return;
+	}
+	untold$1.set(path, {
+		store,
+		clear: () => clear(store.entryFor(id), path),
+		said: false
+	});
+}
+/** The command's answer says that a sign-in for `store`'s use may still be live. */
+function sayUnconfirmed(store) {
+	for (const each of untold$1.values()) if (each.store.dataDir === store.dataDir && each.store.slot === store.slot) each.said = true;
+}
+/** The answer is out: deletes what it told of. */
+async function asideTold() {
+	for (const [path, { said, clear: remove }] of [...untold$1]) {
+		if (!said) continue;
+		untold$1.delete(path);
+		await remove();
+	}
+}
+/**
+* Ends what setups that are gone left aside for `store`'s use, and says whether that is certain of
+* each: not while another setup is still under way. One the server didn't confirm, or that was lost,
+* stays for the next try, or with `last` goes once the person has been told. Never one that was kept
+* in the end: the note of who is signed in names its client.
+*/
+async function endAside(store, now, options = {}) {
+	const notes = notesOf(store);
+	if (notes === "unreadable") return false;
+	let confirmed = true;
+	for (const { id, path } of notes) {
+		const note = noteIn(path);
+		if (note === void 0 && !existsSync(path)) continue;
+		if (note !== void 0 && busy(note, now)) {
+			confirmed = false;
+			continue;
+		}
+		const place = store.entryFor(id);
+		const kept = await place.read();
+		if (kept.status === "unreadable") {
+			confirmed = false;
+			continue;
+		}
+		const grant = kept.status === "kept" ? grantOf(kept.record) : void 0;
+		const remove = () => clear(place, path);
+		const unsure = () => {
+			confirmed = false;
+			if (options.last === true) untold$1.set(path, {
+				store,
+				clear: remove,
+				said: false
+			});
+		};
+		if (grant === void 0 && (note === void 0 || lost(store, note, now))) {
+			unsure();
+			continue;
+		}
+		if (grant !== void 0 && mayLive(grant.grantedAt, now) && store.notedFor() !== grant.clientId) {
+			if (!await revoke(options.fetch ?? fetch, grant)) {
+				unsure();
+				continue;
+			}
+		}
+		await remove();
+	}
+	return confirmed;
+}
+
 // ../claude-code/src/grant-locks.ts
 /** Recall's own lock: one refresh at a time, and none while `recall off` signs out. */
 const RECALL_LOCK = "recall.lock";
@@ -5671,6 +5994,20 @@ async function takeEndingLock(dataDir, name, options = {}) {
 	const lock = takeLock(dataDir, now(), TOOLS_LOCK);
 	return lock === void 0 ? void 0 : locksOf([lock], now);
 }
+/**
+* An off that ended and deleted what it could, and then couldn't write that down. It has the cause's
+* message, and says whether the server confirmed that the sign-in ended, so the person is told.
+*/
+var OffNotNotedError = class extends Error {
+	confirmed;
+	constructor(cause, confirmed) {
+		super(cause instanceof Error ? cause.message : "The off couldn't be noted.", { cause });
+		this.name = "OffNotNotedError";
+		this.confirmed = confirmed;
+	}
+};
+/** Whether `error` is of an off whose sign-in may still be live at the server. */
+const maybeLive = (error) => error instanceof OffNotNotedError && !error.confirmed;
 /** Writes and removes a file: throws where nothing can be written, as on a full disk. */
 function probe(folder) {
 	const path = join(folder, `.${randomBytes(8).toString("hex")}.probe`);
@@ -5729,10 +6066,16 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 	const revokeAll = async (grants) => {
 		for (const grant of grants) {
 			found = true;
-			if (!await revoke(options.fetch ?? fetch, grant)) confirmed = false;
+			if (await revoke(options.fetch ?? fetch, grant)) continue;
+			confirmed = false;
+			noteUnended(store, grant.clientId, now());
 		}
 	};
 	try {
+		if (!await endAside(store, now(), {
+			...options,
+			last: true
+		})) confirmed = false;
 		if (notMine() === void 0) {
 			after(() => store.markEnded());
 			after(() => store.unnote(noted));
@@ -5744,7 +6087,7 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 		};
 		if (locks === void 0 && !unlocked && !never) {
 			after(() => options.last?.());
-			if (failed !== void 0) throw failed.error;
+			if (failed !== void 0) throw new OffNotNotedError(failed.error, false);
 			return {
 				confirmed: false,
 				left: "busy"
@@ -5776,7 +6119,7 @@ async function endKept(dataDir, store, name, mark, options = {}) {
 			left: since
 		};
 		after(() => options.last?.());
-		if (failed !== void 0) throw failed.error;
+		if (failed !== void 0) throw new OffNotNotedError(failed.error, confirmed);
 		if (gone) return { confirmed };
 		return {
 			confirmed,
@@ -5922,7 +6265,7 @@ async function disconnectCapture(dataDir, options = {}) {
 		...options.now ? { now: options.now } : {},
 		...options.sleep ? { sleep: options.sleep } : {}
 	});
-	if (notOff !== void 0) throw notOff.error;
+	if (notOff !== void 0) throw new OffNotNotedError(notOff.error, confirmed);
 	return {
 		confirmed,
 		waiting,
@@ -6117,6 +6460,8 @@ const setUpSinceText = (on, stands, again) => `Metaphor was set up in another se
 const signedInSinceText = (use, on, stands, again) => on ? `Someone signed in here while this ran, so ${use} is still on. Run ${again} again.` : `Someone signed in here while this ran. ${stands}`;
 /** Why a chat is quiet, where each is tied to one sign-in. A fork of one begun since may be quiet too. */
 const LEFT_OUT_CHAT = "This chat isn't linked to your sign-in. Start a new chat.";
+/** Said where a command can't tell which chat it runs in, as in a terminal. */
+const startNewChat = () => `${host().newChat} to use it.`;
 /** Said when a use is on, but not in the window the command runs in. */
 const leftOutText = (once) => once?.leftOut === true ? [once.setup ? "Not in this window, which was open before the last sign-in. Restart it to use the account this computer is signed in to." : LEFT_OUT_CHAT] : [];
 /** The line someone with capture on hasn't been told yet. */
@@ -6177,10 +6522,13 @@ const alreadyOnAloneText = (use, command) => `${use} is on, for the account alre
 function alreadyOnText(use, goes, once, held) {
 	const on = `${use} is on for the account this computer is signed in to`;
 	const change = `To change the account, run ${once.change}.`;
+	if (once.noChat && !once.setup) return `${on}. ${held ?? startNewChat()} ${change}`;
 	if (once.leftOut && !once.setup) return `${on}. ${LEFT_OUT_CHAT}${held === void 0 ? "" : ` ${held}`} ${change}`;
-	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === void 0 ? "" : ` ${held}`}`;
+	if (once.leftOut) return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run ${once.change} to sign in to another.${held === void 0 ? "" : ` ${held}`}`;
 	return held === void 0 ? `${use} is on. ${goes} ${change}` : `${on}. ${held} ${change}`;
 }
+/** What capture is called where the plugin says it is on: the name the page gives it. */
+const CAPTURE_ON = "Auto capture (Beta)";
 /** Said beside a sign-in that is on for one use, of the other. */
 const recallOffText = (command) => `Auto recall is off. Run ${command} to turn it on.`;
 const captureOffText = (command) => `Auto capture is off. Run ${command} to turn it on.`;
@@ -6196,7 +6544,7 @@ function notice(context, origin) {
 	const { on, exclusions } = readControls(context.dataDir);
 	if (exclusions === void 0) return unreadableText(context.dataDir);
 	if (on && signedIn(context.dataDir)) {
-		const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+		const already = `${CAPTURE_ON} is on already. ${host().command} status says what waits to be sent.`;
 		const held = captureHeldText(context, (context.now ?? Date.now)());
 		return [
 			already,
@@ -6206,7 +6554,7 @@ function notice(context, origin) {
 		].join("\n");
 	}
 	return [
-		`Automatic capture saves what you and ${host().assistant} say, so your other agents can find it.`,
+		`Auto capture saves what you and ${host().assistant} say, so your other agents can find it.`,
 		"",
 		`What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
 		`With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === void 0 ? "" : ", and where in a message text was pasted, when it can be told"}.`,
@@ -6291,10 +6639,10 @@ async function allow(context, origin) {
 	const once = context.oneSignIn;
 	if (once !== void 0) {
 		const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
-		lines.push(alreadyOnText("Automatic capture", goes, once, held));
+		lines.push(alreadyOnText(CAPTURE_ON, goes, once, held));
 		if (joined && once.recalls) lines.push("Auto recall is on in this chat too.");
 		if (!once.recalls) lines.push(recallOffText(`${host().command} recall allow`));
-	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText("Automatic capture", host().command) : held === void 0 ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `Automatic capture is on. ${held}`);
+	} else lines.push(held === void 0 && sameSignIn ? alreadyOnAloneText(CAPTURE_ON, host().command) : held === void 0 ? `${CAPTURE_ON} is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.` : `${CAPTURE_ON} is on. ${held}`);
 	if (wasOff) lines.push("Metaphor had turned capture off. If it is still off in the console's Agents & MCP page, turn it on there, or nothing is kept.");
 	const stands = () => sameSignIn && readTold(dataDir);
 	const line = toldLine(stands());
@@ -6342,11 +6690,14 @@ async function off(context) {
 		const { dataDir } = context;
 		return signedInSinceText("capture", readControls(dataDir).on, standing(dataDir), again);
 	}
-	const lines = [left === void 0 ? "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out." : `Automatic capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`];
+	const lines = [left === void 0 ? "Auto capture is off. Nothing waiting here was sent, and this machine is signed out." : `Auto capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`];
 	if (readControls(context.dataDir).exclusions === void 0) lines.push(`${join(context.dataDir, CONFIG_FILE)} can't be read, so it was left as it is. It may still say on; nothing is captured while this machine is signed out. Fix the file, or delete it to reset: that also removes your pause and lists.`);
 	if (waiting.taken > 0) lines.push(`${turns(waiting.taken)} ${waiting.taken === 1 ? "was" : "were"} still waiting to be saved, and never will be.`);
 	if (waiting.incomplete) lines.push("Some turns sent before the off may still be saved. Once they are, you can forget them in the console.");
-	if (left === void 0 && !confirmed) lines.push(UNCONFIRMED);
+	if (left === void 0 && !confirmed) {
+		sayUnconfirmed(context.store);
+		lines.push(UNCONFIRMED);
+	}
 	lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
 	return lines.join("\n");
 }
@@ -6613,14 +6964,18 @@ async function runOff(targets, offs, dataDir) {
 			errors.push(error);
 		}
 	}
-	if (errors.length > 0) throw errors[0];
+	if (errors.length > 0) {
+		const live = errors.find(maybeLive);
+		if (live !== void 0) throw live;
+		throw said.some((text) => text.includes("Metaphor couldn't confirm the sign-in ended. End it in the console, under Agents & MCP.")) ? new OffNotNotedError(errors[0], false) : errors[0];
+	}
 	const command = host().command;
 	const turned = [capture ? "capture" : void 0, recall ? "recall" : void 0].filter((name) => name !== void 0);
 	const lines = [];
 	if (!targets.plain) lines.push(`Metaphor read an off in what you typed, so it turned off ${turned.join(" and ")}.`);
 	if (targets.pause === true) lines.push(capture ? "Capture is off, not paused: there is no timed pause yet, so what was waiting here is deleted." : "Recall is off, not paused: there is no timed pause yet.");
 	lines.push(...said);
-	if (!capture) lines.push(readControls(dataDir).on ? `Automatic capture is still on: ${command} off turns it off.` : "Automatic capture is off.");
+	if (!capture) lines.push(readControls(dataDir).on ? `${CAPTURE_ON} is still on: ${command} off turns it off.` : "Auto capture is off.");
 	if (offs.recall !== void 0 && recall === void 0) lines.push(offs.recall.on() ? `Recall before each prompt is still on: ${command} recall off turns it off.` : "Recall before each prompt is off.");
 	if (offs.recall === void 0 && targets.recallNamed) lines.push(`${host().product} has no recall to turn off.`);
 	if (capture) lines.push(`To turn capture back on, run ${command} allow.`);
@@ -6642,15 +6997,17 @@ const noDataText = () => NO_DATA;
 */
 const notKnownText = (stands, usage, turnedOff) => turnedOff === void 0 ? `${NOT_KNOWN}, so nothing changed. ${stands}\n\n${usage}` : `${NOT_KNOWN}. ${stands} ${turnedOff}\n\n${usage}`;
 /** Whether capture is on, in one line. */
-const standing = (dataDir) => `Automatic capture is ${readControls(dataDir).on ? "on" : "off"}.`;
+const standing = (dataDir) => readControls(dataDir).on ? `${CAPTURE_ON} is on.` : "Auto capture is off.";
 /**
-* The answer to an unexpected error: where capture stands now, and recall as `recall` says it
-* where the host has it. Never the error's own words, which could hold a path.
+* The answer to an unexpected `error`: where capture stands now, and recall as `recall` says it
+* where the host has it, and whether a sign-in may still be live. Never the error's own words, which
+* could hold a path.
 */
-const failedText = (dataDir, recall) => [
+const failedText = (dataDir, recall, error) => [
 	FAILED,
 	standing(dataDir),
 	recall,
+	...maybeLive(error) ? [UNCONFIRMED] : [],
 	`Run ${host().command} status to see more.`
 ].filter((part) => part !== void 0).join(" ");
 /** The exit code for what a command printed: 1 for words it doesn't know or an unexpected error. */
@@ -6731,6 +7088,7 @@ async function printAnswer(answer, out = process.stdout) {
 		out.write(`${text}\n`, (error) => resolve(error === void 0 || error === null));
 	});
 	for (const { line, done } of notices) done(wrote && text.includes(line));
+	if (wrote) await asideTold();
 	return wrote ? exitCodeOf(text) : 1;
 }
 
@@ -7120,6 +7478,7 @@ function recallAllowed(context, session, cwd) {
 }
 /** The question to ask for `text`, or undefined when it must not be sent. */
 function questionOf(text) {
+	if (holdsOthers(text)) return void 0;
 	const cleaned = clean(text, "user");
 	if (cleaned.kind !== "keep") return void 0;
 	return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");
@@ -7886,5 +8245,5 @@ const OPENCODE = {
 	attended: (env) => env[ATTENDED_ENV] === "1"
 };
 
-export { runCommand as $, signInNow as A, handle as At, alreadyOnAloneText as B, readControls as Bt, clearRefused as C, recallSignedIn as Ct, recallOn as D, refresh as Dt, recallFor as E, RECALL_SCOPE as Et, RECALL_CACHE_DIR as F, count as Ft, heldText as G, turnKey as Gt, argsOf as H, remotesNeeded as Ht, BRIEF_OUTCOMES_FIELD as I, promptIdOf as It, noDataText as J, holdsOff as K, host as Kt, pluginDataDir as L, sessionIdOf as Lt, usableGrant as M, request as Mt, wasRefused as N, signInMark as Nt, recallTurnedOff as O, revoke as Ot, within as P, SPOOL_DIR as Pt, pageText as Q, printAnswer as R, CAPTURE_ENV as Rt, bounded as S, keepRenewal as St, markRefused as T, RECALL_REQUESTED_SCOPE as Tt, captureOffText as U, remotesRootOf as Ut, alreadyOnText as V, readRemotes as Vt, failedText as W, signedIn as Wt, notKnownText as X, notDeletedText as Y, offTargets as Z, useGrantId as _, runSender as _t, eraseChecks as a, tooLongText as at, RECALL_DEADLINE_MS as b, GrantStore as bt, currentGrantId as c, usageOf as ct, grantIdOf as d, refusedText as dt, runOff as et, noteBriefFailed as f, RECALL_LOCK as ft, readBrief as g, holdSpend as gt, putBrief as h, claimSpend as ht, dropLate as i, tooLong as it, startRefresh as j, CaptureError as jt, setRecall as k, signIn as kt, forgetMark as l, afterRefused as lt, noteSaysWhy as m, keepOne as mt, OPENCODE as n, signedInSinceText as nt, erased as o, turnCaptureOff as ot, noteFirstGrantId as p, endKept as pt, leftOutText as q, useHost as qt, clearedAround as r, standing as rt, clearRecallContent as s, unreadableText as st, ATTENDED_ENV as t, setUpSinceText as tt, forgotSince as u, endRefused as ut, MAX_INJECTED_CHARS as v, takeLock as vt, erasedOf as w, PRODUCTION_ORIGIN as wt, REFRESH_MARGIN_MS as x, GrantUnreadableError as xt, RECALLED_TAG as y, GrantReplacedError as yt, UNCONFIRMED as z, captureEnvOff as zt };
+export { pageText as $, signInNow as A, refresh as At, UNCONFIRMED as B, captureEnvOff as Bt, clearRefused as C, GrantStore as Ct, recallOn as D, PRODUCTION_ORIGIN as Dt, recallFor as E, recallSignedIn as Et, RECALL_CACHE_DIR as F, request as Ft, failedText as G, signedIn as Gt, alreadyOnText as H, readRemotes as Ht, BRIEF_OUTCOMES_FIELD as I, signInMark as It, leftOutText as J, useHost as Jt, heldText as K, turnKey as Kt, pluginDataDir as L, SPOOL_DIR as Lt, usableGrant as M, signIn as Mt, wasRefused as N, handle as Nt, recallTurnedOff as O, RECALL_REQUESTED_SCOPE as Ot, within as P, CaptureError as Pt, offTargets as Q, printAnswer as R, count as Rt, bounded as S, GrantReplacedError as St, markRefused as T, keepRenewal as Tt, argsOf as U, remotesNeeded as Ut, alreadyOnAloneText as V, readControls as Vt, captureOffText as W, remotesRootOf as Wt, notDeletedText as X, promptOf as Xt, noDataText as Y, promptIdOf as Yt, notKnownText as Z, sessionIdOf as Zt, useGrantId as _, sayUnconfirmed as _t, eraseChecks as a, tooLong as at, RECALL_DEADLINE_MS as b, runSender as bt, currentGrantId as c, unreadableText as ct, grantIdOf as d, endRefused as dt, runCommand as et, noteBriefFailed as f, refusedText as ft, readBrief as g, keepOne as gt, putBrief as h, endKept as ht, dropLate as i, standing as it, startRefresh as j, revoke as jt, setRecall as k, RECALL_SCOPE as kt, forgetMark as l, usageOf as lt, noteSaysWhy as m, RECALL_LOCK as mt, OPENCODE as n, setUpSinceText as nt, erased as o, tooLongText as ot, noteFirstGrantId as p, OffNotNotedError as pt, holdsOff as q, host as qt, clearedAround as r, signedInSinceText as rt, clearRecallContent as s, turnCaptureOff as st, ATTENDED_ENV as t, runOff as tt, forgotSince as u, afterRefused as ut, MAX_INJECTED_CHARS as v, claimSpend as vt, erasedOf as w, GrantUnreadableError as wt, REFRESH_MARGIN_MS as x, takeLock as xt, RECALLED_TAG as y, holdSpend as yt, CAPTURE_ON as z, CAPTURE_ENV as zt };
 //# sourceMappingURL=host.mjs.map

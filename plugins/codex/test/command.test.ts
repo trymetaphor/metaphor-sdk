@@ -58,7 +58,7 @@ describe("Codex's capture controls", () => {
     // Never the keychain: a working off deletes the sign-in it finds.
     const store = new GrantStore(dataDir, { system: undefined });
     const text = await runCommand(words, { dataDir, session: undefined, store });
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
   });
 
@@ -93,7 +93,7 @@ describe("Codex's capture controls", () => {
       writeFileSync(file, '{"on":true}');
       const store = new GrantStore(dataDir, { system: undefined });
       const text = await runCommand(words, { dataDir, session: undefined, store });
-      expect(text).toContain("Automatic capture is off.");
+      expect(text).toContain("Auto capture is off.");
       expect(text).toContain("Codex has no recall to turn off.");
       expect(text).toContain("so it turned off capture.");
       expect(exitCodeOf(text)).toBe(0);
@@ -117,7 +117,7 @@ describe("Codex's capture controls", () => {
     writeFileSync(file, '{"on":true}');
     const store = new GrantStore(dataDir, { system: undefined });
     const text = await runCommand(words, { dataDir, session: undefined, store });
-    expect(text).toContain("Automatic capture is off.");
+    expect(text).toContain("Auto capture is off.");
     expect(text).toContain(`To turn capture back on, run ${CODEX.command} allow.`);
     expect(text).not.toContain("recall");
     expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
@@ -130,7 +130,7 @@ describe("Codex's capture controls", () => {
       dataDir = mkdtempSync(join(tmpdir(), "codex-command-"));
       const store = new GrantStore(dataDir, { system: undefined });
       const text = await runCommand(words, { dataDir, session: undefined, store });
-      expect(text).toContain("so nothing changed. Automatic capture is off.");
+      expect(text).toContain("so nothing changed. Auto capture is off.");
       expect(exitCodeOf(text)).toBe(1);
       expect(existsSync(join(dataDir, "capture.json"))).toBe(false);
     },

@@ -83,6 +83,9 @@ function keychains() {
 /** `real` with some of its methods replaced. */
 const standIn = (real: GrantStore, part: Partial<GrantStore>): GrantStore =>
   Object.assign(Object.create(GrantStore.prototype) as GrantStore, {
+    dataDir: real.dataDir,
+    slot: real.slot,
+    entryFor: (id: string) => real.entryFor(id),
     read: (now: number) => real.read(now),
     readAll: (now: number) => real.readAll(now),
     write: (grant: Grant, held?: () => boolean, before?: Parameters<GrantStore["write"]>[2]) =>

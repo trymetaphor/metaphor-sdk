@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "metaphor": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/start.mjs"]
+    }
+  }
+}

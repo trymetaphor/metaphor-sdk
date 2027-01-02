@@ -46,6 +46,8 @@ export type HookInput =
       readonly cwd: string | undefined;
       readonly subagent: boolean;
       readonly text: string;
+      /** Set when it holds words of someone other than the person, also where it is too long to read. */
+      readonly fromOthers?: boolean;
     }
   | {
       readonly kind: "reply";
@@ -96,8 +98,34 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= MAX_HOOK_TEXT ? value : undefined;
 }
 
+/**
+ * The tags Claude Code puts around words that are neither the person's nor of this chat's own work, such
+ * as a message from another session or a channel. Teammates, subagents and background tasks work for
+ * this chat, and have tags of their own (clean.ts).
+ */
+export const OTHERS_TAGS = [
+  "cross-session-message",
+  "channel",
+  "webhook-payload",
+  "non-user-message",
+  "coordinator-task",
+  "routine-fire-payload",
+  "github-trigger-context",
+] as const;
+
+/** Claude Code's `channel` always names its source. A bare one is a person's own, as in a pasted feed. */
+const OTHERS = new RegExp(
+  `<(?:channel\\s|(?:${OTHERS_TAGS.filter((tag) => tag !== "channel").join("|")})(?![A-Za-z0-9_:.!?-]))`,
+  "i",
+);
+
+/** Whether `prompt` holds words in one of OTHERS_TAGS. */
+export const holdsOthers = (prompt: string): boolean => OTHERS.test(prompt);
+
 /** A prompt's text, or "" for one too long to read: it isn't kept, but its reply still may be. */
-export const promptText = (prompt: string): string => text(prompt) ?? "";
+export function promptOf(prompt: string): { readonly text: string; readonly fromOthers?: true } {
+  return { text: text(prompt) ?? "", ...(holdsOthers(prompt) ? { fromOthers: true } : {}) };
+}
 
 /** Fields of Grok's and Cursor's hook input that Claude Code's never has. */
 const OTHER_AGENT_FIELDS = ["cursor_version", "conversation_id", "hookEventName"] as const;
@@ -135,7 +163,14 @@ export function hookInputOf(raw: unknown): HookInput | undefined {
     case "UserPromptSubmit": {
       const prompt = field(raw, "prompt");
       if (typeof prompt !== "string") return undefined;
-      return { kind: "prompt", session, turn, cwd, subagent, text: promptText(prompt) };
+      return {
+        kind: "prompt",
+        session,
+        turn,
+        cwd,
+        subagent,
+        ...promptOf(prompt),
+      };
     }
     case "Stop": {
       const reply = text(field(raw, "last_assistant_message"));

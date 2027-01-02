@@ -1,4 +1,4 @@
-// The bundle OpenCode installs (package.json's build). OpenCode loads the plugin inside its own
+// The bundle OpenCode installs (package.json's bundle). OpenCode loads the plugin inside its own
 // server, which runs under Bun, so the bundle must stand alone: it carries recall, refresh and
 // capture inside it, imports only Node's own modules, and ships no entry the core would spawn.
 
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const ROOT = new URL("../", import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL("package.json", ROOT), "utf8")) as {
-  scripts: { build: string };
+  scripts: Record<string, string>;
   exports: Record<string, string>;
   files: string[];
 };
@@ -20,7 +20,7 @@ let out: string;
 
 beforeAll(() => {
   out = realpathSync(mkdtempSync(join(tmpdir(), "opencode-dist-")));
-  const words = manifest.scripts.build.split(" ");
+  const words = (manifest.scripts.bundle ?? "").split(" ");
   const at = words.indexOf("--out-dir");
   expect(at).toBeGreaterThan(0);
   words[at + 1] = out;
@@ -51,6 +51,19 @@ function importsOf(source: string): string[] {
   }
   return [...found];
 }
+
+describe("package.json", () => {
+  // OpenCode installs a plugin from GitHub with npm's own code, as in `github:owner/repo#main::path:folder`.
+  // For a Git package with any of these, npm first installs its dev dependencies, whether or not
+  // scripts are off (pacote 21.5's lib/git.js). It can't read `workspace:` or `catalog:`, so the
+  // install would stop there.
+  it("has no script that makes npm prepare a Git package", () => {
+    for (const name of ["postinstall", "build", "preinstall", "install", "prepack", "prepare"]) {
+      expect(manifest.scripts).not.toHaveProperty(name);
+    }
+    expect(manifest).not.toHaveProperty("workspaces");
+  });
+});
 
 describe("the bundle", () => {
   it("imports nothing but Node's modules and its own chunks", () => {

@@ -21,9 +21,10 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { connectCapture, disconnectCapture } from "./account.ts";
+import { sayUnconfirmed } from "./aside.ts";
 import { dataDirOf, setCapture, turnOff } from "./capture.ts";
 import { type ForgetResult, forgetSession } from "./forget.ts";
-import type { Left } from "./grant-locks.ts";
+import { type Left, maybeLive, OffNotNotedError } from "./grant-locks.ts";
 import { host } from "./host.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import {
@@ -73,6 +74,8 @@ export interface OneSignIn {
   readonly change: string;
   /** Whether the session the command runs in began before the sign-in kept now, and so is left out. */
   readonly leftOut: boolean;
+  /** Whether nobody can say which chat asks, as in a terminal: an older one stays quiet. */
+  readonly noChat: boolean;
   /**
    * Lets a chat with no sign-in noted use the one marked `under`, as the person runs `allow` in it.
    * Returns whether it did.
@@ -230,6 +233,9 @@ export const signedInSinceText = (
 /** Why a chat is quiet, where each is tied to one sign-in. A fork of one begun since may be quiet too. */
 export const LEFT_OUT_CHAT = "This chat isn't linked to your sign-in. Start a new chat.";
 
+/** Said where a command can't tell which chat it runs in, as in a terminal. */
+export const startNewChat = (): string => `${host().newChat} to use it.`;
+
 /** Said when a use is on, but not in the window the command runs in. */
 export const leftOutText = (once: OneSignIn | undefined): string[] =>
   once?.leftOut === true
@@ -331,14 +337,20 @@ export function alreadyOnText(
 ): string {
   const on = `${use} is on for the account this computer is signed in to`;
   const change = `To change the account, run ${once.change}.`;
+  if (once.noChat && !once.setup) {
+    return `${on}. ${held ?? startNewChat()} ${change}`;
+  }
   if (once.leftOut && !once.setup) {
     return `${on}. ${LEFT_OUT_CHAT}${held === undefined ? "" : ` ${held}`} ${change}`;
   }
   if (once.leftOut) {
-    return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run /metaphor:setup to sign in to another.${held === undefined ? "" : ` ${held}`}`;
+    return `${on}, but not in this window, which was open before that sign-in. Restart it to use that account, or run ${once.change} to sign in to another.${held === undefined ? "" : ` ${held}`}`;
   }
   return held === undefined ? `${use} is on. ${goes} ${change}` : `${on}. ${held} ${change}`;
 }
+
+/** What capture is called where the plugin says it is on: the name the page gives it. */
+export const CAPTURE_ON = "Auto capture (Beta)";
 
 /** Said beside a sign-in that is on for one use, of the other. */
 export const recallOffText = (command: string): string =>
@@ -367,7 +379,7 @@ function notice(context: CommandContext, origin: URL): string {
   const { on, exclusions } = readControls(context.dataDir);
   if (exclusions === undefined) return unreadableText(context.dataDir);
   if (on && signedIn(context.dataDir)) {
-    const already = `Automatic capture is on already. ${host().command} status says what waits to be sent.`;
+    const already = `${CAPTURE_ON} is on already. ${host().command} status says what waits to be sent.`;
     const held = captureHeldText(context, (context.now ?? Date.now)());
     return [
       already,
@@ -377,7 +389,7 @@ function notice(context: CommandContext, origin: URL): string {
     ].join("\n");
   }
   return [
-    `Automatic capture saves what you and ${host().assistant} say, so your other agents can find it.`,
+    `Auto capture saves what you and ${host().assistant} say, so your other agents can find it.`,
     "",
     `What is sent: each message you type, and ${host().assistant}'s last reply of each turn. Keys, tokens and other secrets are masked first, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one.`,
     `With each: an ID that ties one conversation's turns together, made from the session's${host().marksPastes === undefined ? "" : ", and where in a message text was pasted, when it can be told"}.`,
@@ -482,7 +494,7 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   const once = context.oneSignIn;
   if (once !== undefined) {
     const goes = `What you type and ${host().assistant}'s replies go to the account this computer is signed in to, from your next message.`;
-    lines.push(alreadyOnText("Automatic capture", goes, once, held));
+    lines.push(alreadyOnText(CAPTURE_ON, goes, once, held));
     if (joined && once.recalls) {
       lines.push("Auto recall is on in this chat too.");
     }
@@ -490,10 +502,10 @@ async function allow(context: CommandContext, origin: URL): Promise<string> {
   } else
     lines.push(
       held === undefined && sameSignIn
-        ? alreadyOnAloneText("Automatic capture", host().command)
+        ? alreadyOnAloneText(CAPTURE_ON, host().command)
         : held === undefined
-          ? `Automatic capture is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.`
-          : `Automatic capture is on. ${held}`,
+          ? `${CAPTURE_ON} is on. What you type and ${host().assistant}'s replies are saved in Metaphor from your next message.`
+          : `${CAPTURE_ON} is on. ${held}`,
     );
   if (wasOff) {
     lines.push(
@@ -554,8 +566,8 @@ async function off(context: CommandContext): Promise<string> {
   }
   const lines = [
     left === undefined
-      ? "Automatic capture is off. Nothing waiting here was sent, and this machine is signed out."
-      : `Automatic capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`,
+      ? "Auto capture is off. Nothing waiting here was sent, and this machine is signed out."
+      : `Auto capture is off. Nothing waiting here was sent. ${notDeletedText(left, again)}`,
   ];
   if (readControls(context.dataDir).exclusions === undefined) {
     lines.push(
@@ -573,6 +585,7 @@ async function off(context: CommandContext): Promise<string> {
     );
   }
   if (left === undefined && !confirmed) {
+    sayUnconfirmed(context.store);
     lines.push(UNCONFIRMED);
   }
   lines.push("What was saved before stays in Metaphor. You can forget it in the console.");
@@ -954,7 +967,14 @@ export async function runOff(targets: OffTargets, offs: Offs, dataDir: string): 
       errors.push(error);
     }
   }
-  if (errors.length > 0) throw errors[0];
+  if (errors.length > 0) {
+    // One whose sign-in may still be live first: the answer says so. An off that worked may have said
+    // it too, and its answer isn't shown.
+    const live = errors.find(maybeLive);
+    if (live !== undefined) throw live;
+    const unsure = said.some((text) => text.includes(UNCONFIRMED));
+    throw unsure ? new OffNotNotedError(errors[0], false) : errors[0];
+  }
   const command = host().command;
   const turned = [capture ? "capture" : undefined, recall ? "recall" : undefined].filter(
     (name) => name !== undefined,
@@ -974,8 +994,8 @@ export async function runOff(targets: OffTargets, offs: Offs, dataDir: string): 
   if (!capture) {
     lines.push(
       readControls(dataDir).on
-        ? `Automatic capture is still on: ${command} off turns it off.`
-        : "Automatic capture is off.",
+        ? `${CAPTURE_ON} is still on: ${command} off turns it off.`
+        : "Auto capture is off.",
     );
   }
   if (offs.recall !== undefined && recall === undefined) {
@@ -1021,14 +1041,21 @@ export const notKnownText = (stands: string, usage: string, turnedOff?: string):
 
 /** Whether capture is on, in one line. */
 export const standing = (dataDir: string): string =>
-  `Automatic capture is ${readControls(dataDir).on ? "on" : "off"}.`;
+  readControls(dataDir).on ? `${CAPTURE_ON} is on.` : "Auto capture is off.";
 
 /**
- * The answer to an unexpected error: where capture stands now, and recall as `recall` says it
- * where the host has it. Never the error's own words, which could hold a path.
+ * The answer to an unexpected `error`: where capture stands now, and recall as `recall` says it
+ * where the host has it, and whether a sign-in may still be live. Never the error's own words, which
+ * could hold a path.
  */
-export const failedText = (dataDir: string, recall?: string): string =>
-  [FAILED, standing(dataDir), recall, `Run ${host().command} status to see more.`]
+export const failedText = (dataDir: string, recall?: string, error?: unknown): string =>
+  [
+    FAILED,
+    standing(dataDir),
+    recall,
+    ...(maybeLive(error) ? [UNCONFIRMED] : []),
+    `Run ${host().command} status to see more.`,
+  ]
     .filter((part) => part !== undefined)
     .join(" ");
 

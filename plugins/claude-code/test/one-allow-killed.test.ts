@@ -271,6 +271,7 @@ describe("setup killed part way, with another person signed in before", () => {
   const tried: number[] = [];
   const seen = new Set<string>();
   let adasSent = 0;
+  let bensDeleted = 0;
 
   it.each(PARTS)(
     "never leaves grants of two people, dying at each change of part %i",
@@ -283,6 +284,12 @@ describe("setup killed part way, with another person signed in before", () => {
         "ben",
         async ({ dir, requests }, step) => {
           const people = new Set<string>();
+          const bens = grant("ben", "capture").refreshToken;
+          const bensKept = async () =>
+            (await storeOf(dir)("capture").readAll(Date.now())).grants.some(
+              ({ refreshToken }) => refreshToken === bens,
+            );
+          const before = await bensKept();
           for (const slot of SLOTS) {
             const { grants } = await storeOf(dir)(slot).readAll(Date.now());
             for (const kept of grants) people.add(kept.clientId);
@@ -295,7 +302,16 @@ describe("setup killed part way, with another person signed in before", () => {
           seen.add([...people][0] ?? "none");
           // What each types next, in the sessions they have open, and what waits already.
           type(dir, ADAS, "100", "Ada's next turn about the harbour");
-          for (const { as, body } of await send(dir)) {
+          const sent = await send(dir);
+          // A sender that takes Ben's new sign-in out ends it first, or it would stay live.
+          if (before && !(await bensKept())) {
+            bensDeleted += 1;
+            expect(
+              sent.some(({ body }) => new URLSearchParams(body).get("token") === bens),
+              `step ${step}`,
+            ).toBe(true);
+          }
+          for (const { as, body } of sent) {
             if (as === "") continue;
             expect(body).toMatch(/lighthouse|harbour/);
             expect(as, `step ${step}`).toContain("ada-capture");
@@ -312,6 +328,7 @@ describe("setup killed part way, with another person signed in before", () => {
     allOf(tried);
     // While Ada was still signed in, their turns went to Ada: the check above looked at something.
     expect(adasSent).toBeGreaterThan(0);
+    expect(bensDeleted).toBeGreaterThan(0);
     // It died with Ada signed in, with no one, and with Ben: the steps between were all tried.
     expect([...seen].toSorted()).toEqual(["client-ada", "client-ben", "none"]);
   });

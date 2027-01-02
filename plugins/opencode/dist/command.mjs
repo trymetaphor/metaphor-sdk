@@ -3,12 +3,12 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../claude-code/src/args.ts d9976eb65e1b1a81741eb27f940bd391877997a9
 //   ../claude-code/src/brief.ts 903d6798c3fa8ab6b397a9995003898d19a82223
-//   ../claude-code/src/recall-command.ts 334c838991a4c0230881dbf3425c815e038d0df6
+//   ../claude-code/src/recall-command.ts e4de7f11603f0a47730ba27dddfe4fc9ea33cbc7
 //   ../core/src/recall-command.ts 44c5905a3fe91796a76738b45a9115bf3dc4692b
 //   src/command.ts ec40395ac4b8c926e274adbb34de48e413bb5982
-//   src/controls.ts bd3c7419873804a75ecacc79654348011325e3d3
+//   src/controls.ts 8a88db712bb8cce0c62e770cdd3046f125ccdaa4
 
-import { $ as runCommand, A as signInNow, B as alreadyOnAloneText, Bt as readControls, Ct as recallSignedIn, D as recallOn, F as RECALL_CACHE_DIR, G as heldText, H as argsOf, I as BRIEF_OUTCOMES_FIELD, J as noDataText, K as holdsOff, Kt as host, L as pluginDataDir, M as usableGrant, Mt as request, Nt as signInMark, P as within, Q as pageText, R as printAnswer, S as bounded, T as markRefused, Tt as RECALL_REQUESTED_SCOPE, U as captureOffText, V as alreadyOnText, W as failedText, Wt as signedIn, X as notKnownText, Y as notDeletedText, Z as offTargets, _ as useGrantId, at as tooLongText, b as RECALL_DEADLINE_MS, bt as GrantStore, c as currentGrantId, ct as usageOf, d as grantIdOf, dt as refusedText, et as runOff, f as noteBriefFailed, ft as RECALL_LOCK, g as readBrief, h as putBrief, i as dropLate, it as tooLong, j as startRefresh, jt as CaptureError, k as setRecall, kt as signIn, l as forgetMark, lt as afterRefused, m as noteSaysWhy, mt as keepOne, n as OPENCODE, nt as signedInSinceText, o as erased, ot as turnCaptureOff, p as noteFirstGrantId, pt as endKept, q as leftOutText, qt as useHost, r as clearedAround, rt as standing, s as clearRecallContent, st as unreadableText, tt as setUpSinceText, u as forgotSince, ut as endRefused, w as erasedOf, wt as PRODUCTION_ORIGIN, xt as GrantUnreadableError, z as UNCONFIRMED, zt as captureEnvOff } from "./host.mjs";
+import { $ as pageText, A as signInNow, B as UNCONFIRMED, Bt as captureEnvOff, Ct as GrantStore, D as recallOn, Dt as PRODUCTION_ORIGIN, Et as recallSignedIn, F as RECALL_CACHE_DIR, Ft as request, G as failedText, Gt as signedIn, H as alreadyOnText, I as BRIEF_OUTCOMES_FIELD, It as signInMark, J as leftOutText, Jt as useHost, K as heldText, L as pluginDataDir, M as usableGrant, Mt as signIn, Ot as RECALL_REQUESTED_SCOPE, P as within, Pt as CaptureError, Q as offTargets, R as printAnswer, S as bounded, T as markRefused, U as argsOf, V as alreadyOnAloneText, Vt as readControls, W as captureOffText, X as notDeletedText, Y as noDataText, Z as notKnownText, _ as useGrantId, _t as sayUnconfirmed, at as tooLong, b as RECALL_DEADLINE_MS, c as currentGrantId, ct as unreadableText, d as grantIdOf, dt as endRefused, et as runCommand, f as noteBriefFailed, ft as refusedText, g as readBrief, gt as keepOne, h as putBrief, ht as endKept, i as dropLate, it as standing, j as startRefresh, k as setRecall, l as forgetMark, lt as usageOf, m as noteSaysWhy, mt as RECALL_LOCK, n as OPENCODE, nt as setUpSinceText, o as erased, ot as tooLongText, p as noteFirstGrantId, pt as OffNotNotedError, q as holdsOff, qt as host, r as clearedAround, rt as signedInSinceText, s as clearRecallContent, st as turnCaptureOff, tt as runOff, u as forgotSince, ut as afterRefused, w as erasedOf, wt as GrantUnreadableError, z as CAPTURE_ON } from "./host.mjs";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -294,7 +294,7 @@ async function allow(context) {
 	const joined = mark !== void 0 && once?.join(mark) === true;
 	const captures = readControls(dataDir).on && signedIn(dataDir);
 	const held = heldText(dataDir, void 0, now());
-	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? ["Auto capture is on in this chat too."] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
+	lines.push(once !== void 0 ? alreadyOnText("Recall", `From your next prompt, what the account this computer is signed in to holds about it is added before ${host().assistant}'s agent reads it.`, once, held) : held === void 0 && lines.length === 0 ? alreadyOnAloneText("Recall", command()) : held === void 0 ? `Recall is on. From your next prompt, what your memory holds about it is added before ${host().assistant}'s agent reads it.` : `Recall is on. ${held}`, ...joined && captures && !captureEnvOff(context.env ?? process.env) ? [`${CAPTURE_ON} is on in this chat too.`] : [], ...once !== void 0 && !captures ? [captureOffText(`${host().command} allow`)] : [], `${command()} off turns it off.`);
 	return lines.join("\n");
 }
 async function off(context) {
@@ -310,7 +310,10 @@ async function off(context) {
 	}
 	if (left !== void 0) return `Recall is off. ${notDeletedText(left, again)}`;
 	const lines = ["Recall is off, and this machine is signed out of recall."];
-	if (!confirmed) lines.push(UNCONFIRMED);
+	if (!confirmed) {
+		sayUnconfirmed(context.store);
+		lines.push(UNCONFIRMED);
+	}
 	return lines.join("\n");
 }
 /** Turns recall off, and ends its sign-in. */
@@ -339,7 +342,7 @@ async function endRecall(context) {
 			if (notOff === void 0 && recallOn(dataDir)) setRecall(dataDir, false);
 		}
 	});
-	if (notOff !== void 0) throw notOff.error;
+	if (notOff !== void 0) throw new OffNotNotedError(notOff.error, off.confirmed);
 	return off;
 }
 /** What `recall …` prints for `words`, the words after `recall`. */
@@ -422,8 +425,8 @@ async function commandOutput(argv, env, options = {}) {
 		if (verb?.toLowerCase() === "recall") return await recall(rest);
 		if (verb?.toLowerCase() === "help") return `${usageOf(OPENCODE.command)}\n\n${recallUsage()}`;
 		return await capture(typed);
-	} catch {
-		return failedText(dataDir, recallStanding(dataDir));
+	} catch (error) {
+		return failedText(dataDir, recallStanding(dataDir), error);
 	}
 }
 

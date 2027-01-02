@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clean } from "../src/clean.ts";
 import { CLAUDE_CODE, GrantStore, useHost } from "../src/core.ts";
-import { hookInputOf } from "../src/payload.ts";
+import { markForgotten, wasForgotten } from "../src/ledger.ts";
+import { hookInputOf, MAX_HOOK_TEXT, type SessionId } from "../src/payload.ts";
 import {
   CAPTURE_ENV,
   captureEnvOff,
@@ -16,13 +17,14 @@ import {
   NO_EXCLUSIONS,
   SIGNED_IN_FILE,
 } from "../src/policy.ts";
-import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
+import { questionOf, RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import { LATE_DIR } from "../src/recall-cache.ts";
 import { TURN_SUFFIX } from "../src/recall-late.ts";
 import { run, runHook } from "../src/run.ts";
 import { sessionContextOf } from "../src/session-context.ts";
 import { spooled, takeCounts } from "../src/spool.ts";
 import { ATTENDED, gitRepo, promptPayload, SESSION, stopPayload } from "./fixtures.ts";
+import recorded from "./other-session-prompts.json" with { type: "json" };
 import {
   exampleGrant,
   fakeFetch,
@@ -113,7 +115,7 @@ describe("METAPHOR_CAPTURE=off", () => {
 
   it("is not told to the agent as capture running", () => {
     turnOn();
-    expect(sessionContextOf(dataDir)).toContain("automatic capture is on");
+    expect(sessionContextOf(dataDir)).toContain("auto capture is on");
     expect(sessionContextOf(dataDir, { [CAPTURE_ENV]: "off" })).toBeUndefined();
   });
 
@@ -146,7 +148,7 @@ describe("METAPHOR_CAPTURE=off", () => {
       options,
     );
     expect(started).toContain("Metaphor recall is on");
-    expect(started).not.toContain("automatic capture is on");
+    expect(started).not.toContain("auto capture is on");
     const out = await runHook(
       JSON.stringify(promptPayload("Which test runner does the billing repo use?", { cwd: repo })),
       off,
@@ -220,10 +222,152 @@ describe("a message from another session", () => {
     });
   });
 
-  it("skips the turn and counts it as empty", () => {
+  it("skips the turn and counts it", () => {
     turnOn();
     prompt(PEER);
     expect(spooled(dataDir)).toEqual([]);
-    expect(takeCounts(dataDir)).toEqual({ skipped_empty: 1 });
+    expect(takeCounts(dataDir)).toEqual({ skipped_injected: 1 });
+  });
+
+  it("keeps no reply to it", () => {
+    turnOn();
+    prompt(PEER);
+    hook(stopPayload("The review of head 19069db1 is done.", { cwd: repo }));
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
+  it("keeps no reply to one too long to read", () => {
+    turnOn();
+    prompt(`${PEER}${" ".repeat(MAX_HOOK_TEXT)}`);
+    hook(stopPayload("The review of head 19069db1 is done.", { cwd: repo }));
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
+  it.each([
+    ["before", [PEER, "Which files are open?"]],
+    ["after", ["Which files are open?", PEER]],
+  ])("keeps what the person typed, and no reply, where it came %s that in one turn", (_, sent) => {
+    turnOn();
+    for (const text of sent) prompt(text);
+    hook(stopPayload("Two files. The review of head 19069db1 is done.", { cwd: repo }));
+    expect(spooled(dataDir).map(({ role, text }) => [role, text])).toEqual([
+      ["user", "Which files are open?"],
+    ]);
+  });
+
+  it("keeps what the person typed, and nothing else, of the turns Claude Code 2.1.358 gave", () => {
+    turnOn();
+    for (const input of recorded.inputs) {
+      const { prompt: text, last_assistant_message: reply, prompt_id } = input;
+      if (text !== undefined) prompt(text, { prompt_id });
+      if (reply !== undefined) hook(stopPayload(reply, { cwd: repo, prompt_id }));
+    }
+    expect(spooled(dataDir).map(({ role, text }) => [role, text])).toEqual([
+      ["user", "Please look SLOWLY for the green ladder."],
+    ]);
+  });
+
+  it("keeps the reply to the person's next prompt", () => {
+    turnOn();
+    prompt(PEER);
+    const next = { cwd: repo, prompt_id: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3e" };
+    hook(promptPayload("Which files are open?", next));
+    hook(stopPayload("Two files are open.", next));
+    expect(
+      spooled(dataDir)
+        .map(({ role }) => role)
+        .sort(),
+    ).toEqual(["assistant", "user"]);
+  });
+});
+
+describe("whose words a prompt holds", () => {
+  const kept = () =>
+    spooled(dataDir)
+      .map(({ role, text }) => `${role}: ${text}`)
+      .sort();
+  const turnOf = (text: string): string[] => {
+    turnOn();
+    prompt(text);
+    hook(stopPayload("It is by the gate.", { cwd: repo }));
+    return kept();
+  };
+  const block = (tag: string, attributes = "") =>
+    `<${tag}${attributes}>\nThe ladder is red.\n</${tag}>`;
+
+  it.each([
+    block("cross-session-message", ' from="uds:/tmp/cc-socks/1.sock"'),
+    block("channel", ' source="plugin:chat:chat" user="Ben"'),
+    block("webhook-payload"),
+    block("non-user-message", ' nonce="1"'),
+    block("coordinator-task"),
+    block("routine-fire-payload"),
+    block("github-trigger-context"),
+    `${block("cross-session-message")}\nThe rest.\n</cross-session-message>`,
+    `Another Claude session sent a message while you were working:\n${block("cross-session-message")}\n\nThis came from another Claude session.`,
+    `<system-reminder>\n${block("cross-session-message")}\n</system-reminder>`,
+    block("channel", '\n  user="Ben"\n  source="chat"'),
+    `<T>(ladder: T) => T\n${block("cross-session-message")}`,
+  ])("keeps nothing of the turn, nor words beside it: %s", (text) => {
+    expect(turnOf(text)).toEqual([]);
+    expect(turnOf(`${text}\nWhere is the ladder?`)).toEqual([]);
+  });
+
+  it.each([
+    block("system-reminder"),
+    block("task-notification"),
+    block("teammate-message", ' teammate_id="helper"'),
+    block("agent-message", ' from="helper"'),
+    block("bash-stdout"),
+    block("ide_selection"),
+    "<<autonomous-loop>>",
+  ])("keeps the reply to this chat's own work: %s", (text) => {
+    expect(turnOf(text)).toEqual(["assistant: It is by the gate."]);
+  });
+
+  it.each([
+    "<div>\n<p>Where is the ladder?</p>\n</div>",
+    '<?xml version="1.0"?>\n<ladder colour="red" />',
+    "Why is this feed empty?\n<rss><channel><title>Ladders</title></channel></rss>",
+    "Use <my-widget> for the ladder.",
+    "<Button /> Why is it grey?",
+  ])("keeps both sides of a prompt with the person's own markup: %s", (text) => {
+    const both = turnOf(text);
+    expect(both).toHaveLength(2);
+    expect(both[0]).toBe("assistant: It is by the gate.");
+  });
+
+  it.each([
+    "<T>(ladder: T) => T",
+    "<https://example.com/ladder> Is this right?",
+    "<my-widget>\n  red\n</my-widget>",
+  ])("keeps the reply to a prompt that starts with a tag it doesn't know: %s", (text) => {
+    expect(turnOf(text)).toEqual(["assistant: It is by the gate."]);
+  });
+
+  it("neither forgets the session nor holds back the next turn", () => {
+    turnOn();
+    markForgotten(dataDir, SESSION as SessionId);
+    prompt(block("channel", ' source="chat"'));
+    hook(stopPayload("It is red.", { cwd: repo }));
+    expect(kept()).toEqual([]);
+    expect(wasForgotten(dataDir, SESSION as SessionId)).toBe(true);
+    const next = { cwd: repo, prompt_id: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3e" };
+    hook(promptPayload("Where is the ladder?", next));
+    hook(stopPayload("It is by the gate.", next));
+    expect(kept()).toEqual(["assistant: It is by the gate.", "user: Where is the ladder?"]);
+  });
+
+  it("keeps a typed slash command and its reply", () => {
+    const text =
+      "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>412</command-args>";
+    expect(turnOf(text)).toEqual(["assistant: It is by the gate.", "user: /review 412"]);
+  });
+
+  it("asks recall nothing for what others sent", () => {
+    expect(
+      questionOf(`${block("channel", ' source="chat"')}\nWhere is the ladder?`),
+    ).toBeUndefined();
+    expect(questionOf("Where is the ladder?")).toBe("Where is the ladder?");
   });
 });

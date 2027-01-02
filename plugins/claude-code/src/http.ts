@@ -26,10 +26,13 @@ export type Fetch = typeof fetch;
 /** Why a step of sign-in or sending failed. The code is all it carries. */
 export class CaptureError extends Error {
   readonly code: string;
-  constructor(code: string) {
+  /** Whether the server may have given a sign-in that nobody here holds. */
+  readonly maybeLive: boolean;
+  constructor(code: string, maybeLive = false) {
     super(`Metaphor capture: ${code}`);
     this.name = "CaptureError";
     this.code = code;
+    this.maybeLive = maybeLive;
   }
 }
 
@@ -94,8 +97,17 @@ async function bodyOf(response: Response): Promise<unknown> {
 export async function request(
   fetchFn: Fetch,
   url: URL,
-  init: { method: "GET" | "POST"; headers?: Record<string, string>; body?: string },
+  init: {
+    method: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string;
+    /** REQUEST_TIMEOUT_MS unless given. */
+    timeoutMs?: number;
+    /** Gives the request up early. */
+    signal?: AbortSignal;
+  },
 ): Promise<Answer> {
+  const limit = AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetchFn(url, {
@@ -103,7 +115,7 @@ export async function request(
       headers: { "user-agent": userAgent(), accept: "application/json", ...init.headers },
       ...(init.body === undefined ? {} : { body: init.body }),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: init.signal === undefined ? limit : AbortSignal.any([init.signal, limit]),
     });
   } catch {
     throw new CaptureError("network");

@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/hook.ts 8e265c6fb7db5e2efad21b977dbb6da2e28b98b2
-//   src/payload.ts 38d0ed3cdb9774148ccd6e2e9e488fda87160c33
+//   src/payload.ts dba5cbff617cd55366656807a7af9bcc3c6fe472
 //   src/run.ts 9c4726dec9c2ec2c94881b18397472994cb0f325
 
-import { _ as readControls, d as processStarted, f as count, g as sessionIdOf, h as promptText, l as dataDirOf, m as promptIdOf, p as MAX_HOOK_TEXT, t as CODEX, u as handle, v as signedIn, y as useHost } from "./host.mjs";
+import { _ as promptIdOf, d as processStarted, f as count, g as MAX_HOOK_TEXT, h as useHost, l as dataDirOf, m as signedIn, p as readControls, t as CODEX, u as handle, v as promptOf, y as sessionIdOf } from "./host.mjs";
 import { homedir } from "node:os";
 
 // src/payload.ts
@@ -129,7 +129,7 @@ function codexInputOf(raw) {
 			turn,
 			cwd,
 			subagent: fields.agent_id !== void 0 || fields.agent_type !== void 0,
-			text: promptText(prompt)
+			...promptOf(prompt)
 		};
 	}
 	const reply = fields.last_assistant_message;

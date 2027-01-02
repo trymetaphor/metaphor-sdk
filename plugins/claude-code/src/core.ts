@@ -48,7 +48,7 @@ export {
   MAX_HOOK_TEXT,
   type PromptId,
   promptIdOf,
-  promptText,
+  promptOf,
   type SessionId,
   sessionIdOf,
 } from "./payload.ts";

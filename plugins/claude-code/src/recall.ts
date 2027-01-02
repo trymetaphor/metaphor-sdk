@@ -63,6 +63,7 @@ import {
 } from "./core.ts";
 import { RECALL_LOCK } from "./grant-locks.ts";
 import { fitLines, RECALL_SOURCE, RECALL_TIME, RECALL_TIME_LENGTH } from "./line-room.ts";
+import { holdsOthers } from "./payload.ts";
 import { RECALL_CONFIG_FILE } from "./policy.ts";
 import { mayUseClient, mayUseSignIn } from "./signed-in-since.ts";
 
@@ -437,6 +438,8 @@ export function recallAllowed(
 
 /** The question to ask for `text`, or undefined when it must not be sent. */
 export function questionOf(text: string): string | undefined {
+  // What others sent is no question of the person's (payload.ts).
+  if (holdsOthers(text)) return undefined;
   const cleaned = clean(text, "user");
   if (cleaned.kind !== "keep") return undefined;
   return Array.from(cleaned.text).slice(0, MAX_QUESTION).join("");

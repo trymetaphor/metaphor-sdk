@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { endAside, noteUnended } from "./aside.ts";
 import { CaptureError, type Fetch } from "./http.ts";
 import { revoke } from "./oauth.ts";
 import { signedIn } from "./policy.ts";
@@ -131,6 +132,23 @@ export async function takeEndingLock(
   return lock === undefined ? undefined : locksOf([lock], now);
 }
 
+/**
+ * An off that ended and deleted what it could, and then couldn't write that down. It has the cause's
+ * message, and says whether the server confirmed that the sign-in ended, so the person is told.
+ */
+export class OffNotNotedError extends Error {
+  readonly confirmed: boolean;
+  constructor(cause: unknown, confirmed: boolean) {
+    super(cause instanceof Error ? cause.message : "The off couldn't be noted.", { cause });
+    this.name = "OffNotNotedError";
+    this.confirmed = confirmed;
+  }
+}
+
+/** Whether `error` is of an off whose sign-in may still be live at the server. */
+export const maybeLive = (error: unknown): boolean =>
+  error instanceof OffNotNotedError && !error.confirmed;
+
 /** Writes and removes a file: throws where nothing can be written, as on a full disk. */
 export function probe(folder: string): void {
   const path = join(folder, `.${randomBytes(8).toString("hex")}.probe`);
@@ -227,10 +245,15 @@ export async function endKept(
   const revokeAll = async (grants: readonly Grant[]): Promise<void> => {
     for (const grant of grants) {
       found = true;
-      if (!(await revoke(options.fetch ?? fetch, grant))) confirmed = false;
+      if (await revoke(options.fetch ?? fetch, grant)) continue;
+      confirmed = false;
+      noteUnended(store, grant.clientId, now());
     }
   };
   try {
+    // Before the note goes: it says which of them was kept in the end.
+    const asideEnded = await endAside(store, now(), { ...options, last: true });
+    if (!asideEnded) confirmed = false;
     if (notMine() === undefined) {
       after(() => store.markEnded());
       after(() => store.unnote(noted));
@@ -239,7 +262,7 @@ export async function endKept(
     if (replaced()) return { confirmed, left: "replaced" };
     if (locks === undefined && !unlocked && !never) {
       after(() => options.last?.());
-      if (failed !== undefined) throw failed.error;
+      if (failed !== undefined) throw new OffNotNotedError(failed.error, false);
       return { confirmed: false, left: "busy" };
     }
     // One an earlier version made here too: an off leaves nothing signed in.
@@ -272,7 +295,7 @@ export async function endKept(
     const since = notMine();
     if (since !== undefined) return { confirmed, left: since };
     after(() => options.last?.());
-    if (failed !== undefined) throw failed.error;
+    if (failed !== undefined) throw new OffNotNotedError(failed.error, confirmed);
     if (gone) return { confirmed };
     return { confirmed, left: signedIn ? "locked" : "unknown" };
   } catch (error) {

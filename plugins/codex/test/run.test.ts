@@ -126,6 +126,16 @@ describe("a Codex hook", () => {
     expect(new Set(turns.map((t) => t.key)).size).toBe(2);
   });
 
+  it("keeps neither side of a turn that holds what others sent", () => {
+    attendedCodex();
+    turnOn();
+    const prompt =
+      '<cross-session-message from="helper">\nThe ladder is red.\n</cross-session-message>\nWhere is it?';
+    hook(userPromptSubmit({ cwd: root, prompt }));
+    hook(stop({ cwd: root }));
+    expect(spooled(dataDir)).toEqual([]);
+  });
+
   it("denies a turn with no usable directory, as Claude Code's does", () => {
     attendedCodex();
     turnOn();

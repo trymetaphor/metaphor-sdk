@@ -9,6 +9,7 @@ import {
   GrantStore,
   runCommand,
   runSender,
+  type Slot,
   spooled,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
@@ -28,8 +29,7 @@ let dataDir: string;
 let env: Record<string, string>;
 let server: FakeServer;
 let sent: { by: string; text: string }[];
-const fileStore = (dir: string, slot: "capture" | "recall") =>
-  new GrantStore(dir, { system: undefined, slot });
+const fileStore = (dir: string, slot: Slot) => new GrantStore(dir, { system: undefined, slot });
 
 beforeEach(async () => {
   useHost(CURSOR);

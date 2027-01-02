@@ -1,6 +1,6 @@
 # Metaphor for Codex
 
-Automatic capture for Codex: the turns a person has with Codex are saved in Metaphor, on the same core as the Claude Code plugin (`open/plugins/claude-code`). That core decides what is captured, cleans it, keeps it on disk until it is sent, and sends it. This package reads Codex's hook events, names Codex as the agent and gives the person capture's controls in a terminal.
+Auto capture for Codex: the turns a person has with Codex are saved in Metaphor, on the same core as the Claude Code plugin (`open/plugins/claude-code`). That core decides what is captured, cleans it, keeps it on disk until it is sent, and sends it. This package reads Codex's hook events, names Codex as the agent and gives the person capture's controls in a terminal.
 
 **It ships off.** There is no `hooks.json` and no plugin manifest yet, so nothing installs or offers it. They come once a real Codex session's hook input, logged locally, confirms the shape below.
 

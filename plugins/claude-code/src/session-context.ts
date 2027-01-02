@@ -23,7 +23,7 @@ export function sessionContextOf(
   const lines: string[] = [];
   if (captureOn(dataDir) && !captureEnvOff(env)) {
     lines.push(
-      "Metaphor's automatic capture is on in this session: the person's prompts and your final reply of each turn are saved in Metaphor, but may never become memories. Still remember what you settle, as the Metaphor rules say.",
+      "Metaphor's auto capture is on in this session: the person's prompts and your final reply of each turn are saved in Metaphor, but may never become memories. Still remember what you settle, as the Metaphor rules say.",
     );
   }
   if (recallOn(dataDir) && recallSignedIn(dataDir)) {

@@ -2,28 +2,30 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   ../../secrets/src/index.ts 36e4f83622fb9ac87c3b007d7b8433fbc074ae03
-//   src/agent-process.ts 4249bb443159e00c5bfaa7b23b4397d72dde19f3
+//   src/agent-process.ts 1436066c803346027112b5f2449f683eebcfba36
+//   src/agent-setup.ts 6a8609dbe751ff973e2b0dbefdc7b09eaed0167e
 //   src/attended.ts ea6a97c9a80e7cda1a95c94895e3528b30bbe74b
-//   src/capture.ts 946f647b8753fa5592422d5117839d26b39a23bd
-//   src/clean.ts 8c6ffa75312c6a7492b2b70dfc4ac1a12cce3e46
-//   src/host.ts f0f877440a65e6f3c6f19d749446b377738e2dfd
-//   src/http.ts 5dffdb8d57c2ac23a97f8926a3933c82999b8758
-//   src/keychain-entry.ts 16e54c9f102011f04155f9dbb583c62c4259df51
+//   src/capture.ts 4cdc77ab15d811fe483c75a1e10b8115f460d40b
+//   src/clean.ts 4ecd993cf72e1066a1b07b0cf088c67e077a76d4
+//   src/host.ts 2781250d01de23a067205dcd61d86e6c719e107c
+//   src/http.ts e06dbf718f1536d50e66ef854c52b22f3cb90c81
+//   src/keychain-entry.ts ce7947c0cea6243b53f53859bdd114ec6c49ee5a
 //   src/ledger.ts 6ed77f68a0d67af96306ca3ff6867e0dcb87db74
 //   src/loopback.ts e111c3d24784682bfa5e19f8b50b3714bd220425
-//   src/oauth.ts 4098ed8cbdf1743b8d5edcf28f89922ee7adf192
+//   src/oauth.ts 2b1e6292371f88e18fc6bc98db1d38ae529240e1
 //   src/paste-marks.ts 816f70b226b574ada3832f09fe36891110ad38d8
 //   src/pasted.ts c2fdfe0256bba2a1798642dae7d768a083b34abb
 //   src/policy.ts 405bdb8d8cb49cb306b8d22522170219f818644b
-//   src/send.ts 99d0f28a01d5917e95471da2b42e9801797a9ec1
-//   src/sender.ts 6f6f4e071537809f945c5b5bf89b975437d046d8
-//   src/signed-in-since.ts c8fa03938cd42ba985ecbe5c9ae54aa2339ea867
+//   src/running.ts 6c2744d6f1d7415479e98e35d18dedcdda20001b
+//   src/send.ts 2c7a719d65b31e824dde2bd981a8e45ee4c33873
+//   src/sender.ts 558cc7668bd6855660e78698c9440df77995fbe7
+//   src/signed-in-since.ts 0c88c7b4e76f1fff89ad62d8ff945cfc63d4396c
 //   src/small-talk.ts d18ee61397d50e870e1324ed4b24277a7dd250bb
-//   src/token-store.ts fc5c1699a3ba2b19bbecfbd3b2476147c82c0241
+//   src/token-store.ts 8a8c8f2ad9cd8d24d2873c80f977acefb0f0ef4d
 //   src/told.ts a508bf87da13c67a2032e47a7deda0bcebd29644
-//   src/version.ts 4f48d43106c86915a1f3296ee60d2eee847d9c51
+//   src/version.ts deec95a1d8c818cb29f7c71595bb3377e644504b
 
-import { A as turnKey, C as writeAtomic, M as MAX_CAPTURE_COUNT, O as conversationId, S as waitingHere, _ as spool, b as takeCounts, d as deleteSpool, i as SENT_COUNTS, j as CAPTURE_ANCHOR, k as isTurnKey, l as count, m as enforceCaps, o as addLine, p as dropOthers, s as answeredCounts, u as countDropped, v as spoolPrompt, x as unspoolSent, y as spooled } from "./spool.mjs";
+import { C as writeAtomic, D as setupOffered, E as turnKey, F as MAX_CAPTURE_COUNT, O as OTHERS_TAGS, P as CAPTURE_ANCHOR, S as waitingHere, T as isTurnKey, _ as spool, b as takeCounts, d as deleteSpool, i as SENT_COUNTS, l as count, m as enforceCaps, o as addLine, p as dropOthers, s as answeredCounts, u as countDropped, v as spoolPrompt, w as conversationId, x as unspoolSent, y as spooled } from "./spool.mjs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -576,8 +578,12 @@ function pastedPartsOf(marked) {
 // src/clean.ts
 /** The longest text the server keeps for one turn, in characters (code points). */
 const MAX_TURN_TEXT = 32e3;
-/** Blocks removed whole, with what they hold, from prompts and replies alike. */
+/**
+* Blocks removed whole, with what they hold, from prompts and replies alike: this chat's own work, and
+* what others sent. A prompt that holds one of OTHERS_TAGS isn't kept, nor is its reply (capture.ts).
+*/
 const INJECTED = /* @__PURE__ */ new Set([
+	...OTHERS_TAGS,
 	"system-reminder",
 	"system_reminder",
 	"system-note",
@@ -589,13 +595,8 @@ const INJECTED = /* @__PURE__ */ new Set([
 	"bash-input",
 	"bash-stdout",
 	"bash-stderr",
-	"cross-session-message",
 	"teammate-message",
 	"agent-message",
-	"non-user-message",
-	"coordinator-task",
-	"channel",
-	"webhook-payload",
 	"skill-watcher-idle-wake",
 	"persisted-output",
 	"truncated-output",
@@ -864,6 +865,8 @@ function clean(text, role = "user") {
 
 // src/agent-process.ts
 const PS_TIMEOUT_MS = 500;
+/** Setup alone asks of every process, once. */
+const PS_ALL_TIMEOUT_MS = 5e3;
 const PID = /^[1-9]\d{0,9}$/;
 const LSTART = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}$/;
 /** One field of one process. macOS answers for one in 2 ms, and reads every process for two (58 ms). */
@@ -919,6 +922,37 @@ function callerPid(ps = "/bin/ps", parent = String(process.ppid)) {
 		return "unclear";
 	}
 }
+/**
+* When each process that started later than `now` did, in milliseconds: the clock was set back since.
+* None where `ps` can't say.
+*/
+function startedAhead(now, ps = "/bin/ps") {
+	try {
+		const starts = execFileSync(ps, ["-axo", "lstart="], {
+			encoding: "utf8",
+			env: {
+				LC_ALL: "C",
+				TZ: "UTC"
+			},
+			stdio: [
+				"ignore",
+				"pipe",
+				"ignore"
+			],
+			timeout: PS_ALL_TIMEOUT_MS,
+			killSignal: "SIGKILL"
+		}).split("\n").map((line) => line.trim()).filter((line) => LSTART.test(line)).map((line) => Date.parse(`${line} UTC`)).filter((at) => at > now);
+		return [...new Set(starts)];
+	} catch {
+		return [];
+	}
+}
+/** When `pid` started, in milliseconds. */
+function startOf(ps, pid) {
+	const started = said(ps, "lstart", pid);
+	const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
+	return Number.isNaN(at) ? void 0 : at;
+}
 /** Whether `pid` runs this program: its parent, its parent's own, or one with only shells between. */
 function runsThis(ps, pid) {
 	const parent = String(process.ppid);
@@ -932,13 +966,35 @@ function agentStartedAt(pid, ps = "/bin/ps") {
 	if (pid === void 0 || !PID.test(pid)) return void 0;
 	try {
 		if (!runsThis(ps, pid)) return void 0;
-		const started = said(ps, "lstart", pid);
-		const at = LSTART.test(started) ? Date.parse(`${started} UTC`) : NaN;
-		return Number.isNaN(at) ? void 0 : at;
+		return startOf(ps, pid);
 	} catch {
 		return;
 	}
 }
+
+// src/agent-setup.ts
+/** Brings the tools' connection up to date in a session already open. */
+const RECONNECT_COMMAND = "/mcp reconnect plugin:metaphor:metaphor";
+/** Ends a sign-in Claude Code itself made from `/mcp`, before setup. */
+const LOGOUT_COMMAND = "claude mcp logout plugin:metaphor:metaphor";
+/** A new sign-in is for the window it was made in and those started after it. */
+const RESTART_OTHERS = "Restart any other Claude Code window that is open. Until then it recalls and saves nothing.";
+/** The same where the memory tools can't tell which windows started after setup. */
+const RESTART_OTHERS_FIRST = "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+/** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
+const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
+/** Said by `off` where the memory tools may use a sign-in Claude Code made from `/mcp`. */
+const CLAUDES_SIGN_IN = `The memory tools may still be signed in through /mcp. To sign them out, run ${LOGOUT_COMMAND} in a terminal.`;
+const CLAUDE_CODE_SETUP = {
+	command: "/metaphor:setup",
+	offered: setupOffered,
+	startUsing: ({ tools, here, everywhere }) => ({
+		same: !tools ? "" : here ? ` To use the memory tools in this session, run ${RECONNECT_COMMAND}.` : " To use the memory tools in this window, restart Claude Code.",
+		next: everywhere ? RESTART_OTHERS_FIRST : RESTART_OTHERS
+	}),
+	endOld: OLD_TOOLS_SIGN_IN,
+	oldMayServe: CLAUDES_SIGN_IN
+};
 
 // src/attended.ts
 /** The variables Claude Code sets, named above. */
@@ -1002,6 +1058,8 @@ const CLAUDE_CODE = {
 	newChat: "Type /clear or start a new chat",
 	attended,
 	agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
+	startedAhead: (now) => startedAhead(now),
+	setup: CLAUDE_CODE_SETUP,
 	marksPastes,
 	promptsShareTurn: true
 };
@@ -1009,6 +1067,12 @@ let current = CLAUDE_CODE;
 /** The host this process serves. */
 function host() {
 	return current;
+}
+/** The host's setup. Only code that runs where there is one may ask. */
+function agentSetup() {
+	const { setup, agent } = current;
+	if (setup === void 0) throw new Error(`The plugin for ${agent} has no setup`);
+	return setup;
 }
 /** Names the host for the rest of this process. Entry points call it first. */
 function useHost(next) {
@@ -1455,6 +1519,7 @@ const CHATS_DIR = "chats";
 const NOT_KEPT_FILE = "signed-in-not-kept";
 /** A tie this old is dropped. The chat then counts as one with none. */
 const TIE_MAX_AGE_MS = 31536e6;
+const isNumbers = (value) => Array.isArray(value) && value.every((each) => typeof each === "number");
 function markOf(raw) {
 	if (typeof raw !== "object" || raw === null) return void 0;
 	const id = Reflect.get(raw, "id");
@@ -1465,6 +1530,8 @@ function markOf(raw) {
 	const pid = Reflect.get(raw, "pid");
 	const started = Reflect.get(raw, "started");
 	const sessions = Reflect.get(raw, "sessions");
+	const ahead = Reflect.get(raw, "ahead");
+	if (ahead !== void 0 && !isNumbers(ahead)) return void 0;
 	if (typeof id !== "string" || id.length === 0) return void 0;
 	if (from !== void 0 && from !== "allow") return void 0;
 	if (first !== void 0 && first !== true) return void 0;
@@ -1484,6 +1551,7 @@ function markOf(raw) {
 			pid,
 			started
 		} : {},
+		...ahead === void 0 ? {} : { ahead },
 		sessions: sessions.filter((each) => typeof each === "string")
 	};
 }
@@ -1654,6 +1722,7 @@ function markSignIn(dataDir, now, client, by, from, replaces = false) {
 	}
 	const pid = by.env?.CLAUDE_PID;
 	const started = by.env === void 0 ? void 0 : host().agentStarted?.(by.env);
+	const ahead = host().startedAhead?.(now) ?? [];
 	write(dataDir, {
 		id,
 		at: now,
@@ -1662,6 +1731,7 @@ function markSignIn(dataDir, now, client, by, from, replaces = false) {
 			pid,
 			started
 		},
+		...ahead.length === 0 ? {} : { ahead },
 		sessions: by.session === void 0 ? [] : [by.session]
 	});
 }
@@ -1675,6 +1745,7 @@ function noteNotKept(dataDir, id) {
 	if (typeof mark === "string" || mark.id !== id || mark.first !== true) return;
 	addLine(dataDir, NOT_KEPT_FILE, id);
 }
+const startedSince = (mark, started) => started !== void 0 && started >= mark.at && mark.ahead?.includes(started) !== true;
 /**
 * Whether what is typed in `session`, in the agent `env` names, may use the sign-in kept now.
 * `began` is when the chat was made, for an agent that says so, such as OpenCode.
@@ -1684,9 +1755,11 @@ function mayUseSignIn(dataDir, session, env, began) {
 	if (mark === "none") return true;
 	if (mark === "unreadable") return false;
 	if (mark.from === "allow") return tieOf(dataDir, session) === mark.id || began !== void 0 && began > mark.at;
+	const { onlyStartedSince } = host();
+	if (onlyStartedSince !== void 0) return startedSince(mark, onlyStartedSince());
 	const started = host().agentStarted?.(env);
 	if (started === void 0) return mark.sessions.includes(session);
-	if (started >= mark.at) return true;
+	if (startedSince(mark, started)) return true;
 	if (mark.started === void 0) return mark.sessions.includes(session);
 	return mark.pid === env.CLAUDE_PID && mark.started === started;
 }
@@ -1704,12 +1777,15 @@ function mayUseSignIn(dataDir, session, env, began) {
 function mayUseTools(dataDir, env) {
 	const mark = read(dataDir);
 	if (typeof mark === "string" || mark.from === "allow") return false;
+	const { onlyStartedSince } = host();
+	if (onlyStartedSince !== void 0) return startedSince(mark, onlyStartedSince());
 	const started = host().agentStarted?.(env);
 	if (started === void 0) return mark.started === void 0;
-	return started >= mark.at || mark.pid === env.CLAUDE_PID && mark.started === started;
+	return startedSince(mark, started) || mark.pid === env.CLAUDE_PID && mark.started === started;
 }
 /** Whether mayUseTools lets in every window whose start it can't tell, as setup couldn't its own. */
 function toolsServeAll(dataDir) {
+	if (host().onlyStartedSince !== void 0) return false;
 	const mark = read(dataDir);
 	return typeof mark !== "string" && mark.from === void 0 && mark.started === void 0;
 }
@@ -2212,7 +2288,7 @@ function deleteLedgers(dataDir) {
 
 // src/version.ts
 /** The plugin's version, as .claude-plugin/plugin.json gives it. A test keeps the two equal. */
-const PLUGIN_VERSION = "0.1.14";
+const PLUGIN_VERSION = "0.1.15";
 
 // src/http.ts
 /** How long one request may take, from sending to the whole answer. */
@@ -2226,10 +2302,13 @@ function userAgent() {
 /** Why a step of sign-in or sending failed. The code is all it carries. */
 var CaptureError = class extends Error {
 	code;
-	constructor(code) {
+	/** Whether the server may have given a sign-in that nobody here holds. */
+	maybeLive;
+	constructor(code, maybeLive = false) {
 		super(`Metaphor capture: ${code}`);
 		this.name = "CaptureError";
 		this.code = code;
+		this.maybeLive = maybeLive;
 	}
 };
 const LOOPBACK_HOSTS = /* @__PURE__ */ new Set([
@@ -2283,6 +2362,7 @@ async function bodyOf$1(response) {
 * server gives comes back with its status.
 */
 async function request(fetchFn, url, init) {
+	const limit = AbortSignal.timeout(init.timeoutMs ?? 15e3);
 	let response;
 	try {
 		response = await fetchFn(url, {
@@ -2294,7 +2374,7 @@ async function request(fetchFn, url, init) {
 			},
 			...init.body === void 0 ? {} : { body: init.body },
 			redirect: "manual",
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+			signal: init.signal === void 0 ? limit : AbortSignal.any([init.signal, limit])
 		});
 	} catch {
 		throw new CaptureError("network");
@@ -2560,6 +2640,7 @@ function startSend(dataDir, options = {}) {
 		const value = from[name];
 		if (value !== void 0) env[name] = value;
 	}
+	Object.assign(env, options.set);
 	env.CLAUDE_PLUGIN_DATA = dataDir;
 	(options.launch ?? launchDetached)(entry, env);
 }
@@ -2784,8 +2865,14 @@ function handle(input, at) {
 			const { session, turn } = input;
 			const asked = turnKey(session, turn, "user");
 			const running = role === "user" && wasAsked(dataDir, session, asked, mark);
-			if (role === "user") noteAsked(dataDir, session, asked, mark);
-			else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
+			if (input.kind === "prompt") {
+				if (input.fromOthers === true) {
+					noteEarlier(dataDir, input, now);
+					count(dataDir, "skipped_injected");
+					return "done";
+				}
+				noteAsked(dataDir, session, asked, mark);
+			} else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark)) return "done";
 			else if (beganEarlier(dataDir, session, asked, mark)) return "done";
 			const cleaned = clean(input.text, role);
 			if (role === "user" && !running && (cleaned.kind === "keep" || cleaned.kind === "secret")) clearForgotten(dataDir, session);
@@ -3220,7 +3307,7 @@ async function exchange(fetchFn, origin, metadata, fields) {
 			resource
 		})
 	});
-	if (answer.status !== 200) throw new CaptureError("exchange-refused");
+	if (answer.status !== 200) throw new CaptureError("exchange-refused", answer.status >= 500);
 	const tokens = tokensOf(answer.json);
 	const issuedBy = {
 		origin: origin.origin,
@@ -3229,11 +3316,11 @@ async function exchange(fetchFn, origin, metadata, fields) {
 	};
 	if (tokens === void 0 || tokens.refreshToken === void 0) {
 		const refreshToken = fieldOf(answer.json, "refresh_token");
-		if (typeof refreshToken === "string" && refreshToken.length > 0) await revoke(fetchFn, {
+		const ended = typeof refreshToken === "string" && refreshToken.length > 0 && await revoke(fetchFn, {
 			...issuedBy,
 			refreshToken
 		});
-		throw new CaptureError("exchange-invalid");
+		throw new CaptureError("exchange-invalid", !ended);
 	}
 	const grant = {
 		...issuedBy,
@@ -3244,8 +3331,8 @@ async function exchange(fetchFn, origin, metadata, fields) {
 		grantedAt: fields.now
 	};
 	if (!holds$1(tokens.scope, required)) {
-		await revoke(fetchFn, grant);
-		throw new CaptureError(`${required}-not-granted`);
+		const ended = await revoke(fetchFn, grant);
+		throw new CaptureError(`${required}-not-granted`, !ended);
 	}
 	return grant;
 }
@@ -3363,6 +3450,18 @@ async function signIn(options = {}) {
 	}
 }
 
+// src/running.ts
+/** Whether process `pid` is running. EPERM means it runs as someone else. */
+function running(pid) {
+	if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
+	}
+}
+
 // src/keychain-entry.ts
 const ENTRY_FILE = "keychain-entry";
 /** Letters and digits alone, safe to put in a keychain command. */
@@ -3373,15 +3472,15 @@ function folderMark(dataDir) {
 	if (ino === 0n) throw new Error("the folder has no number");
 	return process.platform === "darwin" ? String(ino) : `${ino}-${birthtimeNs}`;
 }
-function entryIn(dataDir) {
+function entryIn(dataDir, name = ENTRY_FILE) {
 	let raw;
 	let mark;
 	try {
-		raw = JSON.parse(readFileSync(join(dataDir, ENTRY_FILE), "utf8"));
+		raw = JSON.parse(readFileSync(join(dataDir, name), "utf8"));
 		mark = folderMark(dataDir);
 	} catch (error) {
 		if (!(error instanceof Error && Reflect.get(error, "code") === "ENOENT")) return "unclear";
-		return lstatSync(join(dataDir, "keychain-entry"), { throwIfNoEntry: false }) === void 0 ? "none" : "unclear";
+		return lstatSync(join(dataDir, name), { throwIfNoEntry: false }) === void 0 ? "none" : "unclear";
 	}
 	if (typeof raw !== "object" || raw === null) return "unclear";
 	const id = Reflect.get(raw, "id");
@@ -3389,37 +3488,87 @@ function entryIn(dataDir) {
 	if (typeof id !== "string" || !ID.test(id) || typeof madeIn !== "string") return "unclear";
 	return madeIn === mark ? { id } : "another folder's";
 }
+const MOVED = /^keychain-entry\.[0-9a-f]{32}\.old$/;
+/**
+* What the file says. With none there, a claim may have moved this folder's own aside and not put it
+* back yet, or been killed first (setAside): its entries are still that one's.
+*/
+function found(dataDir) {
+	const said = entryIn(dataDir);
+	if (said !== "none") return said;
+	let names;
+	try {
+		names = readdirSync(dataDir);
+	} catch (error) {
+		return error instanceof Error && Reflect.get(error, "code") === "ENOENT" ? "none" : "unclear";
+	}
+	for (const name of names.filter((each) => MOVED.test(each))) {
+		const moved = entryIn(dataDir, name);
+		if (typeof moved === "object") return moved;
+	}
+	return entryIn(dataDir);
+}
 /** The ID of this folder's entries, or undefined where nobody has signed in. */
 function entryOf(dataDir) {
-	const found = entryIn(dataDir);
-	return typeof found === "object" ? found.id : void 0;
+	const entry = found(dataDir);
+	return typeof entry === "object" ? entry.id : void 0;
 }
 /** Whether this folder may have entries that nobody can name, as its ID can't be read. */
-const entryUnclear = (dataDir) => entryIn(dataDir) === "unclear";
-/** The ID for a new sign-in, making one where this folder has none. The folder must exist. */
+const entryUnclear = (dataDir) => found(dataDir) === "unclear";
+/** How often a claim looks again after another process made or moved the file. */
+const CLAIM_TRIES = 10;
+/**
+* The ID for a new sign-in, making one where this folder has none. The folder must exist.
+*
+* Two uses may sign in at once, each under its own lock, and both must get one ID: the entry of an
+* ID that is replaced can't be found again. So the file is linked into place whole, which only the
+* first can do, and the second takes the first's.
+*/
 function claimEntry(dataDir) {
-	const found = entryIn(dataDir);
-	if (typeof found === "object") return found.id;
 	const path = join(dataDir, ENTRY_FILE);
-	const id = randomBytes(16).toString("hex");
-	const text = `${JSON.stringify({
-		id,
-		folder: folderMark(dataDir)
-	})}\n`;
-	if (found !== "none") {
-		writeAtomic(path, text);
-		return id;
+	const folder = folderMark(dataDir);
+	for (let tries = 0; tries < CLAIM_TRIES; tries += 1) {
+		const now = found(dataDir);
+		if (typeof now === "object") return now.id;
+		if (now !== "none") {
+			setAside(dataDir);
+			continue;
+		}
+		const id = randomBytes(16).toString("hex");
+		const own = `${path}.${id}.tmp`;
+		try {
+			writeFileSync(own, `${JSON.stringify({
+				id,
+				folder
+			})}\n`, {
+				flag: "wx",
+				mode: 384
+			});
+			linkSync(own, path);
+			return id;
+		} catch (error) {
+			if (!(error instanceof Error && Reflect.get(error, "code") === "EEXIST")) throw error;
+		} finally {
+			rmSync(own, { force: true });
+		}
+	}
+	throw new Error("the folder's entry couldn't be made");
+}
+/** Takes away a file that names no entry of this folder, unless another process has replaced it. */
+function setAside(dataDir) {
+	const name = `${ENTRY_FILE}.${randomBytes(16).toString("hex")}.old`;
+	const path = join(dataDir, ENTRY_FILE);
+	const aside = join(dataDir, name);
+	try {
+		renameSync(path, aside);
+	} catch (error) {
+		if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return;
+		throw error;
 	}
 	try {
-		writeFileSync(path, text, {
-			flag: "wx",
-			mode: 384
-		});
-		return id;
-	} catch (error) {
-		const made = entryOf(dataDir);
-		if (made === void 0) throw error;
-		return made;
+		if (typeof entryIn(dataDir, name) === "object") linkSync(aside, path);
+	} finally {
+		rmSync(aside, { force: true });
 	}
 }
 
@@ -3722,23 +3871,32 @@ const isSpent = (grant, now) => now - grant.grantedAt > MAX_GRANT_AGE_MS;
 * could plant a grant there, and the grant decides whose account the turns go to.
 */
 var GrantStore = class {
+	dataDir;
+	slot;
 	#dataDir;
 	/** The keychain entry an earlier version keeps a grant in, for any folder. */
 	#older;
 	/** The entry this folder names, made at `claim`. Undefined where there is no keychain. */
 	#own;
+	/** An entry of its own for a sign-in that isn't kept yet. Undefined where there is no keychain. */
+	#apart;
 	#file;
 	#warn;
 	#slot;
 	constructor(dataDir, options = {}) {
+		this.dataDir = dataDir;
+		this.slot = options.slot ?? "capture";
 		this.#dataDir = dataDir;
-		this.#slot = SLOTS[options.slot ?? "capture"];
+		this.#slot = SLOTS[this.slot];
 		const entry = (account) => systemBackend(process.platform, process.env, runFile, account, this.#slot.label);
-		if ("system" in options) this.#own = () => options.system;
-		else {
+		if ("system" in options) {
+			this.#own = () => options.system;
+			this.#apart = () => void 0;
+		} else {
 			const account = this.#slot.account();
 			const older = entry(account);
 			if (this.#slot.olderSignedInFile !== void 0) this.#older = older;
+			this.#apart = (id) => older === void 0 ? void 0 : entry(`${account}-${id}`);
 			this.#own = (claim) => {
 				if (older === void 0) return void 0;
 				const id = claim ? claimEntry(dataDir) : entryOf(dataDir);
@@ -3751,6 +3909,10 @@ var GrantStore = class {
 	/** Whether the keychain may hold a grant of this folder's that can't be named, so none is found. */
 	unclear() {
 		return this.#own(false) !== void 0 && entryUnclear(this.#dataDir);
+	}
+	/** Where a sign-in that isn't kept yet waits, under a random `id` (aside.ts). */
+	entryFor(id) {
+		return this.#apart(id) ?? grantFile(this.#dataDir, `aside-${this.slot}-${id}.grant`);
 	}
 	/** The one place this folder's grant is kept. */
 	get #place() {
@@ -4184,15 +4346,6 @@ function makeWith(path, text, id) {
 		rmSync(own, { force: true });
 	}
 }
-/** Whether process `pid` is running. EPERM means it runs as someone else. */
-function running(pid) {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return error instanceof Error && Reflect.get(error, "code") === "EPERM";
-	}
-}
 /** Whether the process that wrote `file` has exited. Text it did not write never says so. */
 function died(file) {
 	let pid;
@@ -4202,7 +4355,7 @@ function died(file) {
 	} catch {
 		return false;
 	}
-	return Number.isSafeInteger(pid) && typeof pid === "number" && pid > 0 && !running(pid);
+	return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && !running(pid);
 }
 /**
 * Whether `lock` was left by a dead sender: untouched for too long, or its process gone. Age
@@ -4473,12 +4626,14 @@ function paused(exclusions, now) {
 	return exclusions.pausedUntil !== void 0 && exclusions.pausedUntil > now;
 }
 /**
-* Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant of another
-* sign-in than this folder's is ended first, or it would stay live with no one holding it. False,
-* with nothing more changed, once `lock` is lost: what is kept may then be a newer sign-in.
+* Signed out: the controls say off, and the spool, backoff and grant are deleted. A grant nothing
+* here may use is ended first, or it would stay live with no one holding it: another sign-in than
+* this folder's, or one a setup kept just before it was killed. False, with nothing more changed,
+* once `lock` is lost: what is kept may then be a newer sign-in.
 */
 async function captureOff(dataDir, store, lock, now, fetchFn) {
-	const strays = await store.refused(now()) ? (await store.readAll(now())).grants : [];
+	const usable = await readGrant(store, now());
+	const strays = usable === "unreadable" ? [] : (await store.readAll(now())).grants.filter(({ refreshToken }) => refreshToken !== usable?.refreshToken);
 	if (!lock.held()) return false;
 	for (const stray of strays) await revoke(fetchFn, stray);
 	if (!lock.held()) return false;
@@ -4861,5 +5016,5 @@ async function keepLate({ dataDir, store, fetch: fetchFn = fetch, sleep }, lock,
 	}
 }
 
-export { canTell as $, callerPid as $t, RECALL_REQUESTED_SCOPE as A, noteBegun as At, pkcePair as B, RECALL_CONFIG_FILE as Bt, TOOLS_LOCK as C, joinChat as Ct, toolsSignedIn as D, mayUseClient as Dt, recallSignedIn as E, markedBy as Et, authorizeUrl as F, toolsServeAll as Ft, saidNo as G, readRemotes as Gt, register as H, captureEnvOff as Ht, discover as I, CAPTURE_ENV as It, openBrowser as J, signedIn as Jt, signIn as K, remotesNeeded as Kt, exchange as L, CONFIG_FILE as Lt, REQUESTED_SCOPE as M, processStart as Mt, SIGN_IN_TIMEOUT_MS as N, signInMark as Nt, CAPTURE_SCOPE as O, mayUseSignIn as Ot, answerIn as P, tiesFolder as Pt, turnOff as Q, mayBeRead as Qt, newState as R, OFF_FILE as Rt, SHORT_KEEP_WAITS_MS as S, CHATS_DIR as St, keepRenewal as T, markedAt as Tt, resourceOf as U, excluded as Ut, refresh as V, anyFile as Vt, revoke as W, readControls as Wt, handle as X, host as Xt, dataDirOf as Y, turnedOff as Yt, setCapture as Z, useHost as Zt, GrantReplacedError as _, markForgotten as _t, holdSpend as a, heldKeys as at, OLDER_RECALL_SIGNED_IN_FILE as b, sessionsToForget as bt, readGrant as c, CaptureError as ct, renewWhileOn as d, countKeys as dt, clean as en, forgetTold as et, runSender as f, deleteLedgers as ft, GrantNotKeptError as g, ledgerBegan as gt, CAPTURE_LOST_FILE as h, isSessionCode as ht, claimSpend as i, isSmallTalk as it, RECALL_SCOPE as j, noteNotKept as jt, PRODUCTION_ORIGIN as k, mayUseTools as kt, readState as l, request as lt, takeLock as m, forgotten as mt, SERVER_OFF_FILE as n, readTold as nt, keepLate as o, retryAfterOf as ot, sendBeforeReplaced as p, dropAsked as pt, listenLoopback as q, remotesRootOf as qt, STATE_FILE as r, toldLine as rt, lockTakenAt as s, startSend as st, LOCK_FILE as t, stripImagePlaceholders as tn, markTold as tt, renew as u, PLUGIN_VERSION as ut, GrantStore as v, recentKeys as vt, TOOLS_SIGNED_IN_FILE as w, markSignIn as wt, RECALL_LOST_FILE as x, takeKeys as xt, GrantUnreadableError as y, sameSession as yt, originOf as z, OLDER_SIGNED_IN_FILE as zt };
+export { handle as $, agentSetup as $t, running as A, mayUseClient as At, exchange as B, CONFIG_FILE as Bt, SHORT_KEEP_WAITS_MS as C, sessionsToForget as Ct, keepRenewal as D, markSignIn as Dt, grantOf as E, joinChat as Et, REQUESTED_SCOPE as F, processStart as Ft, register as G, captureEnvOff as Gt, originOf as H, OLDER_SIGNED_IN_FILE as Ht, SIGN_IN_TIMEOUT_MS as I, signInMark as It, saidNo as J, readRemotes as Jt, resourceOf as K, excluded as Kt, answerIn as L, tiesFolder as Lt, PRODUCTION_ORIGIN as M, mayUseTools as Mt, RECALL_REQUESTED_SCOPE as N, noteBegun as Nt, recallSignedIn as O, markedAt as Ot, RECALL_SCOPE as P, noteNotKept as Pt, dataDirOf as Q, turnedOff as Qt, authorizeUrl as R, toolsServeAll as Rt, RECALL_LOST_FILE as S, sameSession as St, TOOLS_SIGNED_IN_FILE as T, CHATS_DIR as Tt, pkcePair as U, RECALL_CONFIG_FILE as Ut, newState as V, OFF_FILE as Vt, refresh as W, anyFile as Wt, listenLoopback as X, remotesRootOf as Xt, signIn as Y, remotesNeeded as Yt, openBrowser as Z, signedIn as Zt, GrantReplacedError as _, forgotten as _t, holdSpend as a, stripImagePlaceholders as an, readTold as at, MAX_GRANT_AGE_MS as b, markForgotten as bt, readGrant as c, heldKeys as ct, renewWhileOn as d, CaptureError as dt, host as en, setCapture as et, runSender as f, request as ft, GrantNotKeptError as g, dropAsked as gt, CAPTURE_LOST_FILE as h, deleteLedgers as ht, claimSpend as i, clean as in, markTold as it, CAPTURE_SCOPE as j, mayUseSignIn as jt, toolsSignedIn as k, markedBy as kt, readState as l, retryAfterOf as lt, takeLock as m, countKeys as mt, SERVER_OFF_FILE as n, mayBeRead as nn, canTell as nt, keepLate as o, toldLine as ot, sendBeforeReplaced as p, PLUGIN_VERSION as pt, revoke as q, readControls as qt, STATE_FILE as r, callerPid as rn, forgetTold as rt, lockTakenAt as s, isSmallTalk as st, LOCK_FILE as t, useHost as tn, turnOff as tt, renew as u, startSend as ut, GrantStore as v, isSessionCode as vt, TOOLS_LOCK as w, takeKeys as wt, OLDER_RECALL_SIGNED_IN_FILE as x, recentKeys as xt, GrantUnreadableError as y, ledgerBegan as yt, discover as z, CAPTURE_ENV as zt };
 //# sourceMappingURL=sender.mjs.map

@@ -396,6 +396,8 @@ export function startSend(
     env?: Readonly<Record<string, string | undefined>>;
     launch?: Launcher;
     entry?: string;
+    /** Set for the program beside what it is given of this one's. */
+    set?: Readonly<Record<string, string>>;
   } = {},
 ): void {
   const entry = options.entry ?? fileURLToPath(new URL(`./${SENDER_ENTRY}`, import.meta.url).href);
@@ -407,6 +409,7 @@ export function startSend(
     const value = from[name];
     if (value !== undefined) env[name] = value;
   }
+  Object.assign(env, options.set);
   env.CLAUDE_PLUGIN_DATA = dataDir;
   (options.launch ?? launchDetached)(entry, env);
 }

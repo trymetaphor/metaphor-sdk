@@ -110,7 +110,7 @@ export async function commandOutput(
     if (verb?.toLowerCase() === "recall") return await recall(rest);
     if (verb?.toLowerCase() === "help") return `${usageOf(OPENCODE.command)}\n\n${recallUsage()}`;
     return await capture(typed);
-  } catch {
-    return failedText(dataDir, recallStanding(dataDir));
+  } catch (error) {
+    return failedText(dataDir, recallStanding(dataDir), error);
   }
 }

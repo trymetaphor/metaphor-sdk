@@ -11,6 +11,7 @@ import { CLAUDE_CODE, GrantStore, type SessionId, useHost } from "../src/core.ts
 import type { PromptId } from "../src/payload.ts";
 import { RECALL_CACHE_DIR, setRecall } from "../src/recall.ts";
 import {
+  BRIEF_DIR,
   CARRY_DIR,
   FORGOT_FILE,
   GRANT_ID_FILE,
@@ -21,6 +22,11 @@ import {
 } from "../src/recall-cache.ts";
 import { promptRecall } from "../src/recall-hook.ts";
 import { claimLate, noteTurn } from "../src/recall-late.ts";
+import {
+  OLDER_RECALL_SIGNED_IN_FILE,
+  RECALL_GRANT_FILE,
+  RECALL_SIGNED_IN_FILE,
+} from "../src/token-store.ts";
 import { ATTENDED } from "./fixtures.ts";
 import { exampleGrant, keptBrief, NOW, ORIGIN, recallAnswer, SESSION } from "./recall-fixtures.ts";
 
@@ -251,6 +257,18 @@ describe("when a session starts", () => {
     keptBrief(dataDir, grantIdOf(exampleGrant()), [LINE], NOW - 1000);
     expect(await runBackground(startInput(), env(), options())).toEqual({ brief: "fresh" });
     expect(seen).toEqual([]);
+  });
+
+  it("deletes the brief an update left behind, once its sign-in isn't used any more", async () => {
+    keptBrief(dataDir, grantIdOf(exampleGrant()), [LINE], NOW - 1000);
+    const briefs = join(dataDir, RECALL_CACHE_DIR, BRIEF_DIR);
+    expect(await runBackground(startInput(), env(), options())).toEqual({ brief: "fresh" });
+    // As an update leaves it: the old version's note, which no longer counts.
+    rmSync(join(dataDir, RECALL_SIGNED_IN_FILE));
+    rmSync(join(dataDir, RECALL_GRANT_FILE));
+    writeFileSync(join(dataDir, OLDER_RECALL_SIGNED_IN_FILE), "");
+    await runBackground(startInput(), env(), options());
+    expect(existsSync(briefs)).toBe(false);
   });
 
   it("fetches nothing while recall is off, and still prunes", async () => {

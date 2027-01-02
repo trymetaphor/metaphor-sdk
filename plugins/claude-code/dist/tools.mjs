@@ -1,16 +1,19 @@
 // Built from the source files below by tsdown. Don't edit it: change the sources and run
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
-//   src/tools.ts 6e79cf53dd1b0b20f77fde58788166682146a99a
+//   src/tools.ts 6f843247d1233f3aa20b3be23be7ed974c217c0b
 
-import { i as REFRESH_MARGIN_MS, t as EXPIRY_MARGIN_MS } from "./recall.mjs";
-import { C as TOOLS_LOCK, T as keepRenewal, V as refresh, W as revoke, _ as GrantReplacedError, a as holdSpend, i as claimSpend, j as RECALL_SCOPE, m as takeLock } from "./sender.mjs";
+import { It as noteUnended, i as REFRESH_MARGIN_MS, t as EXPIRY_MARGIN_MS } from "./recall.mjs";
+import { D as keepRenewal, P as RECALL_SCOPE, W as refresh, _ as GrantReplacedError, a as holdSpend, i as claimSpend, m as takeLock, q as revoke, w as TOOLS_LOCK } from "./sender.mjs";
 import { mkdirSync } from "node:fs";
 
 // src/tools.ts
 /** The scope the memory tools' grant must hold: the one the MCP host asks of every tool call. */
 const TOOLS_SCOPE = RECALL_SCOPE;
-/** Renews the kept tools grant once, when it is near its end. A server's answer never makes it throw. */
+/**
+* Renews the kept tools grant once, when it is near its end or was refused. A server's answer never
+* makes it throw.
+*/
 async function renewTools(options) {
 	const { dataDir, store } = options;
 	const now = options.now ?? Date.now;
@@ -29,7 +32,7 @@ async function renewTools(options) {
 			await store.removeSpent(now(), lock.held);
 			return "none";
 		}
-		if (kept.accessExpiresAt - now() >= 6e5) return "fresh";
+		if (kept.accessExpiresAt !== options.refused && kept.accessExpiresAt - now() >= 6e5) return "fresh";
 		const holds = async () => {
 			try {
 				return (await store.read(now()))?.refreshToken === kept.refreshToken;
@@ -57,19 +60,22 @@ async function renewTools(options) {
 }
 /** Keeps `next`, unless `kept` was replaced or signed out while it was on its way. */
 async function keepRenewed(store, lock, before, kept, next, fetchFn, now, sleep) {
+	const end = async () => {
+		if (!await revoke(fetchFn, next)) noteUnended(store, next.clientId, now());
+	};
 	let current = kept;
 	try {
 		current = await store.read(now());
 	} catch {}
 	if (current?.refreshToken !== kept.refreshToken && current?.refreshToken !== next.refreshToken) {
-		await revoke(fetchFn, next);
+		await end();
 		return "replaced";
 	}
 	try {
 		await keepRenewal(store, next, lock.held, before, sleep);
 		return "refreshed";
 	} catch (error) {
-		await revoke(fetchFn, next);
+		await end();
 		if (error instanceof GrantReplacedError) return "replaced";
 		return await store.remove(lock.held) ? "signed-out" : "replaced";
 	}
@@ -92,8 +98,11 @@ async function toolsToken(options) {
 		if (await options.store.spent(started)) options.startRenewal();
 		return;
 	}
-	if (grant.accessExpiresAt - now() >= 6e5) return grant.accessToken;
-	options.startRenewal();
+	const { refused } = options;
+	const again = refused !== void 0 && grant.accessToken === refused;
+	if (!again && grant.accessExpiresAt - now() >= 6e5) return grant.accessToken;
+	if (again) options.startRenewal(grant.accessExpiresAt);
+	else options.startRenewal();
 	const before = grant.accessToken;
 	while (now() - started < (options.waitMs ?? 7e3)) {
 		await sleep(TOKEN_POLL_MS);
@@ -101,6 +110,7 @@ async function toolsToken(options) {
 		if (grant === void 0) return void 0;
 		if (grant.accessToken !== before) break;
 	}
+	if (grant.accessToken === refused) return void 0;
 	return grant.accessExpiresAt > now() + 3e4 ? grant.accessToken : void 0;
 }
 

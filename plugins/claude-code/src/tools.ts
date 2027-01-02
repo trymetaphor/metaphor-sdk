@@ -7,6 +7,7 @@
 // part way, and waits for the new token to be kept.
 
 import { mkdirSync } from "node:fs";
+import { noteUnended } from "./aside.ts";
 import {
   claimSpend,
   type Fetch,
@@ -40,9 +41,14 @@ export interface ToolsOptions {
   readonly fetch?: Fetch;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** When the token the server refused ends, by this computer's clock: that one is renewed too. */
+  readonly refused?: number;
 }
 
-/** Renews the kept tools grant once, when it is near its end. A server's answer never makes it throw. */
+/**
+ * Renews the kept tools grant once, when it is near its end or was refused. A server's answer never
+ * makes it throw.
+ */
 export async function renewTools(options: ToolsOptions): Promise<ToolsRenewal> {
   const { dataDir, store } = options;
   const now = options.now ?? Date.now;
@@ -61,7 +67,12 @@ export async function renewTools(options: ToolsOptions): Promise<ToolsRenewal> {
       await store.removeSpent(now(), lock.held);
       return "none";
     }
-    if (kept.accessExpiresAt - now() >= REFRESH_MARGIN_MS) return "fresh";
+    if (
+      kept.accessExpiresAt !== options.refused &&
+      kept.accessExpiresAt - now() >= REFRESH_MARGIN_MS
+    ) {
+      return "fresh";
+    }
     const holds = async (): Promise<boolean> => {
       try {
         return (await store.read(now()))?.refreshToken === kept.refreshToken;
@@ -113,6 +124,10 @@ async function keepRenewed(
   now: () => number,
   sleep?: (ms: number) => Promise<void>,
 ): Promise<ToolsRenewal> {
+  // One that may still be live is said by the next off.
+  const end = async (): Promise<void> => {
+    if (!(await revoke(fetchFn, next))) noteUnended(store, next.clientId, now());
+  };
   let current: Grant | undefined = kept;
   try {
     current = await store.read(now());
@@ -121,7 +136,7 @@ async function keepRenewed(
   }
   // Another run's renewal of the same token, given the same new one, is this sign-in's own.
   if (current?.refreshToken !== kept.refreshToken && current?.refreshToken !== next.refreshToken) {
-    await revoke(fetchFn, next);
+    await end();
     return "replaced";
   }
   try {
@@ -129,11 +144,20 @@ async function keepRenewed(
     return "refreshed";
   } catch (error) {
     // Not kept, and the old refresh token is spent: end the new grant rather than leave it live.
-    await revoke(fetchFn, next);
+    await end();
     // Setup signed in since: what is kept is then its own.
     if (error instanceof GrantReplacedError) return "replaced";
     return (await store.remove(lock.held)) ? "signed-out" : "replaced";
   }
+}
+
+/** Names, in the renewer's environment, when the token the server refused ends. No secret. */
+export const REFUSED_ENV = "METAPHOR_REFUSED_UNTIL";
+
+/** What REFUSED_ENV says in `env`, if it is a time. */
+export function refusedIn(env: Readonly<Record<string, string | undefined>>): number | undefined {
+  const at = env[REFUSED_ENV] ?? "";
+  return /^\d{1,15}$/.test(at) ? Number(at) : undefined;
 }
 
 /** How long the helper waits for the renewer: inside Claude Code's 10 seconds, with room to print. */
@@ -142,8 +166,13 @@ const TOKEN_POLL_MS = 150;
 
 export interface TokenOptions {
   readonly store: GrantStore;
-  /** Starts the detached renewer (tools-refresh-main.ts). */
-  readonly startRenewal: () => void;
+  /**
+   * Starts the detached renewer (tools-refresh-main.ts), with when a token the server refused ends
+   * (ToolsOptions.refused).
+   */
+  readonly startRenewal: (refused?: number) => void;
+  /** The token the server just refused: only another one will do. */
+  readonly refused?: string | undefined;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly waitMs?: number;
@@ -166,8 +195,11 @@ export async function toolsToken(options: TokenOptions): Promise<string | undefi
     if (await options.store.spent(started)) options.startRenewal();
     return undefined;
   }
-  if (grant.accessExpiresAt - now() >= REFRESH_MARGIN_MS) return grant.accessToken;
-  options.startRenewal();
+  const { refused } = options;
+  const again = refused !== undefined && grant.accessToken === refused;
+  if (!again && grant.accessExpiresAt - now() >= REFRESH_MARGIN_MS) return grant.accessToken;
+  if (again) options.startRenewal(grant.accessExpiresAt);
+  else options.startRenewal();
   const before = grant.accessToken;
   while (now() - started < (options.waitMs ?? TOKEN_WAIT_MS)) {
     await sleep(TOKEN_POLL_MS);
@@ -175,5 +207,6 @@ export async function toolsToken(options: TokenOptions): Promise<string | undefi
     if (grant === undefined) return undefined;
     if (grant.accessToken !== before) break;
   }
+  if (grant.accessToken === refused) return undefined;
   return grant.accessExpiresAt > now() + EXPIRY_MARGIN_MS ? grant.accessToken : undefined;
 }

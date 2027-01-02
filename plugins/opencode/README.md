@@ -5,7 +5,7 @@ This plugin connects OpenCode to Metaphor, so what you settle in one session can
 - **Metaphor's MCP server**, with the `remember`, `recall` and `forget` tools, at `https://mcp.metaphorlabs.io/mcp`. The plugin adds it as `metaphor`, unless you already configured a server by that name.
 - **The rules** that tell the agent when to remember, recall and forget. They are the MCP server's own instructions, which OpenCode gives the agent in every session, so the plugin adds no rules file of its own.
 - **Recall before each prompt**, which is off until you turn it on.
-- **Automatic capture**, which is off until you turn it on.
+- **Auto capture**, which is off until you turn it on.
 
 ## Which OpenCode
 
@@ -59,7 +59,7 @@ With recall on, each prompt you type is sent as a question to your own memory be
 - **Never refreshes in the prompt's path.** A sign-in near its end, or one the server refused, is refreshed after the prompt has gone on, so a refresh cut off by the deadline can never spend the old token and lose the new one.
 - **Not sent:** prompts in subagents' sessions and automation runs, prompts in folders that hold a `.metaphor/no-capture` file, and prompts that are mostly a secret. Keys, tokens and other secrets are masked on your machine first. While capture is on, its pause and its folder lists apply to recall too.
 
-## Automatic capture
+## Auto capture
 
 Capture saves each message you type and the agent's last reply of each turn into your own space in Metaphor. It never sends tool calls or their output, files, subagents' sessions, automation runs, or folders that hold a `.metaphor/no-capture` file. Secrets are masked on your machine before anything is sent, and a message that is mostly a secret is not sent. Masking can't catch every password, so don't paste one. Each turn is sent once: the server keeps a turn sent twice as one. With each turn goes a key made from the session and turn IDs. Once the command's `status`, `on` or `allow` has told you, each session you create after that also carries a conversation ID, which ties its turns together. A session created before carries none, even when you open it again: OpenCode keeps its queue of messages with the session, and its desktop app sends queued ones again when you edit one before them. It is a one-way hash of the session ID and your sign-in's client ID, so neither can be read from it, and another machine or a new sign-in gets another ID. OpenCode doesn't say which parts of a prompt were pasted, so the plugin sends nothing about pastes.
 
@@ -177,7 +177,7 @@ The plugin is not on npm yet. To try it, build it from a checkout of [metaphor-s
 
 ```sh
 pnpm install
-pnpm --filter @metaphorlabs/opencode-plugin build
+pnpm --filter @metaphorlabs/opencode-plugin bundle
 ```
 
 Run `opencode --version`. If it says 2.4 or later, add the folder to `plugins` in your `opencode.json`, as OpenCode's [plugins page](https://opencode.ai/docs/plugins/) describes:
@@ -194,7 +194,7 @@ Once it is on npm, the entry is `"@metaphorlabs/opencode-plugin"`.
 
 `pnpm test` and `pnpm typecheck` run the checks. The tests use synthetic sessions and a fake server, so they need no account and send nothing. `test/dist.test.ts` builds the bundle and checks that it carries recall and refresh inside it and imports nothing but Node's own modules.
 
-`dist/` is committed, as every plugin's in this repo is, and CI rebuilds it and fails if a byte differs. It is not minified, each file has its source map, and each starts with a header listing its sources with their git blob ids, which `git hash-object <file>` prints. It holds code from the Cursor plugin and the capture core, so after changing a source in any of the three, run `pnpm build` and commit `dist/`.
+`dist/` is committed, as every plugin's in this repo is, and CI rebuilds it and fails if a byte differs. It is not minified, each file has its source map, and each starts with a header listing its sources with their git blob ids, which `git hash-object <file>` prints. It holds code from `plugins/core` and the capture core in `plugins/claude-code`, so after changing a source in any of the three, run `pnpm build` at the top of the repo and commit `dist/`. The plugin's own script is `bundle`: npm won't install a Git package with a `build` script from this repo.
 
 Before a release, check the types against the published `@opencode/plugin`. In a scratch folder outside the workspace, install it and type-check a file that assigns the plugin to its types:
 

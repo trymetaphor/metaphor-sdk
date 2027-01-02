@@ -19,7 +19,9 @@ import {
   type SessionId,
   sessionIdOf,
 } from "@metaphorlabs/claude-code-plugin/core";
+import { signInMark } from "@metaphorlabs/claude-code-plugin/setup";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SINCE_FILE } from "../../claude-code/src/signed-in-since.ts";
 import {
   dropAll,
   dropReply,
@@ -80,6 +82,23 @@ describe("a held reply", () => {
       expect(takeReply(dataDir, session)).toBeUndefined();
       expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([]);
     }
+  });
+
+  it("is dropped once someone else has signed in, though no command ran here", () => {
+    const signIn = (id: string) =>
+      writeFileSync(
+        join(dataDir, SINCE_FILE),
+        JSON.stringify({ id, at: 1, client: `client-${id}`, sessions: [] }),
+      );
+    const hold = () =>
+      holdReply(dataDir, session, { turn, text: "Ada's.", mark: signInMark(dataDir) }, Date.now());
+    signIn("ada");
+    hold();
+    expect(takeReply(dataDir, session)?.text).toBe("Ada's.");
+    hold();
+    signIn("ben");
+    expect(takeReply(dataDir, session)).toBeUndefined();
+    expect(readdirSync(join(dataDir, PENDING_DIR))).toEqual([]);
   });
 
   it("drops a reply whose turn never stopped, once it is a day old", () => {

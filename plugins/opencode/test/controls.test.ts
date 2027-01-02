@@ -70,7 +70,7 @@ describe("the controls", () => {
   it.each([[["off"]], [["off", "now"]], [["OFF."]]])("turn capture off for %j", async (words) => {
     const file = join(dataDir, "capture.json");
     writeFileSync(file, '{"on":true}');
-    expect(await controls(...words)).toContain("Automatic capture is off.");
+    expect(await controls(...words)).toContain("Auto capture is off.");
     expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
   });
 
@@ -103,7 +103,7 @@ describe("the controls", () => {
       const file = join(dataDir, "capture.json");
       writeFileSync(file, '{"on":true}');
       const said = await controls(...words);
-      expect(said).toContain("Automatic capture is off.");
+      expect(said).toContain("Auto capture is off.");
       expect(said).not.toContain("Usage:");
       expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
     },
@@ -159,7 +159,7 @@ describe("the controls", () => {
     setRecall(dataDir, true);
     const said = await controls(...words);
     expect(said).toContain("Recall is off");
-    expect(said).toContain("Automatic capture is off.");
+    expect(said).toContain("Auto capture is off.");
     expect(recallOn(dataDir)).toBe(false);
     expect(JSON.parse(readFileSync(file, "utf8")).on).toBe(false);
   });
@@ -185,7 +185,7 @@ describe("the controls", () => {
       },
     });
     expect(broken).toBe(
-      `Metaphor failed before it finished. Automatic capture is off. Recall before each prompt is off. Run ${OPENCODE.command} status to see more.`,
+      `Metaphor failed before it finished. Auto capture is off. Recall before each prompt is off. Run ${OPENCODE.command} status to see more.`,
     );
   });
 });

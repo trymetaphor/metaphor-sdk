@@ -3,9 +3,9 @@
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/refresh.ts ee185eb635db19e23c7f95246e630db48c306c5c
 
-import { D as wasRefused, Tt as RECALL_LOCK, b as recallTurnedOff, i as REFRESH_MARGIN_MS, l as clearRefused, y as recallOn } from "./recall.mjs";
+import { D as wasRefused, Ot as RECALL_LOCK, b as recallTurnedOff, i as REFRESH_MARGIN_MS, l as clearRefused, y as recallOn } from "./recall.mjs";
 import { i as dropLate, m as clearRecallContent } from "./recall-late.mjs";
-import { T as keepRenewal, V as refresh, W as revoke, _ as GrantReplacedError, a as holdSpend, i as claimSpend, j as RECALL_SCOPE, m as takeLock } from "./sender.mjs";
+import { D as keepRenewal, P as RECALL_SCOPE, W as refresh, _ as GrantReplacedError, a as holdSpend, i as claimSpend, m as takeLock, q as revoke } from "./sender.mjs";
 
 // src/refresh.ts
 /** Renews the kept recall grant once. A server's answer never makes it throw. */

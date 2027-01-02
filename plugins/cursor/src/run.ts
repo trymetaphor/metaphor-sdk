@@ -8,14 +8,18 @@
 //
 // The events, in a turn's order:
 // - sessionStart marks a session a person is at (`is_background_agent: false`) by setting
-//   ATTENDED_ENV in the session's environment. A background agent's session never gets it, so
-//   capture and recall skip it as headless.
+//   ATTENDED_ENV in the session's environment, and ties its chat to the sign-in kept now. A
+//   background agent's session never gets it, so capture and recall skip it as headless.
 // - beforeSubmitPrompt hands the prompt to capture, then asks recall, if it is on, for context.
 // - afterAgentResponse holds the agent's latest message as the turn's reply (pending.ts).
 // - stop hands the held reply to capture once Cursor says the turn completed, and drops it
 //   otherwise.
 // - subagentStop is counted as a subagent's reply and never kept.
 // - sessionEnd sends what is spooled, and drops the session's held reply and recall cache.
+//
+// One more runs once setup is offered: workspaceOpen names the plugin folder that holds the local
+// tools server (setup.ts). The hook that refuses calls to the server in mcp.json is a shell script
+// (hooks/refuse.sh).
 //
 // Cursor sets no data folder for a plugin, so every hook names Cursor's own (data-dir.ts) in
 // CLAUDE_PLUGIN_DATA, replacing any the environment already holds.
@@ -32,6 +36,13 @@ import {
   type SessionId,
   useHost,
 } from "@metaphorlabs/claude-code-plugin/core";
+import {
+  mayUseSignIn,
+  noteBegun,
+  signedOutLine,
+  signInKept,
+  signInMark,
+} from "@metaphorlabs/claude-code-plugin/setup";
 import { dropCache, recallFor, type StartRefresh } from "@metaphorlabs/plugin-core/recall";
 import { eraseChecks } from "@metaphorlabs/plugin-core/recall-late";
 import { captureOn, sessionContextOf } from "@metaphorlabs/plugin-core/session-context";
@@ -39,6 +50,7 @@ import { cursorDataDir, withCursorData } from "./data-dir.ts";
 import { ATTENDED_ENV, CURSOR } from "./host.ts";
 import { cursorInputOf } from "./payload.ts";
 import { dropAll, dropReply, holdReply, takeReply, wouldCapture } from "./pending.ts";
+import { cursorSetup, pluginPaths } from "./setup.ts";
 
 export { sessionContextOf };
 
@@ -58,6 +70,8 @@ export interface RunOptions {
   readonly recallStore?: GrantStore;
   readonly origin?: string;
   readonly startRefresh?: StartRefresh;
+  /** Overrides whether setup is offered here. */
+  readonly setupOffered?: boolean;
   /** A monotonic clock in milliseconds, which recall's deadline counts by; performance.now. */
   readonly clock?: () => number;
 }
@@ -72,13 +86,22 @@ function quietFor(raw: unknown): Record<string, unknown> {
 }
 
 /**
- * Notes when a session a person is at started. Cursor doesn't say when a prompt sent while it is
+ * Notes when a session a person is at started, and ties the chat to the sign-in kept now
+ * (signed-in-since.ts in the core). Cursor runs this hook only as a chat is made, never as an old one is
+ * opened again, so one with no tie is from before that sign-in and stays quiet. A copy made with
+ * Duplicate counts as new: Cursor doesn't say what it was made from.
+ *
+ * Cursor doesn't say when a prompt sent while it is
  * busy reaches its hook, so only a session begun after the person was told what capture sends
  * carries it (told.ts in the core). A failure is counted, and the session is still marked attended.
  */
-function noteStart(session: SessionId, context: Context): void {
-  const { env } = context;
+function noteStart(session: SessionId, context: Context & { readonly started: number }): void {
+  const { env, started } = context;
   try {
+    const dataDir = dataDirOf(env);
+    if (dataDir !== undefined) {
+      noteBegun(dataDir, { session, source: "startup" }, env, started, signInKept(dataDir));
+    }
     handle(
       { kind: "session-start", session },
       { ...context, env: { ...env, [ATTENDED_ENV]: "1" } },
@@ -87,6 +110,26 @@ function noteStart(session: SessionId, context: Context): void {
     const dataDir = dataDirOf(env);
     if (dataDir !== undefined) count(dataDir, "hook_errors");
   }
+}
+
+/**
+ * What the agent is told as a session starts: which of capture and recall run in it, and once, where
+ * setup is offered, that Metaphor is signed out. Cursor has no way to show the person a line.
+ */
+function saidAtStart(
+  dataDir: string,
+  session: SessionId | undefined,
+  env: Env,
+  offered: boolean,
+): string | undefined {
+  const runs = session === undefined || mayUseSignIn(dataDir, session, env);
+  const line = offered ? signedOutLine(dataDir) : undefined;
+  line?.done(true);
+  const said = [
+    runs ? sessionContextOf(dataDir, env) : undefined,
+    line === undefined ? undefined : `Tell the person: "${line.line}"`,
+  ].filter((each) => each !== undefined);
+  return said.length === 0 ? undefined : said.join("\n");
 }
 
 /** Counts an unreadable input, only while capture is on, so nothing piles up while it is off. */
@@ -134,13 +177,20 @@ export async function run(
     // A reply held while capture was on is never kept once it is off.
     if (dataDir !== undefined && !captureOn(dataDir)) dropAll(dataDir);
     const context = { env: hookEnv, home, now, started: options.started ?? now };
+    const offered = options.setupOffered ?? cursorSetup.offered(options.platform);
 
     switch (input.kind) {
+      case "workspace-open": {
+        const paths = offered && dataDir !== undefined ? pluginPaths(dataDir, env) : [];
+        return JSON.stringify(paths.length === 0 ? {} : { pluginPaths: paths });
+      }
+
       case "session-start": {
         // Only Cursor's own word that a person is at the session marks it attended.
         if (input.background) return JSON.stringify(PROCEED);
         if (input.session !== undefined) noteStart(input.session, context);
-        const said = dataDir === undefined ? undefined : sessionContextOf(dataDir, hookEnv);
+        const said =
+          dataDir === undefined ? undefined : saidAtStart(dataDir, input.session, hookEnv, offered);
         return JSON.stringify({
           ...PROCEED,
           env: { [ATTENDED_ENV]: "1" },
@@ -157,6 +207,7 @@ export async function run(
             cwd: input.cwd,
             subagent: false,
             text: input.text,
+            ...(input.fromOthers === true ? { fromOthers: true } : {}),
           },
           context,
         );
@@ -182,14 +233,15 @@ export async function run(
         );
       }
 
-      case "response":
-        if (
-          dataDir !== undefined &&
-          wouldCapture(dataDir, { session: input.session, cwd: input.cwd }, hookEnv, home, now)
-        ) {
-          holdReply(dataDir, input.session, { turn: input.turn, text: input.text }, now);
+      case "response": {
+        if (dataDir === undefined) return JSON.stringify({});
+        const mark = signInMark(dataDir);
+        const where = { session: input.session, cwd: input.cwd };
+        if (wouldCapture(dataDir, where, hookEnv, home, now)) {
+          holdReply(dataDir, input.session, { turn: input.turn, text: input.text, mark }, now);
         }
         return JSON.stringify({});
+      }
 
       case "stop": {
         if (dataDir === undefined) return JSON.stringify({});

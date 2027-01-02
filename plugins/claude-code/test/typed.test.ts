@@ -168,6 +168,19 @@ describe("keepFromStdin, the UserPromptExpansion hook", () => {
     expect(kept()).toEqual([]);
   });
 
+  it.each([
+    ["linux", false],
+    ["win32", false],
+    ["darwin", true],
+  ] as const)("on %s, keeps setup's words only where setup is offered", (system, offered) => {
+    vi.spyOn(process, "platform", "get").mockReturnValue(system);
+    const typed = input("off", { command_name: "metaphor:setup" });
+    expect(keepFromStdin(typed, env(), NOW)).toBe(offered);
+    // No empty folder is left where nothing is kept.
+    expect(fs.existsSync(typedDir())).toBe(offered);
+    vi.restoreAllMocks();
+  });
+
   it("keeps nothing, and deletes nothing, with no data folder", () => {
     keepTyped(dataDir, SESSION, "allow", NOW);
     expect(keepFromStdin(undefined, {}, NOW)).toBe(false);

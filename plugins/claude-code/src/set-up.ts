@@ -2,16 +2,20 @@
 // left it on the page. Only their yes on that page turns anything on. A sign-in that fails, or that
 // the server can't serve yet, turns nothing on.
 //
-// `/metaphor:setup` runs this, and so do `capture allow` and `recall allow`: a sign-in of their own
+// Setup runs this, and so do `capture allow` and `recall allow`: a sign-in of their own
 // beside another could be another person's.
 
 import { disconnectCapture } from "./account.ts";
+import type { SignedIn } from "./agent-setup.ts";
+import { sayUnconfirmed } from "./aside.ts";
 import { refreshBrief } from "./brief.ts";
 import { turnOff } from "./capture.ts";
 import {
   captureHeldText,
   heldText,
+  type OneSignIn,
   recallOffText,
+  startNewChat,
   turnCaptureOn,
   unreadableText,
 } from "./command.ts";
@@ -27,7 +31,7 @@ import {
   signedIn,
 } from "./core.ts";
 import type { Off } from "./grant-locks.ts";
-import { host } from "./host.ts";
+import { agentSetup, host } from "./host.ts";
 import type { Notice } from "./notice.ts";
 import { connectAll, type Grants, SignedOutError } from "./one-allow.ts";
 import { readControls } from "./policy.ts";
@@ -37,16 +41,14 @@ import { withoutNothingChanged } from "./refused.ts";
 import { sendBeforeReplaced } from "./sender.ts";
 import { captureOn } from "./session-context.ts";
 import { noteSetUp, noteSignedIn } from "./setup-line.ts";
-import { mayUseTools, toolsServeAll } from "./signed-in-since.ts";
+import { joinChat, markedBy, mayUseSignIn, mayUseTools, toolsServeAll } from "./signed-in-since.ts";
 import { waitingHere } from "./spool.ts";
+import { toolsSignedIn } from "./token-store.ts";
 import { markTold, toldLine } from "./told.ts";
 import { ownTools, toolsOwner } from "./tools-owner.ts";
 
 /** How long it waits for the browser: under the two minutes Claude Code gives a skill's command. */
 export const SET_UP_TIMEOUT_MS = 100_000;
-
-/** Brings the tools' connection up to date in a session already open. */
-export const RECONNECT_COMMAND = "/mcp reconnect plugin:metaphor:metaphor";
 
 export interface SetUpContext {
   readonly dataDir: string;
@@ -68,6 +70,47 @@ export interface SetUpContext {
   readonly onNotice?: (notice: Notice) => void;
 }
 
+/**
+ * The one sign-in, as the controls for `use` go through it, such as `/metaphor:capture recall`.
+ * `offered` says whether setup is offered here.
+ */
+export function signInOnce(
+  context: Omit<SetUpContext, "again" | "tools">,
+  use: string,
+  offered: boolean,
+): OneSignIn {
+  const { dataDir, session, env = process.env } = context;
+  const command = `${use} allow`;
+  // Also where setup has run though it isn't offered now: it signed the memory tools in too.
+  // A mark that can't be read doesn't say, so the memory tools' own note does: left out, their
+  // sign-in would stay live with nothing here to use it.
+  const page = markedBy(dataDir);
+  const setup = offered || page === "setup" || (page === "unreadable" && toolsSignedIn(dataDir));
+  return {
+    setup,
+    change: setup ? agentSetup().command : `${use} off, then ${command}`,
+    // Asked as it is said: another setup may end while the command runs.
+    get leftOut() {
+      return session !== undefined && !mayUseSignIn(dataDir, session, env);
+    },
+    noChat: session === undefined,
+    get recalls() {
+      return recallOn(dataDir) && recallSignedIn(dataDir);
+    },
+    join: (under) => session !== undefined && joinChat(dataDir, session, under),
+    signIn: () =>
+      setUp({
+        ...context,
+        ...(setup ? {} : { tools: false }),
+        again: {
+          setUp: command,
+          recall: `${host().command} recall allow`,
+          capture: `${host().command} allow`,
+        },
+      }),
+  };
+}
+
 const failedTexts = (command: string): Readonly<Record<string, string>> => ({
   "sign-in-timed-out": `The sign-in didn't finish in time. Run ${command} again.`,
   "sign-in-closed": `The sign-in didn't finish. Run ${command} again.`,
@@ -87,30 +130,20 @@ const failedTexts = (command: string): Readonly<Record<string, string>> => ({
 });
 
 const FAILED_OTHERWISE = "The sign-in failed, so nothing has changed.";
-/** Ends a sign-in Claude Code itself made from `/mcp`, before setup. */
-export const LOGOUT_COMMAND = "claude mcp logout plugin:metaphor:metaphor";
-/** A new sign-in is for the window it was made in and those started after it. */
-export const RESTART_OTHERS =
-  "Restart any other Claude Code window that is open. Until then it recalls and saves nothing.";
-/** The same where the memory tools can't tell which windows started after setup. */
-export const RESTART_OTHERS_FIRST =
-  "Restart any other Claude Code window before anyone uses it. Until then its memory tools use this sign-in.";
+
+/** How the new sign-in stands in the window setup ran in, and in others. */
+const signedInNow = ({ dataDir, env }: SetUpContext, tools: boolean): SignedIn => ({
+  tools,
+  here: tools && mayUseTools(dataDir, env ?? process.env),
+  everywhere: toolsServeAll(dataDir),
+});
+
 /** What `allow` says of the chats open since before it, which its sign-in isn't for. */
 export const OTHER_CHATS =
   "Any other chat that is open recalls and saves nothing. Type /clear there, or start a new chat.";
-/** The same where it can't tell which chat it runs in, as in a terminal. */
-export const startNewChat = (): string => `${host().newChat} to use it.`;
-/** Said where Claude Code may hold a sign-in of its own, which setup neither uses nor can end. */
-export const OLD_TOOLS_SIGN_IN = `If anyone signed in through /mcp on this computer before, end that sign-in too: run ${LOGOUT_COMMAND} in a terminal.`;
 
 /** Said when turns typed under the last sign-in couldn't be sent before it ended, or weren't to be. */
 export const UNSENT_DELETED = "Messages still waiting here were deleted. They won't be sent again.";
-
-/** How to use the memory tools in the window setup ran in. */
-const hereText = ({ dataDir, env }: SetUpContext): string =>
-  mayUseTools(dataDir, env ?? process.env)
-    ? `To use the memory tools in this session, run ${RECONNECT_COMMAND}.`
-    : "To use the memory tools in this window, restart Claude Code.";
 
 /** Said when nothing setup kept is still there as it ends. */
 const endedElsewhere = (command: string): string =>
@@ -165,8 +198,11 @@ export async function setUp(context: SetUpContext): Promise<string> {
     if (left !== undefined) notDeleted.push(slot);
     else if (!confirmed) notEnded.push(slot);
   };
-  const unconfirmed = (rest: readonly Slot[]): string[] =>
-    unconfirmedText(SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot)));
+  const unconfirmed = (rest: readonly Slot[]): string[] => {
+    const slots = SLOTS.filter((slot) => notEnded.includes(slot) || rest.includes(slot));
+    for (const slot of slots) sayUnconfirmed(storeOf(slot));
+    return unconfirmedText(slots);
+  };
   let turningOff = false;
   let unsentDeleted = false;
   try {
@@ -237,7 +273,7 @@ export async function setUp(context: SetUpContext): Promise<string> {
     if (notDeleted.length > 0) {
       // Each use has an off of its own where setup isn't offered.
       const offs = withTools
-        ? ["/metaphor:setup off"]
+        ? [`${agentSetup().command} off`]
         : notDeleted.map((slot) => `${host().command} ${slot === "recall" ? "recall off" : "off"}`);
       lines.push(
         `The last sign-in for ${listed(notDeleted.map((slot) => USE[slot]))} is still kept here. ${listed(offs)} ${offs.length === 1 ? "ends" : "end"} it.`,
@@ -275,19 +311,16 @@ export async function setUp(context: SetUpContext): Promise<string> {
   const names = [
     ...(tools ? ["memory tools"] : []),
     ...(recall ? ["auto recall"] : []),
-    ...(capture ? ["auto capture"] : []),
+    ...(capture ? ["auto capture (Beta)"] : []),
   ];
-  const lines = [`Metaphor is on: ${listed(names)}.${tools ? ` ${hereText(context)}` : ""}`];
+  const start = withTools
+    ? agentSetup().startUsing(signedInNow(context, tools))
+    : { same: "", next: context.session === undefined ? startNewChat() : OTHER_CHATS };
+  const lines = [`Metaphor is on: ${listed(names)}.${start.same}`];
   lines.push(
-    !withTools
-      ? context.session === undefined
-        ? startNewChat()
-        : OTHER_CHATS
-      : toolsServeAll(dataDir)
-        ? RESTART_OTHERS_FIRST
-        : RESTART_OTHERS,
+    start.next,
     ...unconfirmed(grants.unconfirmed),
-    ...(claudes ? [OLD_TOOLS_SIGN_IN] : []),
+    ...(claudes ? [agentSetup().endOld] : []),
   );
   if (withTools && !tools)
     lines.push(`The memory tools are signed out. Run ${again.setUp} to sign in again.`);

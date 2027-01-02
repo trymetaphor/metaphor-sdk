@@ -9,7 +9,8 @@
 // told apart. Everything else, from cleaning to sending, is the same for every agent.
 
 import type { CaptureClient } from "@metaphorlabs/contract/capture";
-import { agentStartedAt } from "./agent-process.ts";
+import { agentStartedAt, startedAhead } from "./agent-process.ts";
+import { type AgentSetup, CLAUDE_CODE_SETUP } from "./agent-setup.ts";
 import { attended } from "./attended.ts";
 import { marksPastes } from "./paste-marks.ts";
 
@@ -38,6 +39,19 @@ export interface Host {
    * counts instead (told.ts).
    */
   readonly agentStarted?: (env: Readonly<Record<string, string | undefined>>) => number | undefined;
+  /**
+   * Set for an agent whose windows and chats share one process, and whose hooks can't tell who is at
+   * which: when that process started, or undefined when it isn't certain. Only one that started
+   * after setup may then use its sign-in, not even the one setup ran in (signed-in-since.ts).
+   */
+  readonly onlyStartedSince?: () => number | undefined;
+  /**
+   * When each process started that started later than `now`, in milliseconds. Setup notes them, so an
+   * agent already open stays older than setup though the clock was set back since.
+   */
+  readonly startedAhead?: (now: number) => readonly number[];
+  /** What setup is here. Unset where the plugin has none. */
+  readonly setup?: AgentSetup;
   /**
    * Whether the agent marked the long pastes in a prompt: `prompt` is the cleaned text, `raw` the
    * prompt as the agent gave it. When it didn't, or unset, nothing is said of what was pasted, even
@@ -73,6 +87,8 @@ export const CLAUDE_CODE: Host = {
   newChat: "Type /clear or start a new chat",
   attended,
   agentStarted: (env) => agentStartedAt(env.CLAUDE_PID),
+  startedAhead: (now) => startedAhead(now),
+  setup: CLAUDE_CODE_SETUP,
   marksPastes,
   promptsShareTurn: true,
 };
@@ -82,6 +98,13 @@ let current: Host = CLAUDE_CODE;
 /** The host this process serves. */
 export function host(): Host {
   return current;
+}
+
+/** The host's setup. Only code that runs where there is one may ask. */
+export function agentSetup(): AgentSetup {
+  const { setup, agent } = current;
+  if (setup === undefined) throw new Error(`The plugin for ${agent} has no setup`);
+  return setup;
 }
 
 /** Names the host for the rest of this process. Entry points call it first. */

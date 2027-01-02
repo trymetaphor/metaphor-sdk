@@ -218,7 +218,16 @@ export function handle(input: HookInput, at: Context): Handled {
         const asked = turnKey(session, turn, "user");
         // A message sent while the agent replies may share its turn (host.ts, promptsShareTurn).
         const running = role === "user" && wasAsked(dataDir, session, asked, mark);
-        if (role === "user") noteAsked(dataDir, session, asked, mark);
+        if (input.kind === "prompt") {
+          // Nothing of a prompt that holds what others sent is kept, nor its turn's reply. One that
+          // starts with another unknown tag keeps its reply: it may be code the person pasted.
+          if (input.fromOthers === true) {
+            noteEarlier(dataDir, input, now);
+            count(dataDir, "skipped_injected");
+            return "done";
+          }
+          noteAsked(dataDir, session, asked, mark);
+        }
         // Its prompt was typed under another sign-in, or while capture was off: the reply may repeat
         // what another person said.
         else if (!wasAsked(dataDir, session, asked, mark) && !waits(dataDir, asked, mark))

@@ -2,10 +2,10 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/prompt-wait.ts a37b06a563e233ec77fddd9f096762af8dd812fe
-//   src/recall-cache.ts e0e1bb4f8782b72a0e2bf4bd1b13690236c52339
+//   src/recall-cache.ts 2c69311098bed163158f8ed4d269415da5ecd33e
 //   src/recall-late.ts 7c337cf25ea4c52c4c7799970675ae9d120b07ee
 
-import { A as cutLine, C as signInNow, T as stillSignedIn, _t as readChecked, ft as cacheDir, gt as posix, ht as madeCacheDir, j as fitLines, k as writeWhole, mt as discardCached, o as ask, pt as discard, y as recallOn } from "./recall.mjs";
+import { A as cutLine, C as signInNow, T as stillSignedIn, _t as madeCacheDir, gt as discardCached, ht as discard, j as fitLines, k as writeWhole, mt as cacheDir, o as ask, vt as posix, y as recallOn, yt as readChecked } from "./recall.mjs";
 import { join } from "node:path";
 import { closeSync, constants, fstatSync, ftruncateSync, linkSync, lstatSync, openSync, readdirSync, renameSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
@@ -325,6 +325,14 @@ function putBrief(dataDir, gid, lines, now, mark, platform = process.platform) {
 	return true;
 }
 /**
+* Deletes every brief kept. For a machine signed out of recall, where none is shown again: an
+* update can sign it out with no command that clears them.
+*/
+function dropBriefs(dataDir) {
+	const root = cacheDir(dataDir);
+	if (root !== void 0) discard(join(root, BRIEF_DIR));
+}
+/**
 * The brief under the noted sign-in, or undefined when it is missing, old, bad or from before a
 * forget.
 */
@@ -639,5 +647,5 @@ async function runLate(request, context) {
 	}
 }
 
-export { takeCarry as A, noteSaysWhy as C, recallContentGone as D, readCacheText as E, removeCached as O, noteFirstGrantId as S, readBrief as T, forgetMark as _, eraseChecks as a, hooksDir as b, newLateToken as c, HOOKS_DIR as d, LATE_DIR as f, dropCarry as g, currentGrantId as h, dropLate as i, useGrantId as j, saysWhy as k, noteTurn as l, clearRecallContent as m, claimLate as n, erased as o, briefFailedAt as p, clearedAround as r, forgotten as s, awaitVerdict as t, runLate as u, forgotSince as v, putBrief as w, noteBriefFailed as x, grantIdOf as y };
+export { saysWhy as A, noteFirstGrantId as C, readCacheText as D, readBrief as E, useGrantId as M, recallContentGone as O, noteBriefFailed as S, putBrief as T, dropCarry as _, eraseChecks as a, grantIdOf as b, newLateToken as c, HOOKS_DIR as d, LATE_DIR as f, dropBriefs as g, currentGrantId as h, dropLate as i, takeCarry as j, removeCached as k, noteTurn as l, clearRecallContent as m, claimLate as n, erased as o, briefFailedAt as p, clearedAround as r, forgotten as s, awaitVerdict as t, runLate as u, forgetMark as v, noteSaysWhy as w, hooksDir as x, forgotSince as y };
 //# sourceMappingURL=recall-late.mjs.map

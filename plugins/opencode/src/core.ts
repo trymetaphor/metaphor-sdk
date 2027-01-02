@@ -24,6 +24,7 @@ import {
   GrantStore,
   handle,
   promptIdOf,
+  promptOf,
   readControls,
   readRemotes,
   remotesNeeded,
@@ -268,7 +269,7 @@ export class Core {
           turn,
           cwd,
           subagent: input.session.parentID !== undefined,
-          text: input.text,
+          ...promptOf(input.text),
         },
         // OpenCode's hook runs at Enter, but its desktop app sends a queued prompt again when one
         // before it is edited. So a prompt carries the new fields only in a session created after

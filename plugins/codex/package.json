@@ -1,8 +1,8 @@
 {
   "name": "@metaphorlabs/codex-plugin",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
-  "description": "The Metaphor plugin for Codex: automatic capture, on the same core as Claude Code's.",
+  "description": "The Metaphor plugin for Codex: auto capture, on the same core as Claude Code's.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

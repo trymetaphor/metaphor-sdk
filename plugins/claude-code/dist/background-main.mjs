@@ -2,14 +2,14 @@
 // `pnpm build`. CI rebuilds dist/ and fails if a byte differs.
 // Each source with its git blob id, which `git hash-object <file>` prints:
 //   src/background-main.ts f9e3fcd69ba9b7bacf11f8682cf1b4353a874449
-//   src/background.ts b039a13e82a7e564c3213ee25a243a92f1bc4de3
+//   src/background.ts 3aa19904d6d48b0191fe0b44c4f8886fad344521
 
 import { r as refreshBrief, t as BRIEF_FRESH_MS } from "./brief.mjs";
-import { At as noteBegun, E as recallSignedIn, Mt as processStart, Xt as host, Y as dataDirOf, ut as PLUGIN_VERSION, v as GrantStore } from "./sender.mjs";
-import { _ as questionOf, g as pruneCaches, kt as signInKept, v as recallAllowed, y as recallOn } from "./recall.mjs";
+import { Ft as processStart, Nt as noteBegun, O as recallSignedIn, Q as dataDirOf, en as host, pt as PLUGIN_VERSION, v as GrantStore } from "./sender.mjs";
+import { Nt as signInKept, _ as questionOf, g as pruneCaches, v as recallAllowed, y as recallOn } from "./recall.mjs";
 import { n as takeHookStats } from "./hook-stats.mjs";
-import { E as recallHookInputOf, T as otherAgentRan, w as hookInputOf } from "./spool.mjs";
-import { T as readBrief, t as awaitVerdict, u as runLate } from "./recall-late.mjs";
+import { A as hookInputOf, M as recallHookInputOf, j as otherAgentRan } from "./spool.mjs";
+import { E as readBrief, g as dropBriefs, t as awaitVerdict, u as runLate } from "./recall-late.mjs";
 import { t as refreshRecall } from "./refresh.mjs";
 import { o as parsed, s as readStdin } from "./typed.mjs";
 import { homedir } from "node:os";
@@ -83,6 +83,7 @@ var Work = class {
 	async sessionStart(session, cwd) {
 		const now = this.#clock();
 		pruneCaches(this.dataDir, now);
+		if (!recallSignedIn(this.dataDir)) dropBriefs(this.dataDir);
 		const home = this.options.home ?? homedir();
 		if (cwd === void 0) return {};
 		if (!recallAllowed({
